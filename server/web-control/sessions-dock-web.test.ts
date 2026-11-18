@@ -329,6 +329,29 @@ describe('7.0.58: a desk drag knows the drawn heights, and one pointer drives it
     p.api.up({ clientY: 0, pointerId: 2 }); expect(p.api.height()).toBe('middle'); expect(p.dock.style.height).toBe(h1)
     p.api.up({ clientY: 300, pointerId: 1 }); expect(p.api.height()).toBe('full'); expect(p.dock.style.height).toBe('')   // 126 + 200 = 326, nearer 378
   })
+  it('another finger pressing the handle mid-drag takes nothing over; the first finger finishes (Codex 13:4x)', () => {
+    const p = page({ stored: 'middle' })
+    p.api.down({ target: p.handle, clientY: 500, pointerId: 1, pointerType: 'touch' }); p.api.move({ clientY: 400, pointerId: 1 })
+    const h1 = p.dock.style.height
+    p.api.down({ target: p.handle, clientY: 450, pointerId: 2, pointerType: 'touch' })
+    expect(p.api.SX_DOCK.drag.id).toBe(1); expect(p.api.SX_DOCK.dragged).toBe(true); expect(p.dock.style.height).toBe(h1)
+    p.api.move({ clientY: 300, pointerId: 1 }); p.api.up({ clientY: 300, pointerId: 1 })
+    expect(p.api.height()).toBe('full')                                   // 126 + 200 = 326, nearer 378
+  })
+  it('the same pointer pressing again (its release lost) starts the drag afresh', () => {
+    const p = page({ stored: 'middle' })
+    p.api.down({ target: p.handle, clientY: 500, pointerId: 1, pointerType: 'touch' }); p.api.move({ clientY: 400, pointerId: 1 })
+    p.api.down({ target: p.handle, clientY: 520, pointerId: 1, pointerType: 'touch' })
+    expect(p.api.SX_DOCK.drag.y).toBe(520); expect(p.api.SX_DOCK.dragged).toBe(false)
+  })
+  it('a pointercancel from another finger does not cancel this drag; this finger\'s does', () => {
+    const p = page({ stored: 'middle' }); p.api.hook()
+    p.api.down({ target: p.handle, clientY: 500, pointerId: 1, pointerType: 'touch' }); p.api.move({ clientY: 400, pointerId: 1 })
+    p.listeners.pointercancel[0]({ type: 'pointercancel', pointerId: 2 })
+    expect(p.api.SX_DOCK.drag).not.toBeNull(); expect(p.dock.style.height).not.toBe('')
+    p.listeners.pointercancel[0]({ type: 'pointercancel', pointerId: 1 })
+    expect(p.api.SX_DOCK.drag).toBeNull(); expect(p.dock.style.height).toBe(''); expect(p.writes).toEqual([])
+  })
   it('a mouse moving with no button down missed its release: the drag ends where it began and stores nothing', () => {
     const p = desk('middle')
     p.api.down({ target: p.handle, clientY: 600, pointerId: 1, pointerType: 'mouse' }); p.api.move({ clientY: 400, pointerId: 1, buttons: 1 })

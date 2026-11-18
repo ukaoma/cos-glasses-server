@@ -5493,6 +5493,9 @@
   function sxDockDown(e) {
     var handle = e && e.target && e.target.closest ? e.target.closest('#session-handle') : null, dock = $('session-dock');
     if (!handle || !dock || !dock.getBoundingClientRect) return;
+    // One drag at a time (Codex 13:4x): another finger pressing the handle mid-drag neither takes it over nor restarts
+    // it. The same pointer pressing again (its release was lost) starts afresh.
+    if (SX_DOCK.drag && SX_DOCK.drag.id != null && e.pointerId != null && e.pointerId !== SX_DOCK.drag.id) return;
     // The three heights as drawn now; the preview stays between Focus's and Full's (never past the reader less the floor).
     var rd = $('session-reader'), start = (rd && rd.getAttribute && rd.getAttribute('data-dock')) || sxDockHeight();
     var h0 = dock.getBoundingClientRect().height, heights = sxDockMeasure() || {};
@@ -5517,8 +5520,11 @@
     if (dock && dock.style) dock.style.height = '';
     if (SX_DOCK.dragged) sxDockSet(sxDockSnap(Math.max(d.min, Math.min(d.full, d.h0 + (d.y - e.clientY))), d.h0, d.heights, d.start));
   }
-  /** A drag that cannot finish (pointercancel, the window losing focus): the dock goes back to his stored height. */
-  function sxDockCancel() {
+  /** A drag that cannot finish (pointercancel, the window losing focus): the dock goes back to his stored height. A
+   *  pointercancel from another finger anywhere in the window is not this drag's (Codex 13:4x). */
+  function sxDockCancel(e) {
+    var dd = SX_DOCK.drag;
+    if (e && e.type === 'pointercancel' && dd && dd.id != null && e.pointerId != null && e.pointerId !== dd.id) return;
     var dock = $('session-dock'); SX_DOCK.drag = null; SX_DOCK.dragged = false;
     if (dock && dock.style) dock.style.height = '';
   }
