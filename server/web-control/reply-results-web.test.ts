@@ -31,7 +31,7 @@ function setup(initial: unknown = {}, saves = true) {
     readStore: () => store, writeStore: (_key: string, value: unknown) => { if (saves) store = value },
   }
   return new Function('d', 'with(d){' + region(app, '  function renderTurns(', '  // A refresh never rebuilds') +
-    'return { renderTurns, replyExtrasHtml, replyResultCardsOn, setReplyResultCards }; }')(deps)
+    'return { renderTurns, replyExtrasHtml, replyResultCardsOn, setReplyResultCards, replyPreviewOwner, replyPreviewDto }; }')(deps)
 }
 
 describe('Control Web reply evidence', () => {
@@ -87,11 +87,13 @@ describe('Control Web reply evidence', () => {
     const turnCards = new Function('W', 'atts', 'toDate', 'stripHtml', 'isUserAtt', 'esc', region(messages, '  function turnCards(', '  function copyTurnText(') + 'return turnCards;')(
       W, () => [], () => null, () => '', () => false, esc,
     )
-    const history = new Function('W', 'C', 'clockOnly', 'esc', 'MARK', region(chat, '  function histHtml(', '  // ── notes in the flow') + 'return histHtml;')(
+    const history = new Function('W', 'C', 'clockOnly', 'esc', 'MARK',
+      region(chat, '  var REPLY_SOURCE_PREVIEWS', '  function askReplyExtras(') +
+      region(chat, '  function histHtml(', '  // ── notes in the flow') + 'return histHtml;')(
       W, { hist: { full: {}, fullState: {} } }, () => '', esc, '',
     )
     const live = new Function('W', 'esc', 'C',
-      region(chat, '  function askReplyExtras(', '  function recoverAnswer(') +
+      region(chat, '  var REPLY_SOURCE_PREVIEWS', '  function recoverAnswer(') +
       region(chat, '  function takeReplyExtras(', '  // 7.0.2 (A6') + 'return { take, askReplyExtras };')(
       W, esc, { hist: { entries: [] } },
     )
@@ -115,7 +117,7 @@ describe('Control Web reply evidence', () => {
   it('joins source evidence to a visible completed Ask only for the exact history job and generation', () => {
     const ui = setup()
     const entries: unknown[] = []
-    const extras = new Function('W', 'C', region(chat, '  function askReplyExtras(', '  function recoverAnswer(') + 'return askReplyExtras;')(
+    const extras = new Function('W', 'C', region(chat, '  var REPLY_SOURCE_PREVIEWS', '  function recoverAnswer(') + 'return askReplyExtras;')(
       { replyExtrasHtml: ui.replyExtrasHtml }, { hist: { entries } },
     )
     const ask = { status: 'completed', cid: 'retry', gen: 2, threadOnly: true, response: 'Still the original answer.' }
@@ -126,7 +128,7 @@ describe('Control Web reply evidence', () => {
       expect(extras(ask)).toBe('')
     }
     entries.push(finished)
-    expect(extras(ask)).toBe(ui.replyExtrasHtml(metadata))
+    expect(extras(ask)).toBe(ui.replyExtrasHtml(metadata, { inspect: true }))
     expect(extras({ ...ask, status: 'running' })).toBe('')
     expect(ask.response).toBe('Still the original answer.')
   })
@@ -138,5 +140,79 @@ describe('Control Web reply evidence', () => {
     )
     expect(browserGroup()).toContain('>Experiments</h3>')
     expect(browserGroup()).toContain('role="switch" aria-checked="false" aria-label="Show file result cards" data-set="reply-result-cards"')
+  })
+
+  it('offers an exact source link independently of Experimental Cards', () => {
+    const ui = setup()
+    const file = { kind: 'file', label: 'review.md', preview: { id: 'al_' + 'a'.repeat(64), name: 'review.md', kind: 'markdown', type: 'Markdown', state: 'available', upstreamPath: '/private/Mac/review.md' } }
+    const withFile = { role: 'assistant', text: 'See the findings.', sources: [file], resultCard: metadata.resultCard }
+    const html = ui.renderTurns([withFile])
+    expect(html).toContain('data-action="open-reply-source"')
+    expect(html).toContain('aria-label="Open review.md"')
+    expect(html).not.toContain('/private/Mac/')
+    expect(html).not.toContain('class="reply-result"')
+    expect(ui.replyExtrasHtml(withFile)).toContain('<li>review.md</li>')
+    expect(ui.replyExtrasHtml(withFile, { owner: { provider: 'codex', sessionId: '/private/Mac' } })).not.toContain('data-action')
+    expect(ui.renderTurns([{ ...withFile, previewsOff: true }])).not.toContain('review.md')
+    expect(ui.renderTurns([{ ...withFile, sources: [{ ...file, preview: { ...file.preview, state: 'unavailable' } }] }])).toContain('<li>review.md</li>')
+  })
+
+  it('uses the Messages attachment action only for an opaque attachment on that exact turn', () => {
+    const ui = setup()
+    const ref = { id: 'm_' + 'a'.repeat(24) }
+    const t = { sources: [{ kind: 'file', label: 'review.md', attachment: ref }] }
+    const W = { replyExtrasHtml: ui.replyExtrasHtml }
+    const mediaUrl = (a: { id: string }, variant: string) => '/api/media/' + encodeURIComponent(a.id) + '/content?variant=' + variant
+    const extras = new Function('W', 'atts', 'mediaUrl', region(messages, '  function turnCards(', '  function copyTurnText(') + 'return turnCards.replyExtras;')(
+      W, (msg: { attachments?: unknown[] }) => msg.attachments || [], mediaUrl,
+    )
+    expect(extras(t)).toContain('<li>review.md</li>')
+    expect(extras({ ...t, attachments: [ref] })).toContain('data-msg="att-open" data-href="' + mediaUrl(ref, 'phone') + '"')
+    expect(extras({ ...t, attachments: [{ id: 'm_' + 'b'.repeat(24) }] })).not.toContain('data-msg')
+  })
+
+  it('hydrates pinned files after expansion and discards a response for a row that has advanced to a retry', async () => {
+    const ui = setup()
+    const preview = { id: 'al_' + 'a'.repeat(64), name: 'review.md', kind: 'markdown', type: 'Markdown', state: 'available' }
+    const answer = { provider: 'codex', sessionId: 'aaaaaaaa-1111-4111-8111-111111111111', sources: [{ kind: 'file', label: 'review.md', preview }] }
+    const generic = { id: 't:job', kind: 'chat', clientJobId: 'job', generation: 1, status: 'completed', sources: [
+      { kind: 'file', label: 'File opened' }, { kind: 'search', label: 'Search completed' },
+    ] }
+    let generation = 1
+    const open = { open: false, isConnected: true, closest: () => row, hasAttribute: () => true }
+    const row = {
+      getAttribute: (key: string) => key === 'data-hist' ? generic.id : key === 'data-reply-generation' ? String(generation) : null,
+      querySelector: (selector: string) => selector === '.reply-sources[open]' ? open.open && open : {},
+    }
+    const C = { hist: { entries: [generic] }, asks: [], host: { querySelectorAll: () => [row] } }
+    const painted: string[] = [], requests: string[] = []
+    let complete: (body: unknown) => void = () => {}
+    const api = (endpoint: string) => { requests.push(endpoint); return new Promise(resolve => { complete = resolve }) }
+    const W = { replyPreviewOwner: ui.replyPreviewOwner, replyPreviewDto: ui.replyPreviewDto, replyExtrasHtml: ui.replyExtrasHtml,
+      parseRoute: () => ({ args: ['cos'] }), paintReplyExtras: (_: unknown, html: string) => painted.push(html) }
+    const run = new Function('W', 'C', 'api', 'document',
+      region(chat, '  var REPLY_SOURCE_PREVIEWS', '  function recoverAnswer(') +
+      region(chat, '  function hydrateReplySources(', '  function replaceChatReplies(') + 'return hydrateReplySources;',
+    )(W, C, api, { addEventListener: () => {} })
+    run(open)
+    expect(requests).toHaveLength(0)
+    open.open = true
+    run(open)
+    run(open)
+    expect(requests).toEqual(['/api/cos-thread/entry/t%3Ajob/sources?generation=1'])
+    generation = 2
+    C.hist.entries = [{ ...generic, generation }]
+    complete(answer)
+    await new Promise(resolve => setImmediate(resolve))
+    expect(painted).toHaveLength(0)
+    run(open)
+    expect(requests).toHaveLength(2)
+    expect(requests[1]).toMatch(/generation=2$/)
+    complete(answer)
+    await new Promise(resolve => setImmediate(resolve))
+    expect(painted).toHaveLength(1)
+    expect(painted[0]).toContain('aria-label="Open review.md"')
+    expect(painted[0]).toContain('Search completed')
+    expect(painted[0]).not.toContain('File opened')
   })
 })

@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { authorizedRoot, isLocalTarget, linkCardWords, linkLabel, linkTokens, previewKind, resolveLinkTarget, splitLineAnchor, withoutLinkMarkers } from './session-links.js'
+import { authorizedRoot, isLocalTarget, linkCardWords, linkLabel, linkTokens, previewKind, resolveLinkTarget, resolveSourcePath, splitLineAnchor, withoutLinkMarkers } from './session-links.js'
 
 const made: string[] = []
 afterEach(() => { for (const p of made.splice(0)) rmSync(p, { recursive: true, force: true }) })
@@ -162,5 +162,34 @@ describe('resolveLinkTarget', () => {
   it('a folder link is a folder card', () => {
     const t = tree()
     expect(resolveLinkTarget('operations/personal/wk45_2026', [t.repo], { workspace: t.repo, extra: [], home: t.home })).toMatchObject({ state: 'available', isDir: true, name: 'wk45_2026' })
+  })
+})
+
+describe('resolveSourcePath', () => {
+  it('keeps fragment, line and percent syntax literal when the Markdown interpretation names another file', () => {
+    const t = tree()
+    const roots = { workspace: t.repo, extra: [], home: t.home }
+    for (const [name, markdownName] of [
+      ['README.md#L9', 'README.md'],
+      ['README.md#section', 'README.md'],
+      ['README.md:42', 'README.md'],
+      ['Q3%20plan%20(draft).md', 'Q3 plan (draft).md'],
+    ]) {
+      const literal = join(t.repo, name)
+      expect(resolveSourcePath(literal, roots)).toMatchObject({ state: 'unavailable', reason: 'missing', name })
+      expect(resolveLinkTarget(literal, [], roots)).toMatchObject({ state: 'available', path: join(t.repo, markdownName), name: markdownName })
+      writeFileSync(literal, 'Literal source')
+      expect(resolveSourcePath(literal, roots)).toMatchObject({ state: 'available', path: literal, name, root: t.repo })
+    }
+  })
+
+  it('requires an absolute path and still refuses escaped roots and canonical secret names', () => {
+    const t = tree()
+    const roots = { workspace: t.repo, extra: [], home: t.home }
+    for (const target of ['README.md', '~/README.md', pathToFileURL(join(t.repo, 'README.md')).href]) {
+      expect(resolveSourcePath(target, roots)).toMatchObject({ state: 'unavailable', reason: 'outside_workspace' })
+    }
+    expect(resolveSourcePath(join(t.repo, 'escape.md'), roots)).toMatchObject({ state: 'unavailable', reason: 'outside_workspace' })
+    expect(resolveSourcePath(join(t.repo, 'innocent.txt'), roots)).toMatchObject({ state: 'unavailable', reason: 'secret_file' })
   })
 })

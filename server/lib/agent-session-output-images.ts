@@ -14,11 +14,12 @@ import { MAX_OUTPUT_ARTIFACT_BYTES } from './image-safety.js'
 import { getMediaStore, STAGED_TTL_MS, type MediaStore } from './media-store.js'
 import { previewFoldersSetting } from './preview-folders-setting.js'
 import { isDeniedSecretPath, SECRET_FILE_NOTICE } from './secret-path-guard.js'
+import { isPrivateSessionSourcePath, SESSION_SOURCES_PER_REPLY } from './agent-session-evidence.js'
 import { previewErrorCode } from './preview-error-code.js'
 import { readRecentSessionTurns, SESSION_TURNS_MAX, type SessionTurn, type SessionTurnProjection } from './agent-session-turns.js'
 import {
   authorizedRoot, insideRoot, isLocalTarget, LINK_CARDS_PER_TURN, linkCardWords, linkLabel, linkTokens, previewKind, resolveLinkTarget, SESSION_OUTPUT_LINK_ID,
-  linkOverflowSentence, splitLineAnchor, type LinkRoots, type PreviewKind, type SessionOutputLink,
+  linkOverflowSentence, resolveSourcePath, splitLineAnchor, type LinkRoots, type PreviewKind, type SessionOutputLink,
 } from './session-links.js'
 import {
   decodeToolImage, estimateBytes, MAX_TOOL_IMAGE_BYTES, promptImages, SESSION_TOOL_IMAGE_ID, TOOL_IMAGES_PER_TURN, toolResultImages, toolUsesOf,
@@ -71,11 +72,12 @@ export const OUTPUT_IMAGE_CONCURRENCY = 2
 const CACHE_TTL = Math.min(30 * 60_000, STAGED_TTL_MS)
 /** Sources kept per read: every preview the newest turns can name, a sent-files turn being the widest. */
 const SOURCES_MAX = (SESSION_TURNS_MAX + 1) * Math.max(OUTPUT_IMAGES_PER_TURN, SHARED_FILES_PER_TURN)
+const LINK_SOURCES_MAX = (SESSION_TURNS_MAX + 1) * (LINK_CARDS_PER_TURN + SESSION_SOURCES_PER_REPLY)
 interface Candidate { source: string; label: string }
 interface Source { candidate: Candidate; root: string | null; descriptor: SessionOutputImage }
 interface FileSource { path: string | null; root: string | null; file: SessionOutputFile }
 /** A link card's authorized source (preview engine phase 1). Kept only for an available card. */
-interface LinkSource { path: string; root: string; link: SessionOutputLink }
+interface LinkSource { path: string; root: string; link: SessionOutputLink; sourceTarget?: string }
 /** Where a tool-result image's bytes are. Embedded bytes are kept only for the one id a content request names. */
 type ToolSource = { kind: 'embedded'; mediaType: string; data: string } | { kind: 'path'; source: string; root: string; label: string }
 interface PreviewContext { project: SessionTurnProjection; sources: Map<string, Source>; files: Map<string, FileSource>; toolSources: Map<string, ToolSource>; links: Map<string, LinkSource>; workspace: string | null }
@@ -316,7 +318,7 @@ export class AgentSessionOutputImages {
     if (hit && now - hit.at < PREVIEW_PROJECTION_TTL_MS && hit.size === st.size && hit.mtimeMs === st.mtimeMs) return hit.read
     this.previewParses++
     const read = (async () => {
-      const context = await this.context(provider, sessionId, transcript)
+      const context = await this.context(provider, sessionId, transcript, undefined, { sourcePreviews: true })
       const recent = await readRecentSessionTurns(provider, transcript, SESSION_TURNS_MAX, undefined, context.project)
       return { context, turns: recent.turns }
     })()
@@ -332,7 +334,7 @@ export class AgentSessionOutputImages {
    * `want`: the one tool-image id a content request is for. Only its embedded bytes are kept; a detail read
    * (no `want`) keeps none, so a long session never holds 50 base64 images past the line that parsed them.
    */
-  async context(provider: AgentProvider, sessionId: string, transcript: string, want?: string): Promise<PreviewContext> {
+  async context(provider: AgentProvider, sessionId: string, transcript: string, want?: string, opts: { sourcePreviews?: boolean } = {}): Promise<PreviewContext> {
     let workspace: string | null = null
     try { workspace = await this.deps.workspace(provider, sessionId, transcript) } catch { /* unavailable, words still load */ }
     const canonical = canonicalRoot(workspace, this.deps.home?.() ?? homedir())
@@ -585,14 +587,23 @@ export class AgentSessionOutputImages {
       groups = new WeakMap()
       last = null; pending = []; pendingExtra = 0
     }
+    if (opts.sourcePreviews) withTools.sourcePreview = (row, path, label, ordinal) => {
+      // The tool receipt supplied one absolute path. Do not retry a relative copy
+      // in a second directory, or resolve another file from its display name.
+      const resolved = resolveSourcePath(path, roots)
+      if (resolved.state !== 'available' || resolved.isDir || (resolved.size ?? 0) > MAX_SHARED_FILE_BYTES || isPrivateSessionSourcePath(resolved.path)) return undefined
+      const token = { label, target: path }
+      const link = this.describeLink(provider, sessionId, transcriptKey, recordKeyOf(row), ordinal, token, resolved, lookupFailed, links, 'source')
+      return link.state === 'available' ? { ...link, state: 'available' } : undefined
+    }
     return { project: withTools, sources, files, toolSources, links, workspace: root }
   }
 
   /** One link card's descriptor; an available card's canonical source is remembered for the preview route. */
   private describeLink(provider: AgentProvider, sessionId: string, transcriptKey: string, recordKey: string, ordinal: number,
-    token: { label: string; target: string }, resolved: ReturnType<typeof resolveLinkTarget>, lookupFailed: boolean, links: Map<string, LinkSource>): SessionOutputLink {
-    const id = 'al_' + createHmac('sha256', this.deps.secret).update(JSON.stringify([provider, sessionId, transcriptKey, recordKey, 'link', ordinal, token.target])).digest('hex')
-    const { line } = splitLineAnchor(token.target)
+    token: { label: string; target: string }, resolved: ReturnType<typeof resolveLinkTarget>, lookupFailed: boolean, links: Map<string, LinkSource>, origin: 'link' | 'source' = 'link'): SessionOutputLink {
+    const id = 'al_' + createHmac('sha256', this.deps.secret).update(JSON.stringify([provider, sessionId, transcriptKey, recordKey, origin, ordinal, token.target])).digest('hex')
+    const line = origin === 'link' ? splitLineAnchor(token.target).line : undefined
     const name = resolved.name
     const typed = resolved.state === 'available' && resolved.isDir ? { kind: 'folder' as PreviewKind, type: 'Folder' } : previewKind(name)
     const link: SessionOutputLink = {
@@ -604,8 +615,10 @@ export class AgentSessionOutputImages {
       ...(resolved.state === 'unavailable' && resolved.reason === 'secret_file' ? { notice: SECRET_FILE_NOTICE } : {}),
     }
     if (resolved.state === 'available') {
-      links.delete(id); links.set(id, { path: resolved.path, root: resolved.root, link })
-      while (links.size > SOURCES_MAX) links.delete(links.keys().next().value!)
+      links.delete(id); links.set(id, {
+        path: resolved.path, root: resolved.root, link, ...(origin === 'source' ? { sourceTarget: token.target } : {}),
+      })
+      while (links.size > LINK_SOURCES_MAX) links.delete(links.keys().next().value!)
     }
     return link
   }
@@ -629,20 +642,29 @@ export class AgentSessionOutputImages {
       if (!transcript) return { status: 'not_found' }
       const { context, turns } = await this.previewProjection(provider, sessionId, transcript)
       const descriptor = isLink
-        ? turns.flatMap(t => t.outputLinks ?? []).find(l => l.id === id)
+        ? turns.flatMap(t => [...(t.outputLinks ?? []), ...(t.sources ?? []).flatMap(source => source.kind === 'file' && source.preview ? [source.preview] : [])]).find(l => l.id === id)
         : turns.flatMap(t => t.outputFiles ?? []).find(f => f.id === id)
       if (!descriptor) return { status: 'not_found' }
       // 7.0.4 S2: an id that names a secret answers 403 secret_file_denied, never bytes.
       if (descriptor.reason === 'secret_file') return { status: 'secret' }
-      let path: string | null = null, root: string | null = null
-      if (isLink) { const s = context.links.get(id); path = s?.path ?? null; root = s?.root ?? null }
-      else { const s = context.files.get(id); path = s?.path ?? null; root = s?.root ?? null }
+      const link = isLink ? context.links.get(id) : undefined
+      const source = isLink ? link : context.files.get(id)
+      const path = source?.path, root = source?.root
       if (descriptor.state !== 'available' || !path || !root) return { status: 'unavailable' }
       // The root must still be allowed NOW: a Settings extra folder removed since the projection no longer counts.
-      if (root !== context.workspace) {
+      if (link?.sourceTarget || root !== context.workspace) {
         let extra: readonly string[] = []
         try { extra = this.deps.extraRoots?.() ?? [] } catch { extra = [] }
-        if (!extra.includes(root)) return { status: 'unavailable' }
+        if (root !== context.workspace && !extra.includes(root)) return { status: 'unavailable' }
+        if (link?.sourceTarget) {
+          // A cached transcript projection must never redirect a file read to another path. Recheck the same
+          // literal tool target, its canonical path and allowed root immediately before opening it.
+          const current = resolveSourcePath(link.sourceTarget, { workspace: context.workspace, extra, home: this.deps.home?.() ?? homedir() })
+          if (current.state === 'unavailable' && current.reason === 'secret_file') return { status: 'secret' }
+          if (current.state !== 'available' || current.isDir || current.path !== path || current.root !== root || isPrivateSessionSourcePath(current.path)) {
+            return { status: 'unavailable' }
+          }
+        }
       }
       // The shared deny list, before any byte is read (and for a file sent before the list existed).
       if (isDeniedSecretPath(path)) return { status: 'secret' }

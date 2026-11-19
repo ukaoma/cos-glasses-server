@@ -68,6 +68,8 @@ export type SessionTurnProjection = {
   (provider: AgentProvider, record: Record<string, unknown>, turn: SessionTurn | null): SessionTurn | null
   /** A growing read reparses its window from scratch; discard state from the previous pass. */
   reset?: () => void
+  /** Receive a positively confirmed, exact absolute file path from a session's tool receipt. */
+  sourcePreview?: (row: Record<string, unknown>, path: string, label: string, ordinal: number) => (SessionOutputLink & { state: 'available' }) | undefined
 }
 
 /** What a client may ask for in one read. Forty messages is ~10 lens pages of words. */
@@ -160,7 +162,7 @@ export function sessionTurnFromRecord(provider: AgentProvider, obj: Record<strin
 /** The newest `limit` messages among these lines (file order in, file order out). */
 export function recentSessionTurns(provider: AgentProvider, lines: readonly string[], limit: number, project?: SessionTurnProjection, partialStart = false): SessionTurn[] {
   project?.reset?.()
-  const evidence = createSessionEvidenceProjection(provider, partialStart)
+  const evidence = createSessionEvidenceProjection(provider, partialStart, project?.sourcePreview)
   const out: SessionTurn[] = []
   for (const line of lines) {
     const obj = parseJsonLine(line)

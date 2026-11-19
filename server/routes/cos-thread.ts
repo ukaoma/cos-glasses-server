@@ -38,9 +38,11 @@ import { localDay } from '../lib/local-day.js'
 import { dataPath } from '../lib/data-dir.js'
 import { isCosThreadSession } from '../lib/conversation.js'
 import { startTimeline } from '../lib/cos-thread-timeline-sources.js'
+import type { ThreadFilePreviews } from '../lib/cos-thread-file-previews.js'
 import { CRUMB_KINDS } from '../lib/cos-thread-timeline.js'
 
 export interface CosThreadRouterDependencies {
+  fileSources?: (entry: CosThreadEntryLookup, generation: number) => Promise<ThreadFilePreviews>
   enabled: () => boolean
   /** The store, opened on first use. Null when it cannot open. */
   thread: () => CosThread | null
@@ -172,6 +174,20 @@ export function createCosThreadRouter(deps: CosThreadRouterDependencies): Router
     const cursor = rawBefore === undefined ? undefined : parseTimelineCursor(rawBefore)
     if (cursor === null || (cursor && !('before' in cursor))) return res.status(400).json({ error: { code: 'invalid_cursor' } })
     return withThread(res, t => res.json({ ...t.lookback({ fromMs, toMs, limit, ...(kinds ? { kinds } : {}), ...(cursor ?? {}) }), from, to }))
+  })
+
+  router.get('/cos-thread/entry/:id/sources', (req, res) => {
+    const id = ENTRY_ID_RE.exec(req.params.id)?.[1]
+    const generation = intParam(req.query.generation, 1, Number.MAX_SAFE_INTEGER, 0)
+    if (!id || !generation) return res.status(400).json({ error: { code: 'invalid_entry' } })
+    return withThread(res, async t => {
+      try {
+        const found = t.entry(id)
+        if (!found || found.entry.status !== 'completed' || found.entry.generation !== generation ||
+            !found.entry.sources?.some(s => s.kind === 'file') || !deps.fileSources) return res.json({ sources: [] })
+        return res.json(await deps.fileSources(found.lookup, generation))
+      } catch (e) { return fail(res, e) }
+    })
   })
 
   router.get('/cos-thread/entry/:id', (req, res) => {

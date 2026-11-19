@@ -137,8 +137,11 @@
     viewer = null; v.generation++; revoke(v); if (v.cache) v.cache.forEach(function (t) { if (t) { t.generation++; t.active = false; revoke(t); } });
     if (v.unpin) v.unpin(); v.el.remove(); document.documentElement.classList.remove('rm-viewing');
     if (v.pushed && !keepEntry) { v.pushed = false; dropEntry(); }
-    if (restore !== false && v.opener && v.opener.isConnected) { try { v.opener.focus({ preventScroll: true }); } catch (_e) { v.opener.focus(); } }
-    if (restore !== false) restoreSpots(v.spots);
+    if (restore !== false) {
+      var opener = v.opener && v.opener.isConnected ? v.opener : v.findOpener && v.findOpener();
+      if (opener) { try { opener.focus({ preventScroll: true }); } catch (_e) { opener.focus(); } }
+      restoreSpots(v.spots);
+    }
   }
   function takeOver(v, had) { v.spots = had ? had.spots : scrollSpots(v.opener); if (had && had.pushed) v.pushed = true; else pushEntry(v); pinViewer(v); }
   // 7.0.5 (Miles's Duo, 11/08 IMG_0541 and IMG_0543): the viewer is position:fixed, inset 0, which is the LAYOUT
@@ -581,16 +584,16 @@
   function saveRaw(scope, f, failure) {
     imageRequest(W.preview.url(scope, f.id, 'raw'), function () { return scope.alive; }, true).then(function (b) { saveBlob(b, f.name); }, failure);
   }
-  function openPreview(scope, dto, opener) {
+  function openPreview(scope, dto, opener, findOpener) {
     var f = W.preview && W.preview.clean(dto);
     if (!f) return;
     // A phone opens a PDF in its own tab, on the tap (a later window.open is blocked).
-    if (f.kind === 'pdf' && W.preview.isPhone()) { try { window.open(W.preview.url(scope, f.id, 'inline'), '_blank', 'noopener'); } catch (_e) {} return; }
+    if (f.kind === 'pdf' && W.preview.isPhone() && !findOpener) { try { window.open(W.preview.url(scope, f.id, 'inline'), '_blank', 'noopener'); } catch (_e) {} return; }
     var had = viewer; closeViewer(false, true);
     var el = element('div', 'rm-view'), head = element('div', 'rm-view-head'), body = element('div', 'rm-view-body'), acts = element('div', 'rm-view-acts');
     el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', f.type + ': ' + f.name);
     var close = button('Close', function () { closeViewer(); });
-    var v = viewer = { el: el, body: body, scope: scope, opener: opener, close: close, url: '', generation: 0 };
+    var v = viewer = { el: el, body: body, scope: scope, opener: opener, findOpener: findOpener, close: close, url: '', generation: 0 };
     if (W.preview.parts(f).indexOf('raw') >= 0) acts.appendChild(button('Download', function () { saveRaw(scope, f, function (err) { if (viewer === v) { var st = element('p', 'rm-status', W.preview.failWords(err)); st.setAttribute('role', 'status'); body.appendChild(st); } }); }));
     acts.appendChild(close);
     head.appendChild(element('h2', 'rm-view-label', f.name + (f.line ? ':' + f.line : ''))); head.appendChild(acts); el.appendChild(head); el.appendChild(body);
@@ -604,6 +607,13 @@
       setUrl: function (u) { revoke(v); v.url = u; }, url: function () { return v.url; }
     }, scope, f);
   }
+  function openSourcePreview(scope, dto, opener, findOpener) {
+    openPreview(scope, dto, opener, findOpener);
+    if (viewer && viewer.opener === opener) viewer.sourceRoute = location.hash;
+  }
+  if (W.onRoute) W.onRoute(function () {
+    if (viewer && viewer.sourceRoute != null && viewer.sourceRoute !== location.hash) closeViewer(false, true);
+  });
   // A card where each local link sits: [data-reader-link="N"] inside a [data-reader-links] list from the server.
   function linkThumb(scope, card, record) {
     var t = card.thumb; if (!t) return;
@@ -645,6 +655,6 @@
     });
   }
 
-  W.readerMedia = { mount: mount, unmount: unmount, isOpen: function () { return !!viewer; }, close: closeViewer, popIsMine: popIsMine, openPreview: openPreview };
+  W.readerMedia = { mount: mount, unmount: unmount, isOpen: function () { return !!viewer; }, close: closeViewer, popIsMine: popIsMine, openPreview: openPreview, openSourcePreview: openSourcePreview };
   W.registerPane('readerMedia', W.readerMedia);
 })();

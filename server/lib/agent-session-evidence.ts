@@ -1,14 +1,15 @@
+import { realpathSync } from 'node:fs'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { SessionResultCard, SessionSource } from '../../shared/session-evidence.js'
 import { redactSecretText } from './activity-preview.js'
 import { DATA_DIR } from './data-dir.js'
 import type { AgentProvider } from './agent-session-store.js'
-import type { SessionTurn } from './agent-session-turns.js'
+import type { SessionTurn, SessionTurnProjection } from './agent-session-turns.js'
 import { isDeniedSecretPathName } from './secret-path-guard.js'
 
-const MAX_SOURCES = 8
+export const SESSION_SOURCES_PER_REPLY = 8
 const MAX_PENDING_CALLS = 64
-const PRIVATE_PROFILE = process.env.COS_PROFILE_PATH ? resolve(process.env.COS_PROFILE_PATH).toLowerCase() : undefined
+const PRIVATE_PROFILE = process.env.COS_PROFILE_PATH ? resolve(process.env.COS_PROFILE_PATH) : undefined
 const LOCAL_SEARCH: SessionSource = { kind: 'search', label: 'File search' }
 const WEB_SEARCH: SessionSource = { kind: 'search', label: 'Web search' }
 const WEB_PAGE: SessionSource = { kind: 'web', label: 'Web page' }
@@ -20,6 +21,11 @@ const UNCONFIRMED_STATUS = new Set(['failed', 'declined', 'cancelled', 'aborted'
 type RecordValue = Record<string, unknown>
 type FileLabel = { key: string; label: string }
 type PendingCall = { name: string; file?: FileLabel; cwd?: string; meeting?: SessionSource }
+type SourceEvidence = { source: SessionSource; file?: FileLabel }
+
+const callIds = new WeakMap<SessionSource, string>()
+/** The native tool call that confirmed this source, available only before wire projection. */
+export function sourceCallId(source: SessionSource): string | undefined { return callIds.get(source) }
 
 function object(value: unknown): RecordValue | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as RecordValue : undefined
@@ -48,10 +54,22 @@ function validCwd(value: unknown): string | undefined {
   return typeof value === 'string' && value.length <= 4096 && isAbsolute(value) ? value : undefined
 }
 
-function insideDataDir(path: string): boolean {
+function protectedForms(path: string): string[] {
+  try { return [path.toLowerCase(), realpathSync(path).toLowerCase()] } catch { return [path.toLowerCase()] }
+}
+
+const privateDataRoots = protectedForms(DATA_DIR)
+const privateProfilePaths = PRIVATE_PROFILE ? protectedForms(PRIVATE_PROFILE) : []
+
+/** Keep runtime state and profiles private, including when an allowed path resolves to them. */
+export function isPrivateSessionSourcePath(path: string): boolean {
   if (!isAbsolute(path)) return false
-  const fromDataDir = relative(DATA_DIR.toLowerCase(), path.toLowerCase())
-  return fromDataDir === '' || (fromDataDir !== '..' && !fromDataDir.startsWith(`..${sep}`) && !isAbsolute(fromDataDir))
+  const target = resolve(path).toLowerCase()
+  if (target.split(sep).some(part => part.startsWith('.')) || privateProfilePaths.includes(target)) return true
+  return privateDataRoots.some(root => {
+    const fromDataDir = relative(root, target)
+    return fromDataDir === '' || (fromDataDir !== '..' && !fromDataDir.startsWith(`..${sep}`) && !isAbsolute(fromDataDir))
+  })
 }
 
 /** Use only a short basename from a typed local path. Hidden components and recognizable credentials stay private. */
@@ -63,7 +81,7 @@ function fileLabel(value: unknown, cwd?: string): FileLabel | undefined {
   if (parts.some(part => part.startsWith('.'))) return undefined
   if (cwd?.split(/[\\/]/).some(part => part.startsWith('.')) && !isAbsolute(path)) return undefined
   const key = cwd && !isAbsolute(path) ? resolve(cwd, path) : path
-  if (isDeniedSecretPathName(key) || insideDataDir(key) || (PRIVATE_PROFILE && isAbsolute(key) && resolve(key).toLowerCase() === PRIVATE_PROFILE)) return undefined
+  if (isDeniedSecretPathName(key) || isPrivateSessionSourcePath(key)) return undefined
   const name = parts.at(-1)
   if (!name || !/^[\p{L}\p{N}][\p{L}\p{N} _().-]{0,95}$/u.test(name) || /[. ]$/.test(name)) return undefined
   const normalizedName = name.normalize('NFKC')
@@ -116,10 +134,10 @@ function claudeSucceeded(call: PendingCall, block: RecordValue, result: RecordVa
 }
 
 /** Project successful actions forward to the reply that can see their results. Each scan owns its state. */
-export function createSessionEvidenceProjection(provider: AgentProvider, partialStart: boolean) {
+export function createSessionEvidenceProjection(provider: AgentProvider, partialStart: boolean, sourcePreview?: SessionTurnProjection['sourcePreview']) {
   const calls = new Map<string, PendingCall>()
-  const completed = new Set<string>()
-  const sources: SessionSource[] = []
+  const completed = new Map<string, SessionSource | undefined>()
+  const sources: SourceEvidence[] = []
   let written: FileLabel | undefined
   let multipleWrites = false
   let codexTurn: string | undefined
@@ -135,13 +153,22 @@ export function createSessionEvidenceProjection(provider: AgentProvider, partial
     multipleWrites = false
   }
 
-  function addSource(source: SessionSource): void {
-    if (sources.length < MAX_SOURCES && !sources.some(entry => entry.kind === source.kind && entry.label === source.label)) sources.push(source)
+  function addSource(source: SessionSource, file?: FileLabel, callId?: string): void {
+    if (sources.length >= SESSION_SOURCES_PER_REPLY) return
+    const present = sources.some(entry => file
+      ? entry.file?.key === file.key
+      : entry.source.kind === source.kind && entry.source.label === source.label)
+    if (present) return
+    if (callId) {
+      callIds.set(source, callId)
+      completed.set(callId, source)
+    }
+    sources.push({ source, file })
   }
 
-  function addFile(file: FileLabel, write = false): void {
+  function addFile(file: FileLabel, write = false, callId?: string): void {
     if (!write) {
-      addSource({ kind: 'file', label: file.label })
+      addSource({ kind: 'file', label: file.label }, file, callId)
     } else {
       multipleWrites ||= written !== undefined && written.key !== file.key
       written = file
@@ -151,17 +178,26 @@ export function createSessionEvidenceProjection(provider: AgentProvider, partial
   /** A provider can log the same completion twice. Keep recent IDs across replies. */
   function repeatedCompletion(id: string | undefined): boolean {
     if (!id) return false
-    if (completed.has(id)) return true
-    completed.add(id)
+    if (completed.has(id)) {
+      // A repeated native ID cannot uniquely identify a source in a durable Messages job.
+      const first = completed.get(id)
+      if (first) callIds.delete(first)
+      return true
+    }
+    completed.set(id, undefined)
     if (completed.size > MAX_PENDING_CALLS) {
-      const oldest = completed.values().next().value
+      const oldest = completed.keys().next().value
       if (oldest !== undefined) completed.delete(oldest)
     }
     return false
   }
 
   function recordCall(id: string | undefined, call: PendingCall | undefined): void {
-    if (id && call && calls.size < MAX_PENDING_CALLS && !calls.has(id)) calls.set(id, call)
+    if (!id || !call) return
+    if (calls.has(id)) {
+      calls.delete(id)
+      repeatedCompletion(id)
+    } else if (calls.size < MAX_PENDING_CALLS) calls.set(id, call)
   }
 
   function takeCall(id: string | undefined): PendingCall | undefined {
@@ -196,7 +232,7 @@ export function createSessionEvidenceProjection(provider: AgentProvider, partial
       // The row's metadata describes one result. Only that result may use it as confirmation.
       const result = results.length === 1 ? object(row.toolUseResult ?? row.tool_use_result) : undefined
       if (!call || repeatedCompletion(id) || !claudeSucceeded(call, block, result)) continue
-      if (call.file) addFile(call.file, call.name !== 'Read')
+      if (call.file) addFile(call.file, call.name !== 'Read', id)
       else if (call.name === 'WebFetch') addSource(WEB_PAGE)
       else if (call.name === 'WebSearch') addSource(WEB_SEARCH)
       else if (call.meeting) addSource(call.meeting)
@@ -248,7 +284,8 @@ export function createSessionEvidenceProjection(provider: AgentProvider, partial
     }
     if (item.type === 'ImageView') {
       const file = imageViewLabel(item.path, codexCwd)
-      if (file && !repeatedCompletion(identifier(item.id))) addFile(file)
+      const id = identifier(item.id)
+      if (file && !repeatedCompletion(id)) addFile(file, false, id)
     }
     if (item.type === 'McpToolCall' && item.server === 'granola' && item.status === 'completed') {
       const source = meetingSource(item.tool)
@@ -282,7 +319,7 @@ export function createSessionEvidenceProjection(provider: AgentProvider, partial
       const call = takeCall(id)
       const output = object(payload.output)
       if (call?.file && !repeatedCompletion(id) && !explicitError(payload) && (!output || !explicitError(output)) &&
-          (payload.success === true || output?.success === true || blocks(payload.output).some(part => part.type === 'input_image' && typeof part.image_url === 'string' && part.image_url.startsWith('data:image/')))) addFile(call.file)
+          (payload.success === true || output?.success === true || blocks(payload.output).some(part => part.type === 'input_image' && typeof part.image_url === 'string' && part.image_url.startsWith('data:image/')))) addFile(call.file, false, id)
     }
     if (payload.type === 'web_search_call' && payload.status === 'completed' && !explicitError(payload)) {
       if (repeatedCompletion(identifier(payload.id))) return false
@@ -308,9 +345,16 @@ export function createSessionEvidenceProjection(provider: AgentProvider, partial
       return turn
     }
     const resultCard: SessionResultCard | undefined = written && !multipleWrites ? { kind: 'file', title: 'File written', label: written.label } : undefined
+    const displaySources = sources.map(({ source, file }, ordinal) => {
+      if (sourcePreview && source.kind === 'file' && file && isAbsolute(file.key) && !file.key.includes('\\')) {
+        const preview = sourcePreview(row, file.key, source.label, ordinal)
+        if (preview) source.preview = preview
+      }
+      return source
+    })
     const reply = {
       ...turn,
-      ...(sources.length ? { sources: [...sources] } : {}),
+      ...(displaySources.length ? { sources: displaySources } : {}),
       ...(resultCard ? { resultCard } : {}),
     }
     resetEvidence()

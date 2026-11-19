@@ -1218,6 +1218,20 @@
     if (relaysOf(a).length) return '';
     return '<span class="cc-wait">COS finished without a written answer.' + (stepsOf(a).length ? ' What it did is under steps.' : '') + '</span>';
   }
+  var REPLY_SOURCE_PREVIEWS = new Map();
+  function replySourceKey(e) {
+    if (!e || e.status !== 'completed' || e.kind !== 'chat' || typeof e.clientJobId !== 'string' ||
+        e.id !== 't:' + e.clientJobId || !Number.isInteger(e.generation) || e.generation < 1 ||
+        !Array.isArray(e.sources) || !e.sources.some(function (s) { return s && s.kind === 'file'; })) return '';
+    return e.id + '|' + e.generation;
+  }
+  function pinnedReplyExtras(t, entry) {
+    var key = replySourceKey(entry), saved = key && REPLY_SOURCE_PREVIEWS.get(key);
+    if (!saved || !saved.owner || t.previewsOff === true) return W.replyExtrasHtml(t, { inspect: !!key });
+    var other = (Array.isArray(t.sources) ? t.sources : []).filter(function (s) { return s && s.kind !== 'file'; }).slice(0, 7);
+    var sources = saved.sources.slice(0, 8 - other.length).concat(other);
+    return W.replyExtrasHtml({ sources: sources, resultCard: t.resultCard }, { owner: saved.owner, inspect: true });
+  }
   function askReplyExtras(a) {
     if (a.status !== 'completed' || !W.replyExtrasHtml) return '';
     var extras = a.replyExtras || {};
@@ -1226,10 +1240,10 @@
     var entry = a.threadOnly && a.cid && Number.isInteger(a.gen) && C.hist.entries.find(function (e) {
       return e.id === 't:' + a.cid && e.kind === 'chat' && e.status === 'completed' && e.clientJobId === a.cid && e.generation === a.gen;
     });
-    return W.replyExtrasHtml(entry ? {
+    return pinnedReplyExtras(entry ? {
       sources: extras.sources || entry.sources, resultCard: extras.resultCard || entry.resultCard,
       previewsOff: extras.previewsOff === true || entry.previewsOff === true
-    } : extras);
+    } : extras, entry);
   }
   function recoverAnswer(a) {
     if (a.recovered || a.recovering) return Promise.resolve();
@@ -1410,7 +1424,8 @@
     }
     function intent(e) {
       if (!tailShown(t)) return;
-      if (e.type === 'keydown' && (!/^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/.test(e.key) || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target && e.target.tagName))) return;
+      var sourceEnter = e.key === 'Enter' && e.target && e.target.closest && e.target.closest('.reply-sources > summary');
+      if (e.type === 'keydown' && !sourceEnter && (!/^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/.test(e.key) || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target && e.target.tagName))) return;
       t.following = false;
       if (C.focusTop) dropReturn();   // 7.0.52: a pending Back placement never moves him after he has moved himself
     }
@@ -2108,7 +2123,8 @@
     return '<div class="cc-line you"><div class="cc-bubble">' + esc(e.question) + '</div><div class="cc-src">' + esc(t) + '</div></div>' +
       '<div class="cc-line cos" data-hist="' + esc(e.id) + '" data-reply-generation="' + esc(e.generation || '') + '"><span class="cc-avatar">' + MARK + '</span><div class="cc-card">' +
       '<p class="cc-card-title"><span>COS</span><span class="cx-time">' + no + esc(t) + '</span></p>' +
-      '<div class="cc-answer md">' + body + '</div>' + (ended && W.replyExtrasHtml ? W.replyExtrasHtml(e) : '') +
+      '<div class="cc-answer md">' + body + '</div>' +
+      (ended && W.replyExtrasHtml ? '<div data-ask-extras>' + pinnedReplyExtras(e, e) + '</div>' : '') +
       (acts ? '<div class="cc-acts">' + acts + '</div>' : '') + '</div></div>';
   }
   // ── notes in the flow (7.0.41 candidate 3; mock A, thread_A; S1's timeline, docs/cos-thread.md) ──
@@ -2724,6 +2740,46 @@
   function replyFeedHtml(key) {
     return C.asks.filter(function (a) { return a.replyKey === replyName(key); }).map(function (a) { return askHtml(a, false); }).join('');
   }
+  function hydrateReplySources(disclosure) {
+    if (!disclosure.open || !disclosure.isConnected || !disclosure.hasAttribute('data-load-reply-sources') ||
+        !W.replyPreviewOwner || !W.replyPreviewDto || W.parseRoute().args[0] !== 'cos') return;
+    var row = disclosure.closest('[data-hist],[data-ask]');
+    if (!row) return;
+    var id = row.getAttribute('data-hist') || 't:' + row.getAttribute('data-ask');
+    var generation = Number(row.getAttribute('data-reply-generation'));
+    var key = id + '|' + generation;
+    function currentEntry() { return C.hist.entries.find(function (e) { return replySourceKey(e) === key; }); }
+    if (!currentEntry()) return;
+    function paint() {
+      var e = currentEntry();
+      if (!e || !C.host || W.parseRoute().args[0] !== 'cos') return;
+      C.host.querySelectorAll('[data-hist],[data-ask]').forEach(function (card) {
+        var shown = card.getAttribute('data-hist') || 't:' + card.getAttribute('data-ask');
+        if (shown !== id || Number(card.getAttribute('data-reply-generation')) !== generation ||
+            !card.querySelector('.reply-sources[open]')) return;
+        var ask = C.asks.find(function (a) { return 't:' + a.cid === id && a.gen === generation; });
+        W.paintReplyExtras(card.querySelector('[data-ask-extras]'), ask ? askReplyExtras(ask) : pinnedReplyExtras(e, e));
+      });
+    }
+    var cached = REPLY_SOURCE_PREVIEWS.get(key);
+    if (cached) { if (cached.owner) paint(); return; }
+    var pending = {};
+    REPLY_SOURCE_PREVIEWS.set(key, pending);
+    if (REPLY_SOURCE_PREVIEWS.size > 80) REPLY_SOURCE_PREVIEWS.delete(REPLY_SOURCE_PREVIEWS.keys().next().value);
+    api('/api/cos-thread/entry/' + encodeURIComponent(id) + '/sources?generation=' + generation).then(function (answer) {
+      if (REPLY_SOURCE_PREVIEWS.get(key) !== pending) return;
+      var owner = W.replyPreviewOwner(answer);
+      var sources = Array.isArray(answer && answer.sources) ? answer.sources.slice(0, 8).filter(function (s) {
+        return s && s.kind === 'file' && W.replyPreviewDto(s.preview);
+      }) : [];
+      if (!(owner && sources.length)) return;
+      REPLY_SOURCE_PREVIEWS.set(key, { owner: owner, sources: sources });
+      paint();
+    }, function () { if (REPLY_SOURCE_PREVIEWS.get(key) === pending) REPLY_SOURCE_PREVIEWS.delete(key); });
+  }
+  document.addEventListener('toggle', function (e) {
+    if (e.target && e.target.tagName === 'DETAILS') hydrateReplySources(e.target);
+  }, true);
   function replaceChatReplies(feed, html) {
     var open = new Set();
     function key(el) {

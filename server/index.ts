@@ -201,6 +201,7 @@ import { createWorkLensRoundsRouter } from './routes/work-lens-rounds.js'
 import { startWorkOrchestrator } from './lib/work-orchestrator/runtime.js'
 import { createWorkSearchRouter } from './routes/work-search.js'
 import { createDropsRouter, lazyDropService, openDropService } from './routes/drops.js'
+import { threadFilePreviews } from './lib/cos-thread-file-previews.js'
 import { createCosThreadRouter } from './routes/cos-thread.js'
 import { projectCosRouteLinks, type SelfHosts } from './lib/cos-route-links.js'
 import { claudeContextReader, CosThread, describeDropFiling, lazyCosThread } from './lib/cos-thread.js'
@@ -1232,7 +1233,9 @@ const cosThread = lazyCosThread(() => new CosThread({
     return hit?.content
   },
 }))
-app.use('/api', createCosThreadRouter({ enabled: () => dropItEnabled(), thread: cosThread }))
+app.use('/api', createCosThreadRouter({ enabled: () => dropItEnabled(), thread: cosThread,
+  fileSources: (entry, generation) => threadFilePreviews(entry, generation, (id, gen) => queryJobCoordinator.getByClientGeneration(id, gen)),
+}))
 // Find a session by meaning (Control 0.5.363): consent per provider, its own ledgers and breakers (lib/session-find.ts).
 app.use('/api', createSessionFindRouter())
 app.use('/api', createWorkChatRouter())

@@ -1,3 +1,7 @@
+## 7.0.62 - Open source files in Control Web
+
+- Tap an available file in Sources to open the existing document viewer. Close it to return to the reply. Source previews use the same authorized folders and file visibility settings as other session files.
+
 ## 7.0.61 - Session status, sources and experimental file cards in Control Web
 
 - Today and Sessions show the latest known state of a session, including work waiting for your reply.

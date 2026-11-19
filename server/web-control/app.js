@@ -7355,19 +7355,42 @@
     var name = replyLabel(v);
     return name && name !== '.' && name !== '..' && !/[\/:\\]/.test(name) ? name : '';
   }
-  function replyExtrasHtml(t) {
+  function replyPreviewOwner(owner) {
+    return owner && ['claude', 'codex', 'cursor'].indexOf(owner.provider) >= 0 &&
+      typeof owner.sessionId === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(owner.sessionId)
+      ? { provider: owner.provider, sessionId: owner.sessionId } : null;
+  }
+  function replyPreviewDto(p) {
+    var name = p && replyFilename(p.name);
+    if (!name || typeof p.id !== 'string' || !/^al_[a-f0-9]{64}$/.test(p.id) || p.state !== 'available' ||
+        ['image', 'pdf', 'html', 'markdown', 'text', 'code', 'table', 'document', 'slides', 'sheet', 'audio', 'video', 'archive', 'file'].indexOf(p.kind) < 0) return null;
+    return {
+      id: p.id, name: name, kind: p.kind, type: replyLabel(p.type) || 'File',
+      size: typeof p.size === 'number' && Number.isFinite(p.size) && p.size >= 0 ? p.size : null, state: 'available'
+    };
+  }
+  function replyExtrasHtml(t, options) {
     if (!t || (t.role != null && t.role !== 'assistant')) return '';
+    options = options || {};
+    var owner = replyPreviewOwner(options.owner);
     var kinds = ['file', 'web', 'search', 'meeting'];
     var seen = new Set(), chips = [];
     if (Array.isArray(t.sources)) t.sources.slice(0, 8).forEach(function (s) {
       if (!s || kinds.indexOf(s.kind) < 0 || (s.kind === 'file' && t.previewsOff === true)) return;
       var label = s.kind === 'file' ? replyFilename(s.label) : replyLabel(s.label);
-      var key = s.kind + '|' + label;
+      var preview = s.kind === 'file' && (options.session || owner) && replyPreviewDto(s.preview);
+      var attachment = !preview && s.kind === 'file' && options.attachment && options.attachment(s.attachment);
+      var key = s.kind + '|' + label + (preview ? '|' + preview.id : attachment ? '|' + attachment : '');
       if (!label || seen.has(key)) return;
       seen.add(key);
-      chips.push('<li>' + esc(label) + '</li>');
+      if (!preview && !attachment) { chips.push('<li>' + esc(label) + '</li>'); return; }
+      var action = preview ? 'data-action="open-reply-source" data-reply-preview="' + esc(JSON.stringify({ preview: preview, owner: owner })) + '"' :
+        'data-msg="att-open" data-href="' + esc(attachment) + '"';
+      chips.push('<li class="reply-source-linked"><button type="button" class="reply-source-preview" ' + action + ' aria-label="' + esc('Open ' + label) + '">' +
+        '<svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg><span>' + esc(label) + '</span></button></li>');
     });
-    var html = chips.length ? '<details class="reply-sources"><summary>Sources</summary><ul class="reply-source-list" role="list" aria-label="Reply sources">' + chips.join('') + '</ul></details>' : '';
+    var html = chips.length ? '<details class="reply-sources"' + (options.inspect && t.previewsOff !== true ? ' data-load-reply-sources' : '') +
+      '><summary>Sources</summary><ul class="reply-source-list" role="list" aria-label="Reply sources">' + chips.join('') + '</ul></details>' : '';
     var card = t.previewsOff !== true && t.resultCard;
     if (card && card.kind === 'file') {
       var title = replyLabel(card.title), name = replyFilename(card.label);
@@ -7382,12 +7405,60 @@
     slot.__cosReplyExtras = html;
     if (slot.innerHTML === html) return;
     var sourcesOpen = slot.querySelector('.reply-sources[open]');
+    var active = document.activeElement;
+    var sourceFocused = sourcesOpen && sourcesOpen.contains(active);
+    var focusedPacket = sourceFocused && active.getAttribute('data-reply-preview');
     var openName = slot.querySelector('.reply-result[open] .reply-result-filename');
     slot.innerHTML = html;
     var sources = sourcesOpen && slot.querySelector('.reply-sources');
-    if (sources) sources.open = true;
+    if (sources) {
+      sources.open = true;
+      if (sourceFocused) {
+        var focus = focusedPacket && Array.prototype.find.call(sources.querySelectorAll('button[data-reply-preview]'), function (b) {
+          return b.getAttribute('data-reply-preview') === focusedPacket;
+        });
+        (focus || sources.querySelector('summary')).focus({ preventScroll: true });
+      }
+    }
     var file = openName && slot.querySelector('.reply-result');
     if (file && file.querySelector('.reply-result-filename').textContent === openName.textContent) file.open = true;
+  }
+  function openReplySource(button) {
+    var payload;
+    try { payload = JSON.parse(button.getAttribute('data-reply-preview') || '{}'); } catch (_e) { return; }
+    var preview = replyPreviewDto(payload && payload.preview), owner;
+    var session = button.closest('#session-turns');
+    if (session && state.reading) owner = replyPreviewOwner({ provider: state.reading.provider, sessionId: state.reading.id });
+    else if (button.closest('#pane-messages')) owner = replyPreviewOwner(payload && payload.owner);
+    if (!preview || !owner) return;
+    var route = location.hash;
+    var card = button.closest('.sx-turn,[data-ask],[data-hist],[data-reader-key],[data-turn]');
+    var area = session || $('pane-messages'), keys = ['data-sig', 'data-ask', 'data-hist', 'data-reader-key', 'data-turn'];
+    var identity = keys.filter(function (key) { return card && card.hasAttribute(key); })[0];
+    var value = identity && card.getAttribute(identity), generation = card && card.getAttribute('data-reply-generation');
+    var packet = button.getAttribute('data-reply-preview');
+    function findOpener() {
+      if (!(area && value && identity) || location.hash !== route) return null;
+      var matches = [];
+      area.querySelectorAll('[' + identity + ']').forEach(function (entry) {
+        if (entry.getAttribute(identity) !== value || entry.getAttribute('data-reply-generation') !== generation) return;
+        entry.querySelectorAll('.reply-sources[open] button[data-reply-preview]').forEach(function (candidate) {
+          if (candidate.getAttribute('data-reply-preview') === packet) matches.push(candidate);
+        });
+      });
+      return matches.length === 1 ? matches[0] : null;
+    }
+    function open(kit) {
+      var opener = button.isConnected ? button : findOpener();
+      if (!opener || location.hash !== route) return;
+      if (!kit || !kit.openSourcePreview) return toast('File preview could not load. Try again.');
+      kit.openSourcePreview({ provider: owner.provider, id: owner.sessionId, alive: true }, preview, opener, findOpener);
+    }
+    var kit = window.COSWeb.readerMedia;
+    if (kit && window.COSWeb.preview) return open(kit);
+    Promise.all([ensurePane('preview', 4000), ensurePane('readerMedia', 4000)]).then(function (kits) { open(kits[1]); }, function () {
+      if (location.hash === route) toast('File preview could not load. Try again.');
+    });
   }
   // One turn's identity, for telling which turns a refresh brought that the page already shows.
   function sxTurnSig(t) {
@@ -7404,7 +7475,7 @@
       // A YOU turn shows only its attached images (and the previews-off mark); never a reply's outputs.
       (role === 'user' ? '<div class="sx-plain">' + esc(text) + '</div>' + readerImagesHtml(t, { part: 'user' })
         : readerImagesHtml(t, { part: 'before' }) + '<div class="sx-md"' + (sxMd.linksAttr ? sxMd.linksAttr(t) : '') + '>' + sxMd(text, t.outputLinks) + '</div>' +
-          '<div data-reply-extras>' + replyExtrasHtml(t) + '</div>' + readerImagesHtml(t, { part: 'after' })) + '</div>';
+          '<div data-reply-extras>' + replyExtrasHtml(t, { session: true }) + '</div>' + readerImagesHtml(t, { part: 'after' })) + '</div>';
   }
   // A refresh never rebuilds what you are reading (Miles, /qa: "start to scroll and then it reloads
   // the section"). The server's window slides as a session grows, so the turns the page already
@@ -7423,8 +7494,8 @@
       // Source metadata can arrive after the prose. Keep the reply, its position and any open file card in place.
       var keptCards;
       for (var k = 0; k < kept; k++) {
-        var extra = replyExtrasHtml(next[k]);
-        if (extra === replyExtrasHtml(old[old.length - kept + k])) continue;
+        var extra = replyExtrasHtml(next[k], { session: true });
+        if (extra === replyExtrasHtml(old[old.length - kept + k], { session: true })) continue;
         if (!keptCards) keptCards = box.querySelectorAll('.sx-turn[data-sig]');
         var card = keptCards[keptCards.length - kept + k];
         paintReplyExtras(card && card.querySelector('[data-reply-extras]'), extra);
@@ -9444,6 +9515,7 @@
     if (t.hasAttribute('data-meeting')) { var m = t.getAttribute('data-meeting').split('|'); return go('meetings', m); }
     if (t.hasAttribute('data-speakers')) return go('speakers', [t.getAttribute('data-speakers')]);
     var action = t.getAttribute('data-action');
+    if (action === 'open-reply-source') return openReplySource(t);
     if (action === 'copy-result-filename') {
       var result = t.closest('.reply-result'), filename = result && result.querySelector('.reply-result-filename');
       var name = filename && replyFilename(filename.textContent);
@@ -9819,7 +9891,7 @@
     plural: plural, countWord: countWord, dayWord: dayWord, plainDay: plainDay, providerLabel: providerLabel, domainLabel: domainLabel,
     skeletonRows: skeletonRows, emptyBox: emptyBox, setStatus: setStatus, autoGrow: autoGrow,
     readStore: readStore, writeStore: writeStore, copyText: copyText, isPhone: isPhone,
-    replyExtrasHtml: replyExtrasHtml, paintReplyExtras: paintReplyExtras,
+    replyExtrasHtml: replyExtrasHtml, paintReplyExtras: paintReplyExtras, replyPreviewOwner: replyPreviewOwner, replyPreviewDto: replyPreviewDto,
     replyResultCardsOn: replyResultCardsOn, setReplyResultCards: setReplyResultCards,
     state: state, titles: TITLES, go: go, replace: navReplace, parseRoute: parseRoute, goBack: goBack,
     registerPane: function (name, def) { PANES[name] = def; },

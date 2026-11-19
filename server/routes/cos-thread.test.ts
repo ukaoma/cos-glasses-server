@@ -8,7 +8,7 @@ import type { Server } from 'node:http'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { createCosThreadRouter } from './cos-thread.js'
+import { createCosThreadRouter, type CosThreadRouterDependencies } from './cos-thread.js'
 import { claudeContextReader, CosThread, lazyCosThread } from '../lib/cos-thread.js'
 import { healthRouter } from './health.js'
 import { dropItCapability } from '../lib/drop-settings.js'
@@ -19,14 +19,14 @@ afterEach(async () => {
   roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true }))
 })
 
-async function setup(options: { enabled?: boolean; cap?: number } = {}) {
+async function setup(options: { enabled?: boolean; cap?: number; fileSources?: CosThreadRouterDependencies['fileSources'] } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'cos-thread-route-')); roots.push(root)
   const projects = join(root, 'projects'); mkdirSync(join(projects, 'p'), { recursive: true })
   const dir = join(root, 'data', 'cos-thread')
   const state = { enabled: options.enabled ?? true }
   const thread = lazyCosThread(() => new CosThread({ dir, capTokens: () => options.cap ?? 150_000, context: claudeContextReader({ projectsDir: () => projects }) }))
   const app = express(); app.use(express.json({ limit: '1mb' }))
-  app.use('/api', createCosThreadRouter({ enabled: () => state.enabled, thread }))
+  app.use('/api', createCosThreadRouter({ enabled: () => state.enabled, thread, fileSources: options.fileSources }))
   const server = await new Promise<Server>(r => { const s = app.listen(0, '127.0.0.1', () => r(s)) }); servers.push(server)
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`
   const call = async (method: string, path: string, body?: unknown) => {
@@ -35,7 +35,7 @@ async function setup(options: { enabled?: boolean; cap?: number } = {}) {
   }
   const log = (id: string, tokens: number) => writeFileSync(join(projects, 'p', `${id}.jsonl`),
     JSON.stringify({ type: 'assistant', message: { usage: { input_tokens: tokens, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }) + '\n')
-  return { call, state, root, dir, log }
+  return { call, state, root, dir, log, thread }
 }
 const turn = (n: number, sessionId: string) => ({ clientId: `web-${String(n).padStart(6, '0')}`, sessionId, query: `question ${n}`, answer: `answer ${n}`, messageNo: 600 + n })
 
@@ -166,4 +166,32 @@ describe('health capability', () => {
     expect(dropItCapability({ COS_DROP_IT: '1' }).thread).toEqual({ protocol: 1, history: 1, timeline: 1, lookback: 1 })
     expect('thread' in dropItCapability({ COS_DROP_IT: '0' })).toBe(false)
   }, 20_000)
+})
+
+describe('file sources on a pinned reply', () => {
+  it('resolves only its completed generation with a recorded file read', async () => {
+    const seen: string[] = []
+    const h = await setup({ fileSources: async (entry, gen) => {
+      seen.push(entry.clientId + '/' + gen)
+      return { sources: [{ kind: 'file', label: 'notes.md' }] }
+    } })
+    const job = { clientJobId: 'fixture-1234', generation: 2, sessionId: 'test-session', query: 'Check notes' }
+    const store = h.thread()!
+    const route = '/cos-thread/entry/t:' + job.clientJobId + '/sources'
+    for (const invalid of ['', '?generation=0', '?generation=1.2']) {
+      expect((await h.call('GET', route + invalid)).status).toBe(400)
+    }
+    const read = (gen: number) => h.call('GET', route + '?generation=' + gen)
+    expect((await read(2)).body).toEqual({ sources: [] })
+    store.recordJobEnd({ ...job, status: 'completed', text: 'Done', sourceKinds: ['file'] })
+    expect((await read(1)).body).toEqual({ sources: [] })
+    const found = await read(2)
+    expect(found.cache).toBe('private, no-store')
+    expect(found.body.sources).toEqual([{ kind: 'file', label: 'notes.md' }])
+    store.recordJobEnd({ ...job, clientJobId: 'fixture-other', text: 'Done', status: 'completed', sourceKinds: ['search'] })
+    expect((await h.call('GET', route.replace(job.clientJobId, 'fixture-other') + '?generation=2')).body).toEqual({ sources: [] })
+    h.state.enabled = false
+    expect((await read(2)).status).toBe(404)
+    expect(seen).toEqual(['fixture-1234/2'])
+  })
 })

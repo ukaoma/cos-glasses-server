@@ -5,7 +5,7 @@
  */
 import express from 'express'
 import type { AddressInfo } from 'node:net'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -30,7 +30,7 @@ let home = ''
 const saved: Record<string, string | undefined> = {}
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'cos-redact-route-')); temps.push(home)
-  for (const k of ['COS_AGENT_SESSIONS_HOME', 'COS_CLAUDE_SESSIONS_DIR', 'CODEX_HOME']) saved[k] = process.env[k]
+  for (const k of ['COS_AGENT_SESSIONS_HOME', 'COS_CLAUDE_SESSIONS_DIR', 'CODEX_HOME', 'COS_WEB_SESSION_FILES']) saved[k] = process.env[k]
   process.env.COS_AGENT_SESSIONS_HOME = home
   process.env.COS_CLAUDE_SESSIONS_DIR = join(home, '.claude', 'sessions')
   process.env.CODEX_HOME = join(home, '.codex')
@@ -98,6 +98,77 @@ function assertNoLocalPaths(json: string) {
 }
 
 describe('session detail: no absolute local path in any field', () => {
+  it('binds same-name confirmed file sources to distinct reader-scoped previews only when requested', async () => {
+    const cwd = join(home, 'fixture-workspace')
+    const left = join(cwd, 'left-lane', 'Report.md')
+    const right = join(cwd, 'right-lane', 'Report.md')
+    const outside = join(home, 'outside-workspace', 'outside.md')
+    const secret = join(cwd, '.env')
+    const alias = join(cwd, 'innocent.md')
+    for (const [path, content] of [[left, 'Left exact bytes.'], [right, 'Right exact bytes.'], [outside, 'Outside private bytes.'], [secret, 'Denied private bytes.']]) {
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, content)
+    }
+    symlinkSync(secret, alias)
+    const row = (type: 'user' | 'assistant', n: number, content: unknown[], extra = {}) =>
+      ({ type, uuid: `source-${n}`, timestamp: t(n), cwd, sessionId: CLAUDE_ID, message: { role: type, content }, ...extra })
+    const files = [left, 'right-lane/Report.md', outside, alias, secret]
+    const evidence = files.flatMap((path, i) => {
+      const callId = `fixture-call-${i}`
+      return [
+        row('assistant', i * 2 + 2, [{ type: 'tool_use', name: 'Read', id: callId, input: { file_path: path } }]),
+        row('user', i * 2 + 3, [{ type: 'tool_result', tool_use_id: callId, content: 'Private tool output.' }], {
+          toolUseResult: { type: 'text', file: { filePath: i === 1 ? right : path } },
+        }),
+      ]
+    })
+    write(join(home, '.claude', 'projects', 'fixture-workspace', `${CLAUDE_ID}.jsonl`), [
+      row('user', 1, [{ type: 'text', text: 'Read several files.' }]),
+      ...evidence,
+      row('assistant', 20, [{ type: 'text', text: 'Read the reports.' }]),
+    ])
+    const base = await serve()
+    const detail = `${base}/api/agent-sessions/claude/${CLAUDE_ID}?turns=20`
+    const pathFor = (id: string) => `${base}/api/preview/agent-sessions/claude/${CLAUDE_ID}/${id}`
+    const reply = (turns: SessionTurn[]) => turns.find(turn => turn.text === 'Read the reports.')!
+    const requested = await fetch(detail + '&cards=1')
+    expect(requested.status).toBe(200)
+    const raw = await requested.text()
+    expect(raw).not.toMatch(/left-lane|right-lane|outside-workspace|fixture-call-|fixture-workspace\/|Private tool output|Denied private bytes|\.env/)
+    expect(raw).not.toContain(home)
+    const good = reply(JSON.parse(raw).recent_turns)
+    const cards = (good.sources ?? []).flatMap(source => source.kind === 'file' && source.preview ? [source.preview] : [])
+    expect(cards.map(card => [card.label, card.name, card.kind, card.state])).toEqual([
+      ['Report.md', 'Report.md', 'markdown', 'available'], ['Report.md', 'Report.md', 'markdown', 'available'],
+    ])
+    expect(cards[0].id).toMatch(/^al_[a-f0-9]{64}$/)
+    expect(cards[1].id).not.toBe(cards[0].id)
+    expect(good.sources?.slice(2)).toEqual([{ kind: 'file', label: 'outside.md' }, { kind: 'file', label: 'innocent.md' }])
+    expect(good.outputLinks).toBeUndefined()
+    for (const [ix, bytes] of ['Left exact bytes.', 'Right exact bytes.'].entries()) {
+      const meta = await fetch(pathFor(cards[ix].id) + '/meta')
+      expect(meta.status).toBe(200)
+      expect(await meta.json()).toMatchObject({ name: 'Report.md', parts: ['raw', 'text'] })
+      const content = await fetch(pathFor(cards[ix].id) + '/content?part=raw')
+      expect(content.status).toBe(200)
+      expect(await content.text()).toBe(bytes)
+    }
+    expect((await fetch(`${base}/api/preview/agent-sessions/codex/${CLAUDE_ID}/${cards[0].id}/meta`)).status).toBe(404)
+    const catchUp = await readSessionCatchUpView('claude', CLAUDE_ID, { cards: true, turns: 20 })
+    expect(reply(catchUp!.turns)).toEqual(good)
+
+    const plain = await (await fetch(detail)).json()
+    expect(reply(plain.recent_turns).sources).toEqual(good.sources!.map(source => ({ kind: source.kind, label: source.label })))
+    const plainCatchUp = await readSessionCatchUpView('claude', CLAUDE_ID, { cards: false, turns: 20 })
+    expect(reply(plainCatchUp!.turns).sources).toEqual(reply(plain.recent_turns).sources)
+
+    process.env.COS_WEB_SESSION_FILES = '0'
+    const off = await (await fetch(detail + '&cards=1')).json()
+    expect(reply(off.recent_turns)).toEqual(expect.objectContaining({ previewsOff: true }))
+    expect(reply(off.recent_turns).sources).toBeUndefined()
+    expect((await fetch(pathFor(cards[0].id) + '/meta')).status).toBe(403)
+  })
+
   it('delivers the same safe structured evidence in the detail and catch-up history', async () => {
     claudeFixture()
     const base = await serve()

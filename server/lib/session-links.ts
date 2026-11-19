@@ -15,32 +15,15 @@
 import { realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { PreviewKind, LinkReason } from '../../shared/session-evidence.js'
 import { isDeniedSecretPath } from './secret-path-guard.js'
+
+export type { PreviewKind, LinkReason, SessionOutputLink } from '../../shared/session-evidence.js'
 
 export const LINK_CARDS_PER_TURN = 20
 export const SESSION_OUTPUT_LINK_ID = /^al_[a-f0-9]{64}$/
 /** The marker a card leaves in the projected text: `[label](cos-file:N)`, N the index into the turn's outputLinks. */
 export const LINK_MARKER = /\[([^\]\n]*)\]\(cos-file:(\d{1,2})\)/g
-
-export type PreviewKind = 'image' | 'pdf' | 'html' | 'markdown' | 'text' | 'code' | 'table' | 'document' | 'slides' | 'sheet'
-  | 'audio' | 'video' | 'archive' | 'folder' | 'file'
-/** `secret_file`: the 7.0.4 shared deny list (secret-path-guard.ts) refused the name, as written or canonically. */
-export type LinkReason = 'outside_workspace' | 'missing' | 'unavailable' | 'secret_file'
-
-/** A link card. Only a base name, the link's words and an opaque id travel; never a Mac path. */
-export interface SessionOutputLink {
-  id: string
-  label: string
-  name: string
-  kind: PreviewKind
-  type: string
-  size?: number
-  line?: number
-  state: 'available' | 'unavailable'
-  reason?: LinkReason
-  /** The words the card shows instead (SECRET_FILE_NOTICE), set only with `secret_file`. */
-  notice?: string
-}
 
 export interface LinkToken { label: string; target: string; start: number; end: number }
 
@@ -229,6 +212,19 @@ export function resolveLinkTarget(rawTarget: string, bases: readonly (string | n
     if (isAbsolute(expanded)) lexicals.push(resolve(expanded))
     else for (const b of bases) if (b && isAbsolute(b)) lexicals.push(resolve(b, expanded))
   }
+  return resolveAuthorizedPath(lexicals, name, roots)
+}
+
+/** A native tool receipt names one literal absolute path. Markdown anchors, escapes and relative bases do not apply. */
+export function resolveSourcePath(path: string, roots: LinkRoots): Resolved {
+  const name = baseName(path)
+  if (!isAbsolute(path) || path.startsWith('//') || /[\u0000-\u001f\u007f]/.test(path)) {
+    return { state: 'unavailable', reason: 'outside_workspace', name }
+  }
+  return resolveAuthorizedPath([path], name, roots)
+}
+
+function resolveAuthorizedPath(lexicals: readonly string[], name: string, roots: LinkRoots): Resolved {
   if (!lexicals.length) return { state: 'unavailable', reason: 'outside_workspace', name }
   if (lexicals.some(p => isDeniedSecretPath(p))) return { state: 'unavailable', reason: 'secret_file', name }
   for (const lexical of lexicals) {

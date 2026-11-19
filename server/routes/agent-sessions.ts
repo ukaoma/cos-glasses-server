@@ -917,7 +917,7 @@ export async function readSessionCatchUpView(provider: AgentProvider, sessionId:
   const found = await findAgentSessionFile(provider, sessionId, agentSessionRoots())
   if (!found) return null
   const st = await stat(found)
-  const images = await agentSessionOutputImages.context(provider, sessionId, found)
+  const images = await agentSessionOutputImages.context(provider, sessionId, found, undefined, { sourcePreviews: opts.cards && sessionFilesSetting.read().enabled })
   let recent = await readRecentSessionTurns(provider, found, opts.turns, undefined, images.project)
   if (recent && !sessionFilesSetting.read().enabled) recent = { ...recent, turns: withoutPreviews(recent.turns) }
   const now = Date.now()
@@ -988,10 +988,12 @@ agentSessionsRouter.get('/agent-sessions/:provider/:sessionId', async (req, res)
     // when asked, so the detail poll and every older client get the same bytes as before.
     // A failure here costs the history, never the detail page.
     const turnsWanted = parseTurnsParam(req.query.turns)
+    const cardsWanted = req.query.cards === '1'
+    const native = turnsWanted !== null && isNativeMacCaller(req, res)
     let recentTurns: RecentTurnsRead | null = null
     if (turnsWanted !== null) {
       try {
-        const images = await agentSessionOutputImages.context(provider, sessionId, found)
+        const images = await agentSessionOutputImages.context(provider, sessionId, found, undefined, { sourcePreviews: cardsWanted && !native && sessionFilesSetting.read().enabled })
         recentTurns = await readRecentSessionTurns(provider, found, turnsWanted, undefined, images.project)
         // 6.99.35: previews off sends one mark per message instead of image and file names.
         if (recentTurns && !sessionFilesSetting.read().enabled) recentTurns = { ...recentTurns, turns: withoutPreviews(recentTurns.turns) }
@@ -1108,8 +1110,6 @@ agentSessionsRouter.get('/agent-sessions/:provider/:sessionId', async (req, res)
     // (Control Web from 7.0.7: the reader and Today's session sheet). Everyone else gets each card's words, as 7.0.4
     // showed them: a Control Web tab opened before the update (it has no reload-on-version), COS Control (no build
     // renders markers; its own cards come from outputLinks), the lens and any older client. outputLinks is unchanged.
-    const native = recentTurns && Array.isArray(body.recent_turns) ? isNativeMacCaller(req, res) : false
-    const cardsWanted = req.query.cards === '1'
     // The native helper always gets words, whatever it asks for (no Control build draws markers).
     if (recentTurns && Array.isArray(body.recent_turns) && (native || !cardsWanted)) {
       body.recent_turns = body.recent_turns.map((turn, index) => {

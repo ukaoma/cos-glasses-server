@@ -479,7 +479,7 @@
         answered: answered ? tag(answered, shortTime(answered)) : ''
       };
     }
-    var a = atts(t), when = saidTimes(t), extras = W.replyExtrasHtml ? W.replyExtrasHtml(t) : '';
+    var a = atts(t), when = saidTimes(t), extras = turnCards.replyExtras(t);
     // 7.0.30, Miles's pick A: who said what by side, in the COS chat's own shapes. His words on the right in the chat's
     // gold bubble with "You" under it; COS on the left beside its mark, on the page. A screen reader hears "You said"
     // and "COS said" first, since the side and the mark are visual only.
@@ -492,6 +492,13 @@
       (when.answered ? '<span class="cx-said-who cx-said-when">' + when.answered + '</span>' : '') + '</div></div>' +
       stripHtml(a.filter(function (x) { return !isUserAtt(x); }), false, msgKey);
   }
+  turnCards.replyExtras = function (t) {
+    return W.replyExtrasHtml ? W.replyExtrasHtml(t, { attachment: function (ref) {
+      if (!ref || typeof ref.id !== 'string' || !/^m_[a-f0-9]{24}$/.test(ref.id)) return '';
+      var same = atts(t).find(function (a) { return a.id === ref.id; });
+      return same ? mediaUrl(same, 'phone') : '';
+    } }) : '';
+  };
   function copyTurnText(t) {
     var label = numOf(t) != null ? 'Msg ' + numOf(t) : 'Msg';
     return '[' + label + '] User: ' + (t.query || '') + '\n[' + label + '] COS: ' + (t.text || '');
@@ -524,7 +531,7 @@
     var shown = pane.querySelector('[data-reader-key]');
     if (shown && shown.getAttribute('data-reader-key') === key && shown.getAttribute('data-sig') === sig) {
       if (W.paintReplyExtras) {
-        var extra = W.replyExtrasHtml(t), slot = shown.querySelector('[data-reply-extras]');
+        var extra = turnCards.replyExtras(t), slot = shown.querySelector('[data-reply-extras]');
         if (slot) W.paintReplyExtras(slot, extra);
         else if (extra) shown.querySelector('.cx-said-text .cx-card-body').insertAdjacentHTML('afterend', '<div data-reply-extras>' + extra + '</div>');
       }

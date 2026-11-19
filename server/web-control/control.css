@@ -158,6 +158,12 @@
 @media (pointer: coarse) { .reply-sources summary { min-height: 44px; padding-block: 12px; } }
 .reply-source-list { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 6px 0 0; padding: 0; }
 .reply-source-list li { max-width: 100%; padding: 3px 8px; border-radius: 999px; background: var(--panel); border: 1px solid var(--row-border); color: var(--sub); font: 500 12px/1.35 var(--body); overflow-wrap: anywhere; }
+.reply-source-list .reply-source-linked { padding: 0; border: 0; }
+.reply-source-preview { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 32px; padding: 4px 9px; border: 1px solid var(--panel-border); border-radius: 12px; background: var(--panel); color: var(--accent); font: 600 12px/1.35 var(--body); text-align: left; cursor: pointer; }
+.reply-source-preview .icon { width: 14px; height: 14px; flex: none; }
+.reply-source-preview span { min-width: 0; overflow-wrap: anywhere; }
+.reply-source-preview:focus-visible { outline: 2px solid var(--accent,currentColor); outline-offset: 2px; }
+@media (pointer: coarse) { .reply-source-preview { min-height: 44px; } }
 .reply-result { margin-top: 10px; border: 1px solid var(--panel-border); border-radius: 10px; background: var(--panel); color: var(--ink); }
 .reply-result summary { min-height: 44px; padding: 12px; font: 600 13.5px/1.45 var(--body); cursor: pointer; overflow-wrap: anywhere; }
 .reply-result summary::marker { color: var(--sub); }

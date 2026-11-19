@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readRecentSessionTurns, recentSessionTurns } from './agent-session-turns.js'
+import { sourceCallId } from './agent-session-evidence.js'
 import { DATA_DIR } from './data-dir.js'
 import { withoutPreviews } from './session-files-setting.js'
 
@@ -41,7 +42,8 @@ describe('confirmed session evidence', () => {
       { role: 'assistant', text: 'Done.', sources: [{ kind: 'file', label: 'Field Notes.md' }], resultCard: { kind: 'file', title: 'File written', label: 'Reply.md' } },
       { role: 'assistant', text: 'A separate reply.' },
     ])
-    expect(JSON.stringify(turns)).not.toMatch(/private-dir|PRIVATE_|Opaque output/)
+    expect(sourceCallId(turns[3].sources![0])).toBe('read_2')
+    expect(JSON.stringify(turns)).not.toMatch(/private-dir|PRIVATE_|Opaque output|read_2/)
   })
 
   it('omits Claude secret paths, hidden paths, sidechains, unmatched outputs, commands, and failed calls', () => {
