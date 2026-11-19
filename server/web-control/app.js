@@ -4743,6 +4743,7 @@
       if (act === 'clear') { var input = $('sessions-q'); input.value = ''; searchSessions(); input.focus(); return; }
       if (act === 'share-checklist') return shareChecklist(t);
       if (act === 'copy-session') return copySessionBrief();
+      if (act === 'check-delivery' && rd) return sxCheckDelivery(rd);
       if (/^dock-/.test(act)) return sxDockClick(act);
       if (act === 'full') { if (SX_SPLIT) SX_SPLIT.toggleFull(); return; }
       if (act === 'retry' && rd) { rd.refusal = null; renderVerdict(rd); return sendSessionTurn(!!rd.retryFork); }
@@ -5762,10 +5763,10 @@
   }
   function refreshTurns(provider, id) {
     var reading = state.reading;
-    api(sessionPath(provider, id, sessionTurnsQuery())).then(function (d) {
+    return api(sessionPath(provider, id, sessionTurnsQuery())).then(function (d) {
       var r = state.reading;
-      if (!r || r !== reading || r.id !== id || r.provider !== provider) return;
-      var turns = Array.isArray(d && d.recent_turns) ? d.recent_turns : [];
+      if (!r || r !== reading || r.id !== id || r.provider !== provider || !Array.isArray(d && d.recent_turns)) return false;
+      var turns = d.recent_turns;
       var box = $('session-turns'); if (box) { sxMergeTurns(box, r.turns || [], turns, d); readerImagesMount(box, r); }
       // The header keeps the subtitle it opened with: a rewrap above the turns would move them.
       r.detail = d; r.turns = turns; r.more = d.recent_turns_more === true;
@@ -5773,7 +5774,17 @@
       renderHeld(r);
       loadQueue(provider, id);
       sxProbeAttach(r);
-    }).catch(function () {});
+      return true;
+    }).catch(function () { return false; });
+  }
+  function sxCheckDelivery(r) {
+    sessionStatus('Checking the latest messages…');
+    return refreshTurns(r.provider, r.id).then(function (fresh) {
+      if (state.reading !== r) return;
+      if (!fresh) { sessionStatus('Could not refresh this chat. Keep your draft here and try the check again.', 'error'); return; }
+      sxToNewest();
+      sessionStatus('Chat refreshed. Look for the earlier message before sending again.');
+    });
   }
   // Control's queue line for a parked turn (Models.swift 1655): Next, 2nd in line, 3rd in line.
   function sxQueueLine(t) {
@@ -5886,15 +5897,29 @@
     if (!v || v.attachable !== false || !/^(native_thread_working|native_target_busy)$/.test(v.reason)) return false;
     return sxFeedWord(r) === 'Working' || v.reason === 'native_target_busy';
   }
+  var SX_FENCE_PAUSED = 'Sending is paused here because COS could not confirm an earlier message.';
+  function sxFencedAttempt(r, opts, bound) {
+    // An attach refusal happened before a turn POST. With a binding, the server marks delivery unknown.
+    var copy = bound ? 'COS could not confirm delivery. Your draft is still here.' : 'This send was blocked before submission. Your draft is still here.';
+    if (opts.held) settleHeld(r, opts.held, 'refused', copy);
+    else {
+      var view = viewOf(r);
+      r.refusal = { fenced: true, copy: copy, supplement: sxSupplement('native_target_fenced') };
+      view.status(r, '');
+      view.verdict(r);
+    }
+    return 'refused';
+  }
   function sxSupplement(reason) {
     if (reason === 'native_target_busy') return 'It frees itself within 30 minutes. Detaching is not available in Control yet.';
-    if (reason === 'native_target_fenced') return 'Fences can be released from the Fences card in this panel.';
+    if (reason === 'native_target_fenced') return 'Check the latest messages for the earlier send. If delivery is still unclear, inspect the original chat on your Mac.';
     return '';
   }
   function renderVerdict(r) {
     var box = $('session-verdict'), line = $('session-caution');
     if (!box || state.reading !== r) return;
     var v = r.verdict, html = '';
+    var checkDelivery = '<button type="button" class="cx-btn quiet" data-sx="check-delivery">Check latest messages</button>';
     var forkBtn = '<button type="button" class="cx-btn quiet" data-action="fork-session" title="Runs your message in a copy of this thread. The original is untouched.">Fork with this message</button>';
     function refusalBox(copy, supplement, buttons) {
       return '<div class="sx-box refusal" role="status"><p>' + esc(copy) + '</p>' + (supplement ? '<p class="sx-box-sub">' + esc(supplement) + '</p>' : '') +
@@ -5908,6 +5933,7 @@
       var f = r.refusal;
       html = refusalBox(f.copy, f.supplement,
         // 7.0.29 ADD 3: a changed thread says what each button does. The page has already refreshed, so no Refresh.
+        (f.fenced ? checkDelivery : '') +
         (f.changed ? '<button type="button" class="cx-btn quiet" data-action="send-anyway">Send it anyway</button>' : '') +
         (f.retry ? '<button type="button" class="cx-btn quiet" data-sx="retry">Retry</button>' : '') +
         (f.fork ? (f.changed ? '<button type="button" class="cx-btn quiet" data-action="fork-session" title="Runs your message in a copy of this thread. The original is untouched.">Send to a copy</button>' : forkBtn) : ''));
@@ -5919,7 +5945,9 @@
       if (sxParkNoteShows(r) && !paOn) html = '<div class="sx-park"><p>' + esc(sxParkLine(r)) + '</p>' + (/fork/i.test(v.reasonCopy) ? '<div class="sx-box-actions">' + forkBtn + '</div>' : '') + '</div>';
       else if (sxParkNoteShows(r) && /fork/i.test(v.reasonCopy)) html = '<div class="sx-park"><div class="sx-box-actions">' + forkBtn + '</div></div>';
     } else if (v && v.attachable === false && v.reasonCopy) {
-      html = refusalBox(v.reasonCopy, sxSupplement(v.reason), /fork/i.test(v.reasonCopy) ? forkBtn : '');
+      html = v.reason === 'native_target_fenced'
+        ? refusalBox(SX_FENCE_PAUSED, sxSupplement(v.reason), checkDelivery)
+        : refusalBox(v.reasonCopy, sxSupplement(v.reason), /fork/i.test(v.reasonCopy) ? forkBtn : '');
     }
     box.innerHTML = html;
     if (line) {
@@ -6193,6 +6221,7 @@
       // Any other refusal is permanent for this thread, and a parked message would never go.
       if (!at.ok) {
         var why = (at.refusal && at.refusal.reason) || '';
+        if (why === 'native_target_fenced') return sxFencedAttempt(r, opts, false);
         if (PARKABLE_REFUSALS.test(why)) return parkable ? parkTurn(r, draft, at.refusal, opts) : busy();
         var copy = ((at.refusal && at.refusal.reasonCopy) || 'COS cannot write to this session right now.') + ' Fork sends your message to a copy instead.';
         if (opts.held) settleHeld(r, opts.held, 'refused', copy);
@@ -6224,6 +6253,7 @@
           return 'sent';
         }
         var reason = b.reason || '';
+        if (reason === 'native_target_fenced') return sxFencedAttempt(r, opts, true);
         if (reason === 'native_thread_working') return parkable ? parkTurn(r, draft, b, opts) : busy();
         // COS's own reply is still running on this thread. The server's queue counts that
         // thread as free (the running child is COS's), so it cannot park this; the page holds
@@ -7041,10 +7071,11 @@
     }
     if (f) {
       return box(f.copy, f.supplement, (f.changed ? '<button type="button" class="cx-btn quiet" data-gate="send-anyway"' + at + '>' + esc(GATE_COPY.sendAnyway) + '</button>' : '') +
-        (f.retry ? '<button type="button" class="cx-btn quiet" data-gate="retry"' + at + '>' + esc(GATE_COPY.retry) + '</button>' : '') + (f.fork ? open : ''));
+        (f.retry ? '<button type="button" class="cx-btn quiet" data-gate="retry"' + at + '>' + esc(GATE_COPY.retry) + '</button>' : '') + (f.fork || f.fenced ? open : ''));
     }
     // 7.0.56: where the passkey composer is on, its note is the one note (phoneBusyApply), so this one is not drawn.
     if (v && v.attachable === false && /^(native_thread_working|native_target_busy)$/.test(v.reason)) return sxParkNoteShows(r) && !sxPaOn(r) ? '<div class="sx-park"><p>' + esc(sxParkLine(r, false)) + '</p></div>' : '';
+    if (v && v.attachable === false && v.reason === 'native_target_fenced') return box(SX_FENCE_PAUSED, sxSupplement(v.reason), open);
     if (v && v.attachable === false && v.reasonCopy) return box(v.reasonCopy, sxSupplement(v.reason), /fork/i.test(v.reasonCopy) ? open : '');
     return '';
   }

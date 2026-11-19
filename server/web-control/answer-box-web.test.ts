@@ -11,7 +11,7 @@
  * What only a browser proves (F1): the box's layout at 382, 449 and 951, the keyboard on the phone, and that the page
  * does not move when the box opens.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -227,6 +227,45 @@ describe('the shared gates stop a send in the reader\'s order, and send nothing 
     expect(html).toContain('<p>Another device holds this session.</p>')
     expect(html).toContain('<button data-open>Open the session</button>')
     expect(html).not.toContain('Fork')
+  })
+  it.each(['attach', 'turn'] as const)('a fence at %s preserves the same draft and file without another send', async stage => {
+    const blocked = { status: 409, body: { reason: 'native_target_fenced', reasonCopy: 'Earlier turn unclear.', deliveryState: 'unknown' } }
+    const routes = { ...OK, [stage === 'attach' ? 'POST ' + P('/attach') : 'POST /api/agent-sessions/bindings/b1/turns']: blocked }
+    const { fetch, calls } = fakeFetch(routes), { kit } = realKit(fetch), v = recView(), r = kit.session('claude', SID, v.view)
+    expect(await kit.gates.send(r, 'Review the screenshot.', { files: { state: 'ready', ids: ['photo1'] } })).toBe('refused')
+    expect(r.draft).toMatchObject({ text: 'Review the screenshot.', ids: ['photo1'] })
+    expect(v.last('clear')).toBeUndefined()
+    expect(r.refusal.copy).toContain(stage === 'attach' ? 'blocked before submission' : 'could not confirm delivery')
+    expect(kit.gates.verdictHtml(r, '<button data-open>Open the session</button>', '')).toContain('Check the latest messages')
+    expect(calls.map(c => c.path)).toEqual(stage === 'attach' ? [P('/attach')] : [P('/attach'), '/api/agent-sessions/bindings/b1/turns'])
+  })
+  it('a background fence probe describes the earlier message without claiming a send was attempted', () => {
+    const { kit } = realKit(fakeFetch(OK).fetch), r = kit.session('claude', SID, recView().view)
+    r.verdict = { attachable: false, reason: 'native_target_fenced', reasonCopy: 'Earlier turn unclear.' }
+    const html = kit.gates.verdictHtml(r, '<button data-open>Open the session</button>', '')
+    expect(html).toContain('Sending is paused here because COS could not confirm an earlier message.')
+    expect(html).not.toContain('blocked before submission')
+    expect(html).toContain('<button data-open>Open the session</button>')
+  })
+  it('the reader’s check only refreshes the originating session, even when it finishes after navigation', async () => {
+    const reader = { provider: 'codex', id: SID }, state = { reading: reader }
+    const status = vi.fn(), newest = vi.fn(), refresh = vi.fn()
+    const src = APP.slice(APP.indexOf('  function sxCheckDelivery('), APP.indexOf('  // Control\'s queue line'))
+    const check = new Function('state', 'sessionStatus', 'refreshTurns', 'sxToNewest', src + '; return sxCheckDelivery;')(state, status, refresh, newest)
+    expect(APP).toContain("if (act === 'check-delivery' && rd) return sxCheckDelivery(rd);")
+    refresh.mockResolvedValueOnce(false)
+    await check(reader)
+    expect(refresh).toHaveBeenCalledWith('codex', SID)
+    expect(status.mock.lastCall?.[0]).toMatch(/Could not refresh/)
+    expect(newest).not.toHaveBeenCalled()
+    refresh.mockResolvedValueOnce(true)
+    await check(reader)
+    expect(status.mock.lastCall?.[0]).toMatch(/Chat refreshed/)
+    expect(newest).toHaveBeenCalledTimes(1)
+    refresh.mockImplementationOnce(async () => { state.reading = { ...reader, id: SID2 }; return true })
+    await check(reader)
+    expect(status.mock.lastCall?.[0]).toMatch(/Checking/)
+    expect(newest).toHaveBeenCalledTimes(1)
   })
   it('the standing caution line is the reader\'s, per provider; none without a caution', () => {
     const { kit } = realKit(fakeFetch(OK).fetch)
