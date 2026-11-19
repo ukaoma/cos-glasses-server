@@ -626,8 +626,18 @@ agentSessionsRouter.get('/agent-sessions', async (req, res) => {
         const hint = runningHintFor(row.provider, derived, hintClock(signal, derived, facts), now, clocks.get(row.session_id) ?? null)
         // Step 2a: the model only from the memo (never a read on the list path, 6.62.0 W11).
         const model = cachedListModel(row.provider, row.file, Number.isFinite(Date.parse(row.modified)) ? Date.parse(row.modified) : null)
+        const entry = withRunning(toEntry(row, activity[index], derived, queuedOf(row.provider, row.session_id)), running, hint)
+        // A closed turn needs a positive terminal event. An idle registry or a cold
+        // transcript alone says nothing about how the last turn ended.
+        const settled = derived?.agent_state === 'idle' || derived?.agent_state === 'ended'
+        const hookEnded = settled && derived.state_source === 'hook' && (signal?.lastEvent === 'Stop' || signal?.lastEvent === 'Interrupt')
+        // The rollout is independent of desktop hooks, including on a host that has them switched off.
+        const rolloutEnded = facts?.reason === 'codex_complete' && (!derived || (settled && derived.state_source === 'transcript'))
+          && !isAttachedTurnActive(sessionStreamKey(row.provider, row.session_id))
+        const turnEnded = !entry.running_active && (hookEnded || rolloutEnded)
         return {
-          ...withRunning(toEntry(row, activity[index], derived, queuedOf(row.provider, row.session_id)), running, hint),
+          ...entry,
+          ...(turnEnded ? { last_turn_ended: true } : {}),
           ...organizerFieldsOf(organizer, row.provider, row.session_id, desktopIds),
           ...(model ? { reported_model: model } : {}),
           ...cursorActivityFields(row.provider, signal),

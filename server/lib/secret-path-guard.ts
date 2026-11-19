@@ -56,7 +56,8 @@ function segments(path: string): string[] {
   return path.split(/[\\/]+/).filter(Boolean).map(s => s.toLowerCase())
 }
 
-function deniedLexically(path: string): boolean {
+/** Name-only check for transcript labels, which never resolve or read the referenced files. */
+export function isDeniedSecretPathName(path: string): boolean {
   const parts = segments(path)
   const name = parts[parts.length - 1]
   if (!name) return false
@@ -73,10 +74,10 @@ function deniedLexically(path: string): boolean {
 export function isDeniedSecretPath(absPath: string): boolean {
   if (typeof absPath !== 'string' || !absPath) return false
   const path = isAbsolute(absPath) ? absPath : resolve(absPath)
-  if (deniedLexically(path)) return true
+  if (isDeniedSecretPathName(path)) return true
   let canonical: string
   try { canonical = realpathSync(path) } catch { return false }
-  return deniedLexically(canonical)
+  return isDeniedSecretPathName(canonical)
 }
 
 /** The card text a projection shows in place of a denied file. No name beyond the base name travels with it. */

@@ -158,6 +158,9 @@
       // F1 (Miles 11/13 23:02): the size of Today's summary on this device, built like the theme rows (app.js paintStorySize).
       group('Today summary size', '', storyBtn('auto', 'Automatic', 'Small on a narrow screen, Medium on a wide one') + storyBtn('large', 'Large', '') +
         storyBtn('medium', 'Medium', '') + storyBtn('small', 'Small', '')) +
+      group('Experiments', '',
+        row('Show file result cards', 'Show a collapsible card with a copyable filename when a reply includes a file result.',
+          toggle(W.replyResultCardsOn && W.replyResultCardsOn(), 'data-set="reply-result-cards"', 'Show file result cards'))) +
       group('Sign-in', '',
         '<button type="button" class="cx-set-row" id="device-code-btn"><span class="cx-set-text"><span class="cx-set-name">Use COS on another phone or browser</span><span class="cx-set-desc">A QR for your phone’s camera, and a code to type. This is not glasses pairing; pair glasses from COS Control on your Mac.</span></span><span class="chev"></span></button>' +
         '<div id="device-code-panel" class="device-code hidden" aria-live="polite"></div>' +
@@ -570,6 +573,12 @@
     }
     if (t.getAttribute('data-set') === 'pet-retry') { PET.state = 'idle'; return render(); }
     var act = t.getAttribute('data-set');
+    if (act === 'reply-result-cards' && W.setReplyResultCards) {
+      var cardsOn = t.getAttribute('aria-checked') !== 'true';
+      if (W.setReplyResultCards(cardsOn)) t.setAttribute('aria-checked', String(cardsOn));
+      else say('This browser could not save the setting.', true);
+      return;
+    }
     // F1 (A4): Refresh keeps the settings on screen; the new values swap in when they arrive.
     if (act && act.indexOf('push-') === 0) { pushClick(act, t); return; }
     if (act === 'refresh') {

@@ -9,7 +9,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { agentSessionsRouter } from './agent-sessions.js'
+import { agentSessionsRouter, readSessionCatchUpView } from './agent-sessions.js'
+import type { SessionTurn } from '../lib/agent-session-turns.js'
 
 const temps: string[] = []
 afterAll(() => { for (const p of temps.splice(0)) rmSync(p, { recursive: true, force: true }) })
@@ -29,8 +30,9 @@ let home = ''
 const saved: Record<string, string | undefined> = {}
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'cos-redact-route-')); temps.push(home)
-  for (const k of ['COS_AGENT_SESSIONS_HOME', 'CODEX_HOME']) saved[k] = process.env[k]
+  for (const k of ['COS_AGENT_SESSIONS_HOME', 'COS_CLAUDE_SESSIONS_DIR', 'CODEX_HOME']) saved[k] = process.env[k]
   process.env.COS_AGENT_SESSIONS_HOME = home
+  process.env.COS_CLAUDE_SESSIONS_DIR = join(home, '.claude', 'sessions')
   process.env.CODEX_HOME = join(home, '.codex')
 })
 afterEach(() => { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v } })
@@ -55,6 +57,8 @@ function claudeFixture() {
     row('user', 1, [{ type: 'text', text: `Fix the bug in ${cwd}/server/app.ts and read ~/Documents/plan.md` }]),
     row('assistant', 2, [{ type: 'tool_use', id: 'tu1', name: 'Read', input: { file_path: `${cwd}/server/app.ts` } }]),
     row('user', 3, [{ type: 'tool_result', tool_use_id: 'tu1', content: [{ type: 'text', text: `${cwd}/server/app.ts contents` }] }], { toolUseResult: { type: 'text', file: { filePath: `${cwd}/server/app.ts` } } }),
+    row('assistant', 3, [{ type: 'tool_use', id: 'tu-write', name: 'Write', input: { file_path: `${cwd}/internal-only/fixture-report.md`, content: 'fixture-secret-body' } }], { uuid: 'write-use' }),
+    row('user', 3, [{ type: 'tool_result', tool_use_id: 'tu-write', content: 'fixture-secret-body' }], { uuid: 'write-result', toolUseResult: { type: 'create', filePath: `${cwd}/internal-only/fixture-report.md` } }),
     row('assistant', 4, [{ type: 'text', text: [
       `Fixed in [app.ts](${cwd}/server/app.ts#L42) and [routes.ts:9](/Users/jane/repo/server/routes.ts:9).`,
       `Notes at /Users/jane/repo/notes.md. Logs in \`/private/tmp/build/out.log\`.`,
@@ -94,6 +98,21 @@ function assertNoLocalPaths(json: string) {
 }
 
 describe('session detail: no absolute local path in any field', () => {
+  it('delivers the same safe structured evidence in the detail and catch-up history', async () => {
+    claudeFixture()
+    const base = await serve()
+    const body = await (await fetch(`${base}/api/agent-sessions/claude/${CLAUDE_ID}?turns=20&cards=1`)).json() as { recent_turns: SessionTurn[] }
+    const catchUp = await readSessionCatchUpView('claude', CLAUDE_ID, { cards: true, turns: 20 })
+    for (const turns of [body.recent_turns, catchUp?.turns]) {
+      expect(turns?.find(turn => turn.text.startsWith('Fixed in'))).toMatchObject({
+        sources: [{ kind: 'file', label: 'app.ts' }],
+        resultCard: { kind: 'file', title: 'File written', label: 'fixture-report.md' },
+      })
+      expect(turns?.filter(turn => turn.sources?.length || turn.resultCard)).toHaveLength(1)
+      expect(JSON.stringify(turns)).not.toMatch(/fixture-secret-body|internal-only/)
+    }
+  })
+
   it('Claude: links, bare paths, code spans, file and editor URLs, sent-file names and captions, the first prompt', async () => {
     claudeFixture()
     const base = await serve()

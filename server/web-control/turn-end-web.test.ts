@@ -89,8 +89,26 @@ describe('Today’s row: "<title> asked: <ask>", answered by a reply', () => {
     expect(fns.askedTitle(mac)).toBe('Mail intel asked you a question')
   })
   it('the Needs you row shows the how-to line, not the question twice', () => {
-    expect(APP).toContain("esc(r.where === 'turnend' ? r.why : (r.ask || r.why))")
-    expect(APP).toContain("where: w.where, ask: w.ask, choices: w.choices || [], askId: w.askId || '' });")
+    const source = [
+      SRC,
+      block('  function sessionStatusLine(', '  function runRow('),
+      block('  function sessionQs() {', "  // ── At the Mac's prompt, in the session reader"),
+      block('  function needsModel() {', '  function paintNeeds() {'),
+      block('  function needRowHtml(r, i) {', '  function renderNeeds(m) {'),
+    ].join('\n')
+    const row = { ...ROW, waiting_ask_id: 'turn_end:1794600000123' }
+    const deps = {
+      esc, plain: (s: unknown) => String(s ?? ''), sxProvider: (p: string) => p || 'claude', turnEndOf: TE.turnEndOf,
+      state: { sessions: [row] }, window: { COSWeb: {} }, splitSessionId: (provider: string, id: string) => ({ provider, id }),
+      TODAY: { sessionsState: 'answered', workState: 'answered', voices: { state: 'answered' }, memories: { state: 'answered' } },
+      sxState: () => 'waiting', sxKeepWarm: () => false, quietNowToday: () => false,
+    }
+    const today = new Function('deps', `with (deps) {\n${source}\nreturn { needsModel, needRowHtml };\n}`)(deps)
+    const [wait] = today.needsModel().rows
+    expect(wait).toMatchObject({ where: 'turnend', ask: row.waiting_detail, choices: row.waiting_choices, askId: row.waiting_ask_id })
+    const html = today.needRowHtml(wait, 0)
+    expect(html.split(row.waiting_detail)).toHaveLength(2)
+    expect(html).toContain('<span class="need-foot">Tap a choice or reply here</span>')
   })
 })
 

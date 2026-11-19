@@ -335,10 +335,19 @@ describe('last activity and last tool on the wire (6.45.5)', () => {
       expect(row!.last_tool).toBe('apply_patch')
       expect(row!.modified).not.toBe(lastTurn)
       expect(row).not.toHaveProperty('file')
+      expect(row).not.toHaveProperty('last_turn_ended')
       const detail = await (await fetch(`${base}/api/agent-sessions/codex/${id}`)).json() as Record<string, unknown>
       expect(detail.last_activity_at).toBe(lastTurn)
       expect(detail.last_tool).toBe('apply_patch')
       expect(detail).not.toHaveProperty('file')
+      const original = readFileSync(file, 'utf8')
+      const event = (type: string) => JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload: { type } }) + '\n'
+      writeFileSync(file, original + event('task_complete'))
+      const finished = await (await fetch(`${base}/api/agent-sessions?limit=20`)).json() as typeof list
+      expect(finished.sessions.find(entry => entry.session_id === id)).toMatchObject({ last_turn_ended: true })
+      writeFileSync(file, original + event('task_complete') + event('task_started'))
+      const restarted = await (await fetch(`${base}/api/agent-sessions?limit=20`)).json() as typeof list
+      expect(restarted.sessions.find(entry => entry.session_id === id)).not.toHaveProperty('last_turn_ended')
     } finally {
       if (previous === undefined) delete process.env.COS_AGENT_SESSIONS_HOME
       else process.env.COS_AGENT_SESSIONS_HOME = previous
@@ -549,7 +558,9 @@ describe('hook-grounded Cursor state on the wire (6.51.0)', () => {
         .sessions.find(s => s.session_id === cursorId)!
       const detail = async () => (await (await fetch(`${base}/api/agent-sessions/cursor/${cursorId}`)).json()) as Record<string, unknown>
 
-      expect(await row()).not.toHaveProperty('agent_state')
+      const unobserved = await row()
+      expect(unobserved).not.toHaveProperty('agent_state')
+      expect(unobserved).not.toHaveProperty('last_turn_ended')
       expect(await detail()).not.toHaveProperty('agent_state')
 
       const now = Date.now()
@@ -560,8 +571,11 @@ describe('hook-grounded Cursor state on the wire (6.51.0)', () => {
       expect(await detail()).toMatchObject({ agent_state: 'running', state_source: 'hook' })
 
       sessionSignalStore.apply(envelope('Stop', now, { status: 'completed' }))
-      expect(await row()).toMatchObject({ agent_state: 'idle', state_source: 'hook' })
+      expect(await row()).toMatchObject({ agent_state: 'idle', state_source: 'hook', last_turn_ended: true })
       expect(await detail()).toMatchObject({ agent_state: 'idle', state_source: 'hook' })
+
+      sessionSignalStore.apply(envelope('UserPromptSubmit', now + 1, { prompt: 'A different turn' }))
+      expect(await row()).not.toHaveProperty('last_turn_ended')
     } finally {
       if (previous === undefined) delete process.env.COS_AGENT_SESSIONS_HOME
       else process.env.COS_AGENT_SESSIONS_HOME = previous

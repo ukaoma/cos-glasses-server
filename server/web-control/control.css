@@ -151,6 +151,20 @@
 .cx-btn.quiet { border-color: var(--panel-border); }
 @media (max-width: 599px) { .cx-btn { font-size: 14.5px; } }
 
+/* Source labels and the file result use the browser's native disclosures. */
+.reply-sources { margin-top: 6px; }
+.reply-sources summary { width: fit-content; min-height: 32px; padding: 7px 10px; border: 1px solid var(--panel-border); border-radius: 999px; color: var(--ink); font: 600 12px/1.35 var(--body); cursor: pointer; }
+.reply-sources summary::marker { color: var(--sub); }
+@media (pointer: coarse) { .reply-sources summary { min-height: 44px; padding-block: 12px; } }
+.reply-source-list { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 6px 0 0; padding: 0; }
+.reply-source-list li { max-width: 100%; padding: 3px 8px; border-radius: 999px; background: var(--panel); border: 1px solid var(--row-border); color: var(--sub); font: 500 12px/1.35 var(--body); overflow-wrap: anywhere; }
+.reply-result { margin-top: 10px; border: 1px solid var(--panel-border); border-radius: 10px; background: var(--panel); color: var(--ink); }
+.reply-result summary { min-height: 44px; padding: 12px; font: 600 13.5px/1.45 var(--body); cursor: pointer; overflow-wrap: anywhere; }
+.reply-result summary::marker { color: var(--sub); }
+.reply-result-filename { margin-inline-start: 4px; color: var(--sub); font-weight: 500; }
+.reply-result-body { padding: 0 12px 10px; }
+.reply-result-body .cx-btn { min-height: 44px; }
+
 /* ── text switch (COSBrand: words with a 2pt gold rule, never pills) ── */
 .cx-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 12px 0 10px; }
 .cx-switch { display: inline-flex; align-items: baseline; gap: 14px; }

@@ -105,6 +105,27 @@ function crash(): void { vi.resetModules() }
 const threadAsk = (query: string) => ({ clientJobId: randomUUID(), generation: 1, query, model: 'opus', source: 'web', cosThread: true })
 
 describe('a cosThread chat is never lost', () => {
+  it('projects only paired successful tool categories into a fresh Ask and its reopened thread', async () => {
+    const model = async (q: string, id: string, c: Callbacks) => {
+      c.onTrail?.({ kind: 'tool', verb: 'read', target: 'private-name.md', detail: '', call: 'tool_read' })
+      c.onTrail?.({ kind: 'status', state: 'working', tool_outcome: { call: 'tool_read', ok: true, detail: 'successful' } })
+      c.onTrail?.({ kind: 'tool', verb: 'search', target: 'private query', detail: '', call: 'tool_search' })
+      c.onTrail?.({ kind: 'status', state: 'working', tool_outcome: { call: 'tool_search', ok: false, detail: 'denied' } })
+      return answers(q, id, c)
+    }
+    const first = await boot(model)
+    const ask = threadAsk('Check a source')
+    const admitted = await first.post('/query-jobs', { ...ask, activityToolMode: 'status' })
+    expect(admitted.status).toBe(202)
+    const current = await first.until(first.entry, v => v?.status === 'completed', 'the completed thread entry')
+    expect(current.sources).toEqual([{ kind: 'file', label: 'File opened' }])
+    expect(JSON.stringify(current)).not.toContain('private-name')
+    crash()
+    const next = await boot(model)
+    cleanup.push(next.shutdown)
+    expect((await next.entry()).sources).toEqual(current.sources)
+  })
+
   it('(a) a crash right after the 202: the thread keeps the question and follows the journal to its end', async () => {
     const first = await boot(async () => never())   // the provider never answers
     const ask = threadAsk('asked just before a crash')

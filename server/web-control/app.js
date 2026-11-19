@@ -1378,6 +1378,11 @@
   function liveOwnsOpen(provider) { return String(provider || 'claude').toLowerCase() === 'claude'; }
   function liveWrite(row, ls) {
     var st = ls.state;
+    if (!Object.prototype.hasOwnProperty.call(row, '_statusListActivityAt')) row._statusListActivityAt = row.last_activity_at;
+    // The live feed carries state and clocks, not the description of a wait. Keep
+    // list detail for the same wait, but don't put it on a newly observed one.
+    if (st === 'waiting' && (row.agent_state !== 'waiting' || (row._liveTurnAt != null && ls.turnStartedAt != null && row._liveTurnAt !== ls.turnStartedAt))) row._statusWaitChanged = true;
+    if (st === 'working') row.last_turn_ended = false;
     row._live = true;
     row._liveTurnAt = (st === 'working' || st === 'waiting') && typeof ls.turnStartedAt === 'number' ? ls.turnStartedAt : null;
     row.state_source = ls.source === 'registry' ? 'registry' : 'hook';
@@ -1417,7 +1422,12 @@
     (rows || []).forEach(function (row) {
       if (!row) return;
       var j = liveMatch(liveRowKey(row), keys), ls = j ? byJoin[j] : null;
-      if (ls) { seen[j] = 1; var before = row._liveState + '|' + row._liveTurnAt + '|' + row.queued_turns; liveWrite(row, ls); if (before !== row._liveState + '|' + row._liveTurnAt + '|' + row.queued_turns) out.changed.push(row); }
+      if (ls) {
+        seen[j] = 1;
+        var before = [row._liveState, row._liveTurnAt, row.queued_turns, row.agent_state].join('|');
+        liveWrite(row, ls);
+        if (before !== [row._liveState, row._liveTurnAt, row.queued_turns, row.agent_state].join('|')) out.changed.push(row);
+      }
       // A row this page corrected before, now missing from a whole snapshot: it left. Never a row the stream never
       // spoke for (a Codex or Cursor session whose hooks never reach the server stays as the list says), and never
       // while the server says it could not read its registry (degraded: absence is not "nothing running").
@@ -1488,11 +1498,12 @@
       var k = liveKey(f.session.provider, f.session.sessionId), was = LIVE.sessions[k];
       LIVE.sessions[k] = f.session;
       var r = liveApply(false);
-      // New: the words come from the list now. A reply landed (`replies` went up): the words come from the list, at
-      // most one read per LIVE_REPLY_LIST_GAP_MS (ghost W7: dozens of sessions ending turns would poll the list).
+      // The list carries the words and detail for this state. Coalesce state
+      // changes and replies into the existing bounded refresh.
+      var movedState = was && f.session.state !== was.state;
       if (f.change === 'added' || !was) liveListSoon();
-      else if (typeof f.session.replies === 'number' && f.session.replies > (was.replies || 0)) liveListSoon(LIVE_REPLY_LIST_GAP_MS);
-      if (f.session.state === 'waiting' && (!was || was.state !== 'waiting')) questionsNudge();
+      else if (movedState || (typeof f.session.replies === 'number' && f.session.replies > (was.replies || 0))) liveListSoon(LIVE_REPLY_LIST_GAP_MS);
+      if (f.session.state === 'waiting' && (!was || movedState)) questionsNudge();
       liveRunHooks({ kind: 'session', key: k, session: f.session, previous: was || null, moved: r.changed });
     } else if (f.kind === 'session.removed') {
       var j = liveKey(f.provider, f.sessionId), gone = [];
@@ -1642,7 +1653,10 @@
       var rows = (d && d.sessions) || [];
       var moved = keysOf(before) !== keysOf(rows);
       if (state.sessions === before || !state.sessions || !state.sessions.length) state.sessions = rows;
-      if (typeof SX !== 'undefined' && SX && SX.rows === before) { SX.rows = rows; SX.loadedAt = Date.now(); }
+      if (typeof SX !== 'undefined' && SX && SX.rows === before) {
+        SX.rows = rows; SX.loadedAt = Date.now();
+        if (SX.error) { SX.error = ''; moved = true; }
+      }
       LIVE.freshAt = Date.now();
       if (liveOn()) livePaint(rows, moved);
       return true;
@@ -2305,15 +2319,58 @@
     write(el, 'counts', out);
   }
   function listWords(names) { return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]; }
+  // The shared row status uses existing observations. Tool labels are deliberately
+  // fixed words: a tool name, command, argument, path or reply never becomes status copy.
+  function sessionStatusLine(s, st) {
+    if (st === 'waiting') {
+      var kind = s._statusWaitChanged ? '' : s.waiting_kind;
+      if (kind === 'plan') return 'Waiting for plan approval';
+      if (kind === 'permission') return 'Waiting for permission';
+      if (kind === 'mcp_input') return 'Waiting for input';
+      return 'Waiting for your reply';
+    }
+    if (st === 'error') return 'Failed';
+    if (s.running_active === true) {
+      var started = s._liveTurnAt || Date.parse(s.state_since);
+      var current = function (at) { return Number.isFinite(at) && (!Number.isFinite(started) || at >= started); };
+      var compaction = s.compaction;
+      if (compaction && compaction.state === 'compacting' && current(compaction.started_at)) return 'Compacting context';
+      var agents = s.subagent_activity;
+      if (agents && Number.isInteger(agents.active) && agents.active > 0 && current(agents.checked_at)) {
+        return agents.active === 1 ? '1 sub-agent working' : agents.active + ' sub-agents working';
+      }
+      var activityAt = Date.parse(Object.prototype.hasOwnProperty.call(s, '_statusListActivityAt') ? s._statusListActivityAt : s.last_activity_at);
+      if (Number.isFinite(activityAt) && current(activityAt)) {
+        switch (s.last_tool) {
+          case 'Bash': case 'exec_command': case 'local_shell': case 'shell_command': case 'terminal.exec':
+            return 'Requested a command';
+          case 'Read': case 'read_file':
+            return 'Requested a file read';
+          case 'Edit': case 'Write': case 'MultiEdit': case 'apply_patch': case 'write_file':
+            return 'Requested a file change';
+          case 'Grep': case 'Glob': case 'LS': case 'rg':
+            return 'Requested a file search';
+          case 'WebSearch': case 'web_search_call':
+            return 'Requested a web search';
+        }
+      }
+      return 'Working';
+    }
+    if (s.last_turn_ended === true) return 'Last turn ended';
+    if (s.agent_state === 'ended' && (s.state_source === 'hook' || s.state_source === 'registry')) return 'Session closed';
+    return '';
+  }
   function runRow(s, activeNow) {
     var key = splitSessionId(s.provider, s.session_id);
     var mkSt = typeof mkRow === 'function' || typeof rgSlot === 'function' ? (sxState(s) === 'waiting' ? 'wait' : activeNow ? 'work' : '') : '';
     // 7.0.1: with the live stream, a working row's clock ticks every second from the turn's start (liveTickOnce).
     // Without it (an older server, the switch off), the minute line 7.0.0 showed.
     var since = activeNow && typeof liveOn === 'function' && liveOn() ? liveSince(s) : null;
+    var status = typeof sessionStatusLine === 'function' ? sessionStatusLine(s, s.agent_state === 'waiting' ? 'waiting' : s.agent_state === 'failed' ? 'error' : '') : '';
     var meta = activeNow
       ? 'Working for ' + (since != null ? '\u0000' : span(s.state_since || s.last_activity_at))
-      : 'Open, quiet for ' + span(s.last_activity_at || s.state_since);
+      : status || 'Open, quiet for ' + span(s.last_activity_at || s.state_since);
+    if (activeNow && status && status !== 'Working') meta += ' · ' + status;
     if (s.project && s.project !== usualProject()) meta += ', in ' + String(s.project).replace(/^-Users-[^-]+-/, '');
     var metaHtml = since != null
       ? esc(meta).replace('\u0000', '<span class="run-clock" data-live-since="' + esc(String(since)) + '">' + esc(liveClock(liveElapsed(s))) + '</span>')
@@ -2817,8 +2874,11 @@
       if (sxKeepWarm(s) || sxState(s) !== 'waiting') return;
       var k = splitSessionId(s.provider, s.session_id || s.id);
       seen[k.provider + '|' + String(k.id).toLowerCase()] = 1;
-      var w = whereFor(k.provider, k.id, s);
-      rows.push({ kind: 'session', tier: 1, title: askedTitle(s), why: askedWhy(s), since: s.state_since || s.last_activity_at, key: k.provider + '|' + k.id, where: w.where, ask: w.ask, choices: w.choices || [], askId: w.askId || '' });
+      var status = sessionStatusLine(s, 'waiting');
+      var w = whereFor(k.provider, k.id, s._statusWaitChanged ? {} : s);
+      var title = s._statusWaitChanged ? sessionTitle(s) : askedTitle(s);
+      var why = s._statusWaitChanged ? status : askedWhy(s);
+      rows.push({ kind: 'session', tier: 1, title: title, why: why, statusLine: status, since: s.state_since || s.last_activity_at, key: k.provider + '|' + k.id, where: w.where, ask: w.ask, choices: w.choices || [], askId: w.askId || '' });
     });
     // A question this page holds for a session the list has not shown waiting yet: its own row, so every held
     // question is in front of you (two at once each get one).
@@ -2905,9 +2965,16 @@
     if (r.kind === 'session') {
       // The session's question shows in the overlay's peek, with its cards to answer. Under it, where it can be answered.
       var q = sessionQs(), whereLine = r.where === 'here' ? 'Answer it here.' : r.where === 'mac' ? (q && q.macLine) || '' : r.where === 'answered' ? (q && q.answeredLine) || '' : '';
+      var foot = r.why;
+      if (r.where !== 'turnend') {
+        if (r.ask) foot = r.ask;
+        else if (r.statusLine && /^Waiting for (?:you|your answer)$/.test(foot)) foot = r.statusLine;
+      }
+      if (foot && !r.ask && foot === r.statusLine && r.title.toLowerCase().endsWith(foot.toLowerCase())) foot = '';
       return '<div class="need-row">' +
         // 7.0.18: a turn-end row's title already says the question, so its foot says how to answer.
-        '<button type="button" class="need-open" data-today="wait" data-key="' + esc(r.key) + '">' + top(r.title) + '<span class="need-foot">' + esc(r.where === 'turnend' ? r.why : (r.ask || r.why)) + '</span>' +
+        '<button type="button" class="need-open" data-today="wait" data-key="' + esc(r.key) + '">' + top(r.title) +
+        (foot ? '<span class="need-foot">' + esc(foot) + '</span>' : '') +
         (whereLine ? '<span class="need-foot need-where" data-where="' + esc(r.where) + '">' + esc(whereLine) + '</span>' : '') + '</button>' +
         '<div class="need-actions"><button type="button" class="btn small' + (i === 0 ? ' primary' : '') + '" data-session="' + esc(r.key) + '">Open session</button></div></div>';
     }
@@ -3964,16 +4031,16 @@
   // ── the grouped list (7.0.23, step 2b-1 of the chat-style Sessions; DESIGN_PLAN v2 "The list", the 23:33 mock) ──
   // A row, full or compact. sxRow stays the one renderer: live updates (liveSessionRows) replace a row's root, the
   // element with data-session, with this; search draws its hits with it (a snippet and the Keyword or Meaning tag).
-  // Line two is the product's own state words, then the project, in plain words with commas: Running; Waiting and its
-  // kind; Stale; Failed and its reason; "2 queued"; Not sent; "Pinned in Claude" for an agent's own pin; "Opened
+  // Line two is the session's observed status, then the project, in plain words with commas, alongside
+  // "2 queued", Not sent, "Pinned in Claude" for an agent's own pin, and "Opened
   // Nov 9" when two rows on screen share a title. The left edge is green running, accent waiting, red failed, and the
   // state is always in the words too. A compact row (days 8 to 30, the short form from /older) is the title and date.
   function sxRowWords(s, st, key) {
-    var w = [];
-    if (st === 'running') w.push('Running');
-    else if (st === 'waiting') { var k = sxWaitingKind(s.waiting_kind, s.waiting_detail); w.push(k ? 'Waiting, ' + k.charAt(0).toLowerCase() + k.slice(1) : 'Waiting'); }
+    var w = [], status = sessionStatusLine(s, st);
+    if (st === 'error') w.push(s.failure ? status + ', ' + String(s.failure).replace(/_/g, ' ') : status);
+    else if (status) w.push(status);
+    else if (st === 'running') w.push('Running');
     else if (st === 'stale') w.push('Stale');
-    else if (st === 'error') w.push(s.failure ? 'Failed, ' + String(s.failure).replace(/_/g, ' ') : 'Failed');
     var queued = Number(s.queued_turns) || 0;
     if (queued > 0) w.push(queued + ' queued');
     var ns = notSentFor(key.provider, key.id);
@@ -4205,6 +4272,7 @@
   }
   // The one quiet line at the top of the list: how far back it reaches and how many more are found by search.
   function sxQuietLine() {
+    if (SX.error && SX.rows && SX.rows.length) return 'Couldn’t refresh sessions. Showing the last list.';
     if (SXL.olderOk) return 'Last 30 days. ' + (SXL.olderN ? SXL.olderN + ' older through search.' : 'Older ones through search.');
     var age = sxDropped().age;
     return 'Last 7 days. ' + (age ? age + ' older through search.' : 'Older ones through search.');
@@ -7275,6 +7343,52 @@
     if (!turns.length) return '<p class="reader-placeholder">This session has no user or assistant prose stored.</p>';
     return turns.map(sxTurnHtml).join('');
   }
+  function replyResultCardsOn() { return readStore('cos_web_reply_result_cards').enabled === true; }
+  function setReplyResultCards(on) {
+    writeStore('cos_web_reply_result_cards', { enabled: on === true });
+    return replyResultCardsOn() === on;
+  }
+  function replyLabel(v) {
+    return typeof v === 'string' && v.length <= 160 && !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(v) ? v.trim() : '';
+  }
+  function replyFilename(v) {
+    var name = replyLabel(v);
+    return name && name !== '.' && name !== '..' && !/[\/:\\]/.test(name) ? name : '';
+  }
+  function replyExtrasHtml(t) {
+    if (!t || (t.role != null && t.role !== 'assistant')) return '';
+    var kinds = ['file', 'web', 'search', 'meeting'];
+    var seen = new Set(), chips = [];
+    if (Array.isArray(t.sources)) t.sources.slice(0, 8).forEach(function (s) {
+      if (!s || kinds.indexOf(s.kind) < 0 || (s.kind === 'file' && t.previewsOff === true)) return;
+      var label = s.kind === 'file' ? replyFilename(s.label) : replyLabel(s.label);
+      var key = s.kind + '|' + label;
+      if (!label || seen.has(key)) return;
+      seen.add(key);
+      chips.push('<li>' + esc(label) + '</li>');
+    });
+    var html = chips.length ? '<details class="reply-sources"><summary>Sources</summary><ul class="reply-source-list" role="list" aria-label="Reply sources">' + chips.join('') + '</ul></details>' : '';
+    var card = t.previewsOff !== true && t.resultCard;
+    if (card && card.kind === 'file') {
+      var title = replyLabel(card.title), name = replyFilename(card.label);
+      if (title && name && replyResultCardsOn()) html += '<details class="reply-result"><summary>' + esc(title) +
+        ' <span class="reply-result-filename">' + esc(name) + '</span></summary><div class="reply-result-body">' +
+        '<button type="button" class="cx-btn quiet" data-action="copy-result-filename">Copy filename</button></div></details>';
+    }
+    return html;
+  }
+  function paintReplyExtras(slot, html) {
+    if (!slot || slot.__cosReplyExtras === html) return;
+    slot.__cosReplyExtras = html;
+    if (slot.innerHTML === html) return;
+    var sourcesOpen = slot.querySelector('.reply-sources[open]');
+    var openName = slot.querySelector('.reply-result[open] .reply-result-filename');
+    slot.innerHTML = html;
+    var sources = sourcesOpen && slot.querySelector('.reply-sources');
+    if (sources) sources.open = true;
+    var file = openName && slot.querySelector('.reply-result');
+    if (file && file.querySelector('.reply-result-filename').textContent === openName.textContent) file.open = true;
+  }
   // One turn's identity, for telling which turns a refresh brought that the page already shows.
   function sxTurnSig(t) {
     var text = String(t.text || t.content || '').trim();
@@ -7289,7 +7403,8 @@
       (when ? '<span class="sx-turn-when">' + esc(when) + '</span>' : '') + '</span>' +
       // A YOU turn shows only its attached images (and the previews-off mark); never a reply's outputs.
       (role === 'user' ? '<div class="sx-plain">' + esc(text) + '</div>' + readerImagesHtml(t, { part: 'user' })
-        : readerImagesHtml(t, { part: 'before' }) + '<div class="sx-md"' + (sxMd.linksAttr ? sxMd.linksAttr(t) : '') + '>' + sxMd(text, t.outputLinks) + '</div>' + readerImagesHtml(t, { part: 'after' })) + '</div>';
+        : readerImagesHtml(t, { part: 'before' }) + '<div class="sx-md"' + (sxMd.linksAttr ? sxMd.linksAttr(t) : '') + '>' + sxMd(text, t.outputLinks) + '</div>' +
+          '<div data-reply-extras>' + replyExtrasHtml(t) + '</div>' + readerImagesHtml(t, { part: 'after' })) + '</div>';
   }
   // A refresh never rebuilds what you are reading (Miles, /qa: "start to scroll and then it reloads
   // the section"). The server's window slides as a session grows, so the turns the page already
@@ -7298,13 +7413,22 @@
   // When the lists share nothing, the card you are reading is kept where it was on screen.
   function sxMergeTurns(box, old, next, d) {
     if (!old.length && !next.length) return;
-    var oldSigs = old.map(sxTurnSig), nextSigs = next.map(sxTurnSig), fresh = null;
+    var oldSigs = old.map(sxTurnSig), nextSigs = next.map(sxTurnSig), fresh = null, kept = 0;
     for (var j = 0; j < oldSigs.length && fresh === null; j++) {
       var tail = oldSigs.slice(j);
       if (tail.length > nextSigs.length) continue;
-      if (tail.every(function (s, k) { return s === nextSigs[k]; })) fresh = next.slice(tail.length);
+      if (tail.every(function (s, k) { return s === nextSigs[k]; })) { kept = tail.length; fresh = next.slice(kept); }
     }
     if (fresh) {
+      // Source metadata can arrive after the prose. Keep the reply, its position and any open file card in place.
+      var keptCards;
+      for (var k = 0; k < kept; k++) {
+        var extra = replyExtrasHtml(next[k]);
+        if (extra === replyExtrasHtml(old[old.length - kept + k])) continue;
+        if (!keptCards) keptCards = box.querySelectorAll('.sx-turn[data-sig]');
+        var card = keptCards[keptCards.length - kept + k];
+        paintReplyExtras(card && card.querySelector('[data-reply-extras]'), extra);
+      }
       if (!fresh.length) return;
       box.querySelectorAll('.turn.pending, .reader-placeholder').forEach(function (el) { el.remove(); });
       box.insertAdjacentHTML('beforeend', fresh.map(sxTurnHtml).join(''));
@@ -9254,6 +9378,8 @@
 
   // ── events (one delegated listener) ─────────────────────
   document.addEventListener('click', function (e) {
+    // Opening details is a reading action. Let the disclosure grow in place instead of pinning the reader to the new end.
+    if (e.target.closest('#session-turns .reply-sources > summary, #session-turns .reply-result > summary')) sxUnpin();
     var t = e.target.closest('[data-today-next],[data-next-prep],[data-next-prep-cancel],[data-next-prep-remove],[data-today-needs],[data-today],[data-goto],[data-pane],[data-session],[data-meeting],[data-speakers],[data-action],[data-open-ask],[data-theme-choice],[data-look-choice],[data-trail-back],#topbar-back,#rail-back,#section-btn,#sign-out,#copy-link,#ask-close,#auth-switch,#auth-token-show,#auth-retry,#device-code-btn');
     if (!t) { if (e.target.id === 'ask-sheet') closeAsk(); if (e.target.id === 'section-menu') closeMenu(); return; }
     var inSheet = !!t.closest('#ask-sheet');
@@ -9318,6 +9444,12 @@
     if (t.hasAttribute('data-meeting')) { var m = t.getAttribute('data-meeting').split('|'); return go('meetings', m); }
     if (t.hasAttribute('data-speakers')) return go('speakers', [t.getAttribute('data-speakers')]);
     var action = t.getAttribute('data-action');
+    if (action === 'copy-result-filename') {
+      var result = t.closest('.reply-result'), filename = result && result.querySelector('.reply-result-filename');
+      var name = filename && replyFilename(filename.textContent);
+      if (name) return copyText(name).then(function () { toast('Filename copied'); }, function () { toast('Could not copy the filename. Select it to copy.'); });
+      return;
+    }
     if (action === 'fork-session') return sendSessionTurn(true);
     if (action === 'conn-retry') return connRetry(true);
     if (action === 'conn-hide-signin') { CONN.hideFor = signinEndsAt(); return connPaint(); }
@@ -9687,6 +9819,8 @@
     plural: plural, countWord: countWord, dayWord: dayWord, plainDay: plainDay, providerLabel: providerLabel, domainLabel: domainLabel,
     skeletonRows: skeletonRows, emptyBox: emptyBox, setStatus: setStatus, autoGrow: autoGrow,
     readStore: readStore, writeStore: writeStore, copyText: copyText, isPhone: isPhone,
+    replyExtrasHtml: replyExtrasHtml, paintReplyExtras: paintReplyExtras,
+    replyResultCardsOn: replyResultCardsOn, setReplyResultCards: setReplyResultCards,
     state: state, titles: TITLES, go: go, replace: navReplace, parseRoute: parseRoute, goBack: goBack,
     registerPane: function (name, def) { PANES[name] = def; },
     sessionList: sessionList,

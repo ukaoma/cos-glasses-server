@@ -25,6 +25,8 @@
 // characters with a visible ellipsis).
 
 import { open, stat } from 'node:fs/promises'
+import type { SessionResultCard, SessionSource } from '../../shared/session-evidence.js'
+import { createSessionEvidenceProjection } from './agent-session-evidence.js'
 import {
   codexUserText,
   latestAssistantReply,
@@ -56,6 +58,10 @@ export interface SessionTurn {
   toolImagesMore?: number
   /** 6.99.35: this message had images or files and "Show files and images your sessions make" is off. No names travel. */
   previewsOff?: true
+  /** Safe labels for tool results available to this assistant reply. */
+  sources?: SessionSource[]
+  /** A single confirmed file write, when the provider records it. */
+  resultCard?: SessionResultCard
 }
 
 export type SessionTurnProjection = {
@@ -152,13 +158,14 @@ export function sessionTurnFromRecord(provider: AgentProvider, obj: Record<strin
 }
 
 /** The newest `limit` messages among these lines (file order in, file order out). */
-export function recentSessionTurns(provider: AgentProvider, lines: readonly string[], limit: number, project?: SessionTurnProjection): SessionTurn[] {
+export function recentSessionTurns(provider: AgentProvider, lines: readonly string[], limit: number, project?: SessionTurnProjection, partialStart = false): SessionTurn[] {
   project?.reset?.()
+  const evidence = createSessionEvidenceProjection(provider, partialStart)
   const out: SessionTurn[] = []
   for (const line of lines) {
     const obj = parseJsonLine(line)
     if (!obj) continue
-    const parsed = sessionTurnFromRecord(provider, obj)
+    const parsed = evidence(obj, sessionTurnFromRecord(provider, obj))
     const turn = project ? project(provider, obj, parsed) : parsed
     if (turn) out.push(turn)
   }
@@ -205,7 +212,7 @@ export async function readRecentSessionTurns(
       const lines = buffer.toString('utf-8').split('\n')
       if (start > 0) lines.shift()
       // One more than wanted, so `more` can be answered from what was read.
-      found = recentSessionTurns(provider, lines, want + 1, project)
+      found = recentSessionTurns(provider, lines, want + 1, project, start > 0)
       if (found.length > want || start === 0) break
     }
     const more = found.length > want || start > 0

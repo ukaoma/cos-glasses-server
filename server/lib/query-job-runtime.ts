@@ -57,6 +57,7 @@ import {
 } from './query-job-types.js'
 import { acquireMaintenanceWork } from './maintenance-lifecycle.js'
 import type { JobTrailDraft } from './job-trail.js'
+import { confirmedThreadSourceKinds } from './cos-thread-job-sources.js'
 import { maxReservedGlobalMsgNum, registerMessageReservationSource } from './message-reservations.js'
 import { bootResumeGate } from './boot-resume.js'
 import { keyAnswerCompletionFields, keyAnswerDoneFields } from './key-answer-fields.js'
@@ -305,6 +306,7 @@ function recordCosThreadEnd(job: QueryJobSnapshot, request: QueryJobRequest): vo
   if (!store) throw new Error('cos_thread_unavailable')
   store.recordJobEnd({
     clientJobId: request.clientJobId, generation: request.generation, sessionId: request.sessionId, query: request.query,
+    ...(job.status === 'completed' && request.activityToolMode !== 'off' ? { sourceKinds: confirmedThreadSourceKinds(job.trail) } : {}),
     status: job.status as 'completed' | 'failed' | 'canceled' | 'interrupted',
     // The store sets `response` only when a job completes (query-job-store.ts complete()); any other end keeps what
     // arrived in `partialText`.

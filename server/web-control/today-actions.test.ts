@@ -1408,6 +1408,23 @@ const WAIT = { session_id: 'aaaaaaaa-1111-4111-8111-111111111111', provider: 'cl
 const HANDOFF = (id: string, sid: string) => ({ id, provider: 'claude', sessionId: 'claude:' + sid, sessionTitle: 'Handoff ' + id, domain: 'quilt', progress: { reported: 'needsInput' }, updatedAt: '2026-11-04T18:00:00Z' })
 const WED_2PM = '2026-11-04T20:00:00Z'   // 2 PM Central on a Wednesday; the fake clock reads this instant
 describe('Needs you lists every source, and the headline, count and rail agree (parity B2)', () => {
+  it('shows the observed status in Running and carries the clock once', () => {
+    const n = needsRegion({ at: WED_2PM })
+    const running = { ...WAIT, agent_state: 'running', running_active: true,
+      compaction: { state: 'compacting', started_at: Date.parse(WED_2PM) - 2000 } }
+    n.fns.renderRunning([running], [])
+    expect(n.els['run-list']!.innerHTML).toContain('Working for 5 min · Compacting context')
+    n.fns.renderRunning([], [WAIT])
+    expect(n.els['run-list']!.innerHTML).toContain('Waiting for permission')
+    expect(n.els['run-list']!.innerHTML).not.toContain('Open, quiet')
+    n.fns.renderRunning([], [{ ...WAIT, agent_state: 'idle', last_turn_ended: true }])
+    expect(n.els['run-list']!.innerHTML).toContain('Last turn ended')
+  })
+  it('uses a generic wait until the list describes a new live wait', () => {
+    const n = needsRegion({ at: WED_2PM, sessions: [{ ...WAIT, _statusWaitChanged: true }] })
+    expect(n.els['needs-list']!.innerHTML).toContain('Waiting for your reply')
+    expect(n.els['needs-list']!.innerHTML).not.toContain('npm publish')
+  })
   it('a waiting session, a Work handoff, voices and memories each show; a handoff for the waiting session is that session’s row', () => {
     const n = needsRegion({ at: WED_2PM, sessions: [WAIT], needs: [HANDOFF('h1', 'bbbbbbbb-2222-4222-8222-222222222222'), HANDOFF('h2', WAIT.session_id)],
       voices: { state: 'answered', groups: [{ id: 'g1', suggestion: { name: 'Gina' } }, { id: 'g2' }] }, memories: { state: 'answered', n: 3 } })
@@ -1452,7 +1469,7 @@ describe('Needs you lists every source, and the headline, count and rail agree (
     const n = needsRegion({ at: WED_2PM, sessions: [asking] })
     expect(n.els['needs-list']!.innerHTML).toContain('Gong personas asked you a question')
     expect(n.els['needs-list']!.innerHTML).not.toContain('AskUserQuestion')
-    expect(n.els['needs-list']!.innerHTML).toContain('Waiting for your answer')
+    expect(n.els['needs-list']!.innerHTML).toContain('Waiting for your reply')
   })
 
   it('a waiting session with no title reads "A session", never its folder or id (Control\u2019s TodayHome)', () => {

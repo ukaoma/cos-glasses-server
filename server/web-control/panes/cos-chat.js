@@ -1218,6 +1218,19 @@
     if (relaysOf(a).length) return '';
     return '<span class="cc-wait">COS finished without a written answer.' + (stepsOf(a).length ? ' What it did is under steps.' : '') + '</span>';
   }
+  function askReplyExtras(a) {
+    if (a.status !== 'completed' || !W.replyExtrasHtml) return '';
+    var extras = a.replyExtras || {};
+    // The finished Ask stays in this feed while its saved history entry is hidden. Only its own job generation can
+    // supply the history evidence, including when the user has just retried an older generation of the same chat.
+    var entry = a.threadOnly && a.cid && Number.isInteger(a.gen) && C.hist.entries.find(function (e) {
+      return e.id === 't:' + a.cid && e.kind === 'chat' && e.status === 'completed' && e.clientJobId === a.cid && e.generation === a.gen;
+    });
+    return W.replyExtrasHtml(entry ? {
+      sources: extras.sources || entry.sources, resultCard: extras.resultCard || entry.resultCard,
+      previewsOff: extras.previewsOff === true || entry.previewsOff === true
+    } : extras);
+  }
   function recoverAnswer(a) {
     if (a.recovered || a.recovering) return Promise.resolve();
     a.recovered = true;
@@ -1229,7 +1242,10 @@
       for (var i = list.length - 1; i >= 0; i--) {
         var t = list[i], no = t.no != null ? t.no : t.globalMsgNum;
         if (Number(no) === Number(a.no) && (!a.sessionId || !t.sessionId || t.sessionId === a.sessionId)) {
-          if (typeof t.text === 'string' && t.text.trim()) a.response = t.text;
+          if (typeof t.text === 'string' && t.text.trim()) {
+            a.response = t.text;
+            if (a.sessionId && a.sessionId === t.sessionId) takeReplyExtras(a, t);
+          }
           break;
         }
       }
@@ -1256,9 +1272,10 @@
     }
     // A drop that became a question already shows its words as the drop: only the answer card is added.
     return (linked ? '' : '<div class="cc-line you"><div class="cc-bubble">' + esc(a.query) + '</div>' + sentAttsHtml(a.atts) + '<div class="cc-src">' + (a.threadOnly ? esc(clockOnly(new Date(a.at).toISOString())) : a.replyKey ? 'Replied on the web' : 'Asked on the web') + '</div></div>') +
-      '<div class="cc-line cos" data-ask="' + a.cid + '"><span class="cc-avatar">' + MARK + '</span><div class="cc-card">' +
+      '<div class="cc-line cos" data-ask="' + a.cid + '" data-reply-generation="' + (a.gen || 1) + '"><span class="cc-avatar">' + MARK + '</span><div class="cc-card">' +
       '<p class="cc-card-title"><span data-ask-title>' + esc(title) + '</span><span class="cx-time" data-ask-state>' + esc(askState(a)) + '</span></p>' +
       '<div class="cc-answer md" data-ask-body>' + body + '</div>' +
+      '<div data-ask-extras>' + askReplyExtras(a) + '</div>' +
       '<div class="cc-steps-slot" data-ask-steps>' + stepsHtml(a) + '</div>' +
       '<div data-ask-relay-slot>' + relayHtml(a) + '</div>' +
       (a.error ? '<p class="cc-fine warn">' + esc(a.error) + '</p>' : '') +
@@ -1325,7 +1342,7 @@
       return;
     }
     var focused = C.ans.node && document.activeElement && C.ans.node.contains(document.activeElement) ? document.activeElement : null;
-    feed.innerHTML = '<div data-cos-content>' + html + '</div>';
+    replaceChatReplies(feed, '<div data-cos-content>' + html + '</div>');
     rrAnswerPlace(feed, focused);
     // The box opened for the way back from the phone, once it is in the page (a held paint may have drawn it first).
     var backR = C.phoneBackR;
@@ -1434,6 +1451,7 @@
     if (body && text && body.getAttribute('data-len') !== String(text.length) + (a.response ? 'r' : '')) { body.innerHTML = answerHtml(a); body.setAttribute('data-len', String(text.length) + (a.response ? 'r' : '')); }
     // No words and no longer running: never leave "COS is answering" under a finished card (issue 2).
     else if (body && !text && !askRunning(a)) { var none = a.status === 'completed' ? emptyAnswerHtml(a) : ''; if (body.getAttribute('data-none') !== none) { body.innerHTML = none; body.setAttribute('data-none', none); body.removeAttribute('data-len'); } }
+    if (W.paintReplyExtras) W.paintReplyExtras(el.querySelector('[data-ask-extras]'), askReplyExtras(a));
     var steps = el.querySelector('[data-ask-steps]');
     if (steps) { var sig = (a.trail ? a.trail.length + ':' + (a.trail.length ? a.trail[a.trail.length - 1].trailSeq : 0) : '0') + (askRunning(a) ? 'r' : 'd'); if (steps.getAttribute('data-sig') !== sig) { steps.innerHTML = stepsHtml(a); steps.setAttribute('data-sig', sig); } }
     paintRelay(a);
@@ -2088,9 +2106,10 @@
       }
     }
     return '<div class="cc-line you"><div class="cc-bubble">' + esc(e.question) + '</div><div class="cc-src">' + esc(t) + '</div></div>' +
-      '<div class="cc-line cos" data-hist="' + esc(e.id) + '"><span class="cc-avatar">' + MARK + '</span><div class="cc-card">' +
+      '<div class="cc-line cos" data-hist="' + esc(e.id) + '" data-reply-generation="' + esc(e.generation || '') + '"><span class="cc-avatar">' + MARK + '</span><div class="cc-card">' +
       '<p class="cc-card-title"><span>COS</span><span class="cx-time">' + no + esc(t) + '</span></p>' +
-      '<div class="cc-answer md">' + body + '</div>' + (acts ? '<div class="cc-acts">' + acts + '</div>' : '') + '</div></div>';
+      '<div class="cc-answer md">' + body + '</div>' + (ended && W.replyExtrasHtml ? W.replyExtrasHtml(e) : '') +
+      (acts ? '<div class="cc-acts">' + acts + '</div>' : '') + '</div></div>';
   }
   // ── notes in the flow (7.0.41 candidate 3; mock A, thread_A; S1's timeline, docs/cos-thread.md) ──
   // One quiet line in the answer column, its time at the right like a chat's: no box, no mark, no label or chip. Each says
@@ -2524,12 +2543,18 @@
       });
     });
   }
+  function takeReplyExtras(a, t) {
+    if (t.sources || t.resultCard || t.previewsOff === true) {
+      a.replyExtras = { sources: t.sources, resultCard: t.resultCard, previewsOff: t.previewsOff };
+    }
+  }
   function take(a, job) {
     a.jobId = job.jobId; a.status = job.status || a.status;
     if (job.globalMsgNum) a.no = job.globalMsgNum;
     if (job.sessionId) a.sessionId = job.sessionId;
     if (typeof job.partialText === 'string') a.partial = job.partialText;
     if (typeof job.response === 'string') a.response = job.response;
+    if (a.status === 'completed') takeReplyExtras(a, job);
     // 7.0.9: the steps, as the lens reads them (bounded on the Mac to 200 entries and 32,000 characters).
     if (Array.isArray(job.trail)) { a.trail = job.trail; watchRelays(a); }
     if (job.steerable === false) a.steerable = false;
@@ -2653,6 +2678,7 @@
     postTurn(a);
     refreshDefault();
     if (a.replyKey) paintReplyFeed(a.replyKey); else paintFeed(false);
+    if (a.threadOnly && a.status === 'completed') loadNewer();
     if (C.onAnswered) C.onAnswered();
     // A drop that became a question gets its answer as a follow-up: read the chat again.
     if (a.dropId) { C.asks = C.asks.filter(function (x) { return x !== a; }); setTimeout(function () { loadFeedQuietly(); }, 300); }
@@ -2698,12 +2724,25 @@
   function replyFeedHtml(key) {
     return C.asks.filter(function (a) { return a.replyKey === replyName(key); }).map(function (a) { return askHtml(a, false); }).join('');
   }
+  function replaceChatReplies(feed, html) {
+    var open = new Set();
+    function key(el) {
+      var card = el.closest('[data-hist],[data-ask]');
+      if (!card) return '';
+      var id = card.getAttribute('data-hist') || 't:' + card.getAttribute('data-ask');
+      var filename = el.querySelector('.reply-result-filename');
+      return id + '|' + card.getAttribute('data-reply-generation') + '|' + (filename ? filename.textContent : '');
+    }
+    if (feed.querySelectorAll) feed.querySelectorAll('.reply-sources[open],.reply-result[open]').forEach(function (el) { open.add(key(el)); });
+    feed.innerHTML = html;
+    if (open.size) feed.querySelectorAll('.reply-sources,.reply-result').forEach(function (el) { if (open.has(key(el))) el.open = true; });
+  }
   function paintReplyFeed(name) {
     var key = String(name).replace(/^reply-/, '');
     var feed = document.querySelector('[data-reply-feed="' + key + '"]');
     if (!feed) return;
     if (document.activeElement && feed.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
-    feed.innerHTML = replyFeedHtml(key);
+    replaceChatReplies(feed, replyFeedHtml(key));
   }
   // messages.js calls this once the reader's HTML is in the page.
   function mountReply(key) {

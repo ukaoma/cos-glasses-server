@@ -158,11 +158,12 @@ export interface CosThreadChatEntry {
   /** 7.0.57: on a failed chat, the job's own plain reason ("Cursor stopped after 3 minutes with no progress ... Ask again."),
    * at most REASON_CHARS, control characters removed. Absent when the job gave none and on every other status. */
   reason?: string
+  sources?: { kind: 'file' | 'search'; label: string }[]
 }
 export type CosThreadChatStatus = 'running' | 'completed' | 'failed' | 'interrupted'
 /** What the job runtime hands the thread at a job's start and end (lib/query-job-runtime.ts). */
 export interface CosThreadJobInput { clientJobId: string; generation: number; sessionId: string; query: string; provider?: string }
-export interface CosThreadJobEnd extends CosThreadJobInput { status: 'completed' | 'failed' | 'canceled' | 'interrupted'; text: string; reason?: string }
+export interface CosThreadJobEnd extends CosThreadJobInput { status: 'completed' | 'failed' | 'canceled' | 'interrupted'; text: string; reason?: string; sourceKinds?: ThreadSourceKind[] }
 /** 7.0.57: the longest failure reason a chat keeps. */
 export const REASON_CHARS = 300
 /** A running chat with no end recorded this long after it started reads 'interrupted' (its job is long gone). */
@@ -252,12 +253,20 @@ interface TurnRow {
   job?: { generation: number }
 }
 /** 7.0.39: a job's end for a thread chat. The whole answer of a completed one is in answers/<YYYY-MM>.jsonl at `ref`. */
+type ThreadSourceKind = 'file' | 'search'
+
+// A generic label per observed category. Job trail targets can contain private paths and queries.
+function confirmedKinds(raw: unknown): ThreadSourceKind[] {
+  if (!Array.isArray(raw)) return []
+  return (['file', 'search'] as const).filter(kind => raw.includes(kind))
+}
+
 interface AnswerRow {
   kind: 'answer'; clientId: string; generation: number; at: string; status: CosThreadChatStatus
-  answerHead: string; answerChars: number; ref?: AnswerRef; reason?: string
+  answerHead: string; answerChars: number; ref?: AnswerRef; reason?: string; sourceKinds?: ThreadSourceKind[]
 }
 interface AnswerRef { file: string; offset: number; length: number; sha256: string }
-interface AnswerState { seq: number; generation: number; status: CosThreadChatStatus; answerHead: string; answerChars: number; ref?: AnswerRef; reason?: string }
+interface AnswerState { seq: number; generation: number; status: CosThreadChatStatus; answerHead: string; answerChars: number; ref?: AnswerRef; reason?: string; sourceKinds?: ThreadSourceKind[] }
 interface RolloverRow { kind: 'rollover'; threadId: string; at: string; reason: NextReason; fromSessionId: string | null; digest: string | null }
 interface CloseRow { kind: 'close'; threadId: string; at: string; reason: string }
 type LedgerRow = ThreadRow | TurnRow | RolloverRow | CloseRow | AnswerRow
@@ -612,6 +621,7 @@ export class CosThread {
       this.answers.set(row.clientId, {
         seq: this.answerSeq, generation: row.generation, status: row.status, answerHead: row.answerHead, answerChars: row.answerChars,
         ...(row.ref ? { ref: row.ref } : {}),
+        ...(row.status === 'completed' && row.sourceKinds ? { sourceKinds: confirmedKinds(row.sourceKinds) } : {}),
         ...(typeof row.reason === 'string' && row.reason ? { reason: row.reason.slice(0, REASON_CHARS) } : {}),
       })
     }
@@ -775,8 +785,9 @@ export class CosThread {
     const at = this.iso()
     let ref: AnswerRef | undefined
     if (status === 'completed' && text.length > ANSWER_HEAD_CHARS) ref = this.writeAnswer(end.clientJobId, end.generation, at, text)
+    const sourceKinds = status === 'completed' ? confirmedKinds(end.sourceKinds) : []
     const reason = status === 'failed' ? failureReason(end.reason) : ''
-    this.append({ kind: 'answer', clientId: end.clientJobId, generation: end.generation, at, status, answerHead: text.slice(0, ANSWER_HEAD_CHARS), answerChars: text.length, ...(ref ? { ref } : {}), ...(reason ? { reason } : {}) })
+    this.append({ kind: 'answer', clientId: end.clientJobId, generation: end.generation, at, status, answerHead: text.slice(0, ANSWER_HEAD_CHARS), answerChars: text.length, ...(ref ? { ref } : {}), ...(sourceKinds.length ? { sourceKinds } : {}), ...(reason ? { reason } : {}) })
   }
 
   /** The whole answer, appended to this month's answer file (0600, folder 0700); where it is and its hash. */
@@ -995,6 +1006,7 @@ export class CosThread {
       }
       const whole = ended.status === 'completed' && ended.answerChars === ended.answerHead.length
       return { ...base, answer: this.projectAnswer(ended.answerHead), answerChars: ended.answerChars, full: whole, status: ended.status, ...job,
+        ...(ended.sourceKinds?.length ? { sources: ended.sourceKinds.map(kind => ({ kind, label: kind === 'file' ? 'File opened' : 'Search completed' })) } : {}),
         ...(ended.reason ? { reason: ended.reason } : {}) }
     }
     // The ledger keeps the first ANSWER_HEAD_CHARS of the answer. Shorter than that, it is the whole answer; at the cap

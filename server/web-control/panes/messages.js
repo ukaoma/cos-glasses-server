@@ -479,7 +479,7 @@
         answered: answered ? tag(answered, shortTime(answered)) : ''
       };
     }
-    var a = atts(t), when = saidTimes(t);
+    var a = atts(t), when = saidTimes(t), extras = W.replyExtrasHtml ? W.replyExtrasHtml(t) : '';
     // 7.0.30, Miles's pick A: who said what by side, in the COS chat's own shapes. His words on the right in the chat's
     // gold bubble with "You" under it; COS on the left beside its mark, on the page. A screen reader hears "You said"
     // and "COS said" first, since the side and the mark are visual only.
@@ -488,6 +488,7 @@
       stripHtml(a.filter(isUserAtt), true, msgKey) +
       '<div class="cx-said cos"><span class="cc-avatar" aria-hidden="true"><svg class="icon"><use href="#i-mark"/></svg></span><div class="cx-said-text"><span class="sr-only">COS said</span>' +
       '<div class="cx-card-body md" data-hl>' + W.md(W.structureLensAnswer(String(t.text || ''))) + '</div>' +
+      (extras ? '<div data-reply-extras>' + extras + '</div>' : '') +
       (when.answered ? '<span class="cx-said-who cx-said-when">' + when.answered + '</span>' : '') + '</div></div>' +
       stripHtml(a.filter(function (x) { return !isUserAtt(x); }), false, msgKey);
   }
@@ -521,7 +522,14 @@
     // A refresh of Recent (a web Ask landed) must not rebuild the reader under a half-written reply.
     var sig = String(t.text || '').length + ':' + atts(t).length + ':' + (cos && cos.askOn() ? 1 : 0);
     var shown = pane.querySelector('[data-reader-key]');
-    if (shown && shown.getAttribute('data-reader-key') === key && shown.getAttribute('data-sig') === sig) { W.setCrumb(title); return; }
+    if (shown && shown.getAttribute('data-reader-key') === key && shown.getAttribute('data-sig') === sig) {
+      if (W.paintReplyExtras) {
+        var extra = W.replyExtrasHtml(t), slot = shown.querySelector('[data-reply-extras]');
+        if (slot) W.paintReplyExtras(slot, extra);
+        else if (extra) shown.querySelector('.cx-said-text .cx-card-body').insertAdjacentHTML('afterend', '<div data-reply-extras>' + extra + '</div>');
+      }
+      W.setCrumb(title); return;
+    }
     W.setCrumb(title);
     var source = t.source === 'live' ? 'live' : t.source === 'archive' ? 'archive' : 'COS Glasses';
     var meta = [timeLabel(t.timestamp), source, modelOf(t), t.origin || ''].filter(Boolean).join(' · ');

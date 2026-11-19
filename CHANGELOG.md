@@ -1,3 +1,9 @@
+## 7.0.61 - Session status, sources and experimental file cards in Control Web
+
+- Today and Sessions show the latest known state of a session, including work waiting for your reply.
+- Supported session replies can show sources from confirmed tool activity. In the pinned COS conversation, newly completed jobs can identify a confirmed read or search when the provider records the result.
+- In Control Web Settings, turn on experimental result cards to see a file a session created or edited. This preference starts off in each browser. The first version uses existing tool results and adds no model calls or tokens.
+
 ## 7.0.60 - Control Web Messages
 
 - In the pinned COS thread, All messages opens the full-width list on phones and desktop. Select the pinned thread to return to the conversation.

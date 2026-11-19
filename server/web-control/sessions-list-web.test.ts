@@ -18,7 +18,8 @@ function slice(text: string, start: string, end: string): string {
   expect(b, end).toBeGreaterThan(a)
   return text.slice(a, b)
 }
-const SRC = slice(APP, '  // ── the grouped list (7.0.23, step 2b-1', '  // The list, under the hero.')
+const SRC = slice(APP, '  function sessionStatusLine(', '  function runRow(') +
+  slice(APP, '  // ── the grouped list (7.0.23, step 2b-1', '  // The list, under the hero.')
 const NOW = new Date(2026, 10, 10, 21, 0, 0).getTime()   // Tue Nov 10, 9 PM
 const H = 3600e3, D = 86400e3
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -214,7 +215,7 @@ describe('a row: its words, and names as text only', () => {
   it('line two is the product’s state words then the project, with commas, never middle dots', () => {
     const h = kit()
     const html = h.k.row(row('ns', H, { agent_state: 'waiting', waiting_kind: 'question', queued_turns: 2, project: 'MU-Chief-Staff' }), null, {})
-    expect(html).toContain('<span class="t">Waiting, question, 2 queued, Not sent, MU-Chief-Staff</span>')
+    expect(html).toContain('<span class="t">Waiting for your reply, 2 queued, Not sent, MU-Chief-Staff</span>')
     expect(html).not.toMatch(/·/)
     const failed = h.k.row(row('f', H, { agent_state: 'failed', failure: 'rate_limit', project: 'X' }), null, {})
     expect(failed).toContain('<b class="failed">Failed, rate limit</b>, X')
@@ -237,6 +238,26 @@ describe('a row: its words, and names as text only', () => {
     const html = kit().k.row(row('a', H), { match: 'semantic', snippet: 'found words' }, {})
     expect(html).toContain('<span class="sx-tag">Meaning</span>')
     expect(html).toContain('<span class="sx-r-snip">found words</span>')
+  })
+  it('uses the current run observations and shows a terminal turn without treating plain idle as done', () => {
+    const { k } = kit()
+    const start = NOW - H
+    const running = { agent_state: 'running', running_active: true, state_since: iso(start) }
+    const fresh = { ...running, last_activity_at: iso(start + 1), last_tool: 'apply_patch' }
+    expect(k.row(row('r', H, fresh), null, {})).toContain('Requested a file change')
+    expect(k.row(row('r', H, { ...fresh, last_tool: 'mcp__/Users/a/private' }), null, {})).toContain('<span class="t">Working</span>')
+    expect(k.row(row('r', H, { ...fresh, _liveTurnAt: start + 2 }), null, {})).toContain('<span class="t">Working</span>')
+    expect(k.row(row('c', H, { ...running, compaction: { state: 'compacting', started_at: start + 1 } }), null, {})).toContain('Compacting context')
+    expect(k.row(row('c', H, { ...running, compaction: { state: 'unknown', started_at: start + 1 } }), null, {})).not.toContain('Compacting context')
+    expect(k.row(row('i', H, { agent_state: 'idle' }), null, {})).not.toContain('Last turn ended')
+    expect(k.row(row('d', H, { agent_state: 'idle', last_turn_ended: true }), null, {})).toContain('Last turn ended')
+    expect(k.row(row('d', H, { agent_state: 'ended', state_source: 'hook' }), null, {})).toContain('Session closed')
+  })
+  it('reports the read failure above a cached list', () => {
+    const h = kit({ rows: [row('a', H)] })
+    h.SX.error = 'network failure'
+    expect(h.k.quiet()).toBe('Couldn’t refresh sessions. Showing the last list.')
+    expect(h.k.html()).toContain('T a')
   })
 })
 

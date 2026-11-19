@@ -78,11 +78,13 @@ export const sessionFilesSetting = createSessionFilesSetting({ file: () => dataP
 /** Turns with every image and file descriptor (tool-result and prompt images too) removed and `previewsOff` marked where there were any. Pure. */
 export function withoutPreviews(turns: SessionTurn[]): SessionTurn[] {
   return turns.map(t => {
-    if (!t.outputImages?.length && !t.outputFiles?.length && !t.toolImages?.length && !t.toolImagesMore && !t.outputLinks?.length) return t
-    const { outputImages: _i, outputFiles: _f, toolImages: _t, toolImagesMore: _m, outputLinks: _l, ...rest } = t
+    const hasFileSources = t.sources?.some(source => source.kind === 'file') === true
+    if (!t.outputImages?.length && !t.outputFiles?.length && !t.toolImages?.length && !t.toolImagesMore && !t.outputLinks?.length && !t.resultCard && !hasFileSources) return t
+    const { outputImages: _i, outputFiles: _f, toolImages: _t, toolImagesMore: _m, outputLinks: _l, resultCard: _r, sources, ...rest } = t
+    const visibleSources = sources?.filter(source => source.kind !== 'file')
     // Preview engine phase 1: link cards ride this switch. Off, a card marker turns back into the link's words and the
     // "N more linked files" sentence goes (QA 7.0.5), so not even a count reaches the browser. The Mac path was already
     // gone from the text (session-links.ts).
-    return { ...rest, ...(_l?.length ? { text: withoutLinkCards(rest.text) } : {}), previewsOff: true as const }
+    return { ...rest, ...(_l?.length ? { text: withoutLinkCards(rest.text) } : {}), ...(visibleSources?.length ? { sources: visibleSources } : {}), previewsOff: true as const }
   })
 }

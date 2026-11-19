@@ -22,6 +22,17 @@ const job = (n: number, extra: Record<string, unknown> = {}) =>
   ({ clientJobId: `cccccccc-0000-4000-8000-${String(n).padStart(12, '0')}`, generation: 1, sessionId: 'thread01', query: `question ${n}`, ...extra })
 
 describe('the thread store, job side', () => {
+  it('keeps only confirmed source categories on the same completed job generation after reopen', () => {
+    const h = harness()
+    const thread = h.make()
+    thread.recordJobEnd({ ...job(1), status: 'failed', text: 'interrupted', sourceKinds: ['file'] })
+    thread.recordJobEnd({ ...job(1), generation: 2, status: 'completed', text: 'Checked', sourceKinds: ['search'] })
+    thread.recordJobEnd({ ...job(2), status: 'completed', text: 'Independent reply' })
+    const [first, second] = h.make().historyPage({ limit: 2 }).entries
+    expect(first.sources).toEqual([{ kind: 'search', label: 'Search completed' }])
+    expect(second.sources).toBeUndefined()
+  })
+
   it('a started job reads running, and interrupted once it has had no end for 6 hours', () => {
     const h = harness(); const t = h.make()
     t.recordJobStarted(job(1))
