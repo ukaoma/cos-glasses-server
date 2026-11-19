@@ -21,13 +21,15 @@ const SRC = readFileSync(join(HERE, 'run-glass.js'), 'utf8')
 const APPCSS = readFileSync(join(HERE, 'app.css'), 'utf8')
 const CSS = APPCSS.slice(APPCSS.indexOf('/* 7.0.55: live glass on the Running rows'), APPCSS.indexOf("/* ── 7.0.29: the folded Duo's side rail"))
 
-type Draw = { necks: number[]; drops: number }
+type Draw = { necks: number[]; nodes: number[]; radii: number[]; drops: number }
 interface Opts { gl?: 'ok' | 'none' | 'compile'; reduced?: boolean; hidden?: boolean; noIO?: boolean; vh?: number }
 
 function page(o: Opts = {}) {
   const draws: Draw[] = []
   let contexts = 0
   let lastNk: number[] = [0, 0, 0]
+  let lastNodes: number[] = []
+  let lastRadii: number[] = []
   const glListeners: Record<string, (ev: unknown) => void> = {}
   const gl = {
     VERTEX_SHADER: 1, FRAGMENT_SHADER: 2, COMPILE_STATUS: 3, LINK_STATUS: 4, ARRAY_BUFFER: 5, STATIC_DRAW: 6, FLOAT: 7, SCISSOR_TEST: 8, COLOR_BUFFER_BIT: 9, TRIANGLE_STRIP: 10,
@@ -35,9 +37,11 @@ function page(o: Opts = {}) {
     createProgram: () => ({}), attachShader: () => {}, linkProgram: () => {}, getProgramParameter: () => true, useProgram: () => {},
     createBuffer: () => ({}), bindBuffer: () => {}, bufferData: () => {}, getAttribLocation: () => 0, enableVertexAttribArray: () => {}, vertexAttribPointer: () => {},
     getUniformLocation: (_p: unknown, n: string) => n, enable: () => {}, clearColor: () => {}, viewport: () => {}, scissor: () => {}, clear: () => {},
-    uniform2f: () => {}, uniform1f: () => {}, uniformMatrix3fv: () => {}, uniform3fv: () => {}, uniform1fv: () => {},
+    uniform2f: () => {}, uniform1f: () => {}, uniformMatrix3fv: () => {},
+    uniform3fv: (_n: string, v: Float32Array) => { lastNodes = Array.from(v) },
+    uniform1fv: (_n: string, v: Float32Array) => { lastRadii = Array.from(v) },
     uniform3f: (n: string, a: number, b: number, c: number) => { if (n === 'uNk') lastNk = [a, b, c] },
-    uniform4fv: (n: string, v: Float32Array) => { if (n === 'uD') draws.push({ necks: lastNk, drops: [3, 7, 11, 15].filter(i => v[i] > 0.001).length }) },
+    uniform4fv: (n: string, v: Float32Array) => { if (n === 'uD') draws.push({ necks: lastNk, nodes: lastNodes, radii: lastRadii, drops: [3, 7, 11, 15].filter(i => v[i] > 0.001).length }) },
     drawArrays: () => {},
   }
   const canvas = {
@@ -202,6 +206,65 @@ describe('run-glass: beads only from real activity, at most one a second', () =>
   })
 })
 
+describe('run-glass: the running pulse', () => {
+  it('gathers and separates in one cycle without progress or activity updates', () => {
+    const p = page(); p.G.mount(p.panel); p.slot('a')
+    p.G.sync([work('a')]); p.run(4600)
+
+    const bonds = p.draws.map(d => Math.max(...d.necks))
+    const peak = Math.max(...bonds)
+    const split = bonds.indexOf(peak)
+    expect(peak).toBeGreaterThan(p.G.LIMITS.NECK * 0.3)
+    expect(Math.min(...bonds.slice(0, split))).toBeLessThan(peak / 2)
+    expect(Math.min(...bonds.slice(split + 1))).toBeLessThan(peak / 2)
+    const depths = p.draws.map(d => d.nodes[2])
+    expect(Math.max(...depths) - Math.min(...depths)).toBeGreaterThan(0.25)
+    const joinedRadii = p.draws.filter((_, i) => bonds[i] > peak * 0.9).map(d => d.radii[0])
+    expect(Math.max(...joinedRadii) - Math.min(...joinedRadii)).toBeGreaterThan(0.015)
+    expect(p.draws.every(d => d.drops === 0)).toBe(true)
+    expect(p.G.state().rows.a.necks).toEqual([0, 0, 0])
+  })
+
+  it('breathes with a real count while preserving its measured bond', () => {
+    const p = page(); p.G.mount(p.panel); p.slot('a')
+    p.G.sync([work('a', { done: 1, total: 3 })]); p.run(4600)
+
+    const radii = p.draws.map(d => d.radii[0])
+    expect(Math.max(...radii) - Math.min(...radii)).toBeGreaterThan(0.04)
+    const measured = p.draws.map(d => d.necks[0])
+    const joining = p.draws.map(d => d.necks[1])
+    expect(Math.min(...measured)).toBeCloseTo(p.G.LIMITS.NECK)
+    expect(Math.min(...joining)).toBeCloseTo(0)
+    expect(Math.max(...joining)).toBeGreaterThan(p.G.LIMITS.NECK * 0.3)
+    expect(p.G.state().rows.a.necks).toEqual([p.G.LIMITS.NECK, 0, 0])
+  })
+
+  it('repeated syncs leave the working animation on the same phase', () => {
+    const uninterrupted = page(), synced = page()
+    for (const p of [uninterrupted, synced]) {
+      p.G.mount(p.panel); p.slot('a'); p.G.sync([work('a')])
+    }
+    for (let i = 0; i < 13; i++) {
+      synced.G.sync([work('a')])
+      uninterrupted.run(320); synced.run(320)
+    }
+    expect(synced.draws).toEqual(uninterrupted.draws)
+  })
+
+  it('waiting, finished and capped rows stay still alongside working rows', () => {
+    const p = page(); p.G.mount(p.panel)
+    const rows = [work('a'), work('b'), work('c'), work('capped'), { key: 'w', state: 'wait' }, { key: 'd', state: 'done' }]
+    rows.forEach(row => p.slot(row.key))
+    p.G.sync(rows); p.run(4600)
+    expect(p.draws.length).toBeGreaterThan(rows.length * 2)
+    for (const key of ['capped', 'w', 'd']) {
+      const index = rows.findIndex(row => row.key === key)
+      const frames = p.draws.filter((_, i) => i % rows.length === index)
+      for (const draw of frames) expect(draw).toEqual(frames[0])
+    }
+  })
+})
+
 describe('run-glass: what moves, and when', () => {
   it('at most 3 rows live, the first working ones in display order', () => {
     const p = page(); p.G.mount(p.panel)
@@ -241,7 +304,9 @@ describe('run-glass: what moves, and when', () => {
     const p = page({ reduced: true }); p.G.mount(p.panel); p.slot('a', 340)
     p.G.sync([work('a', { done: 1, total: 3 })]); const f0 = p.G.state().frames
     p.G.wake(); expect(p.G.state().frames).toBe(f0)          // nothing moved: no new still
+    p.run(2500)
     p.slot('a', 420); p.G.wake(); expect(p.G.state().frames).toBe(f0 + 1)   // the row moved down 80 px
+    expect(p.draws[1]).toEqual(p.draws[0])
     p.G.wake(); expect(p.G.state().frames).toBe(f0 + 1)
   })
   it('only the panel\'s edge on screen, every slot below the window: nothing moves, and the rail is not told to rest (Codex 11:5x)', () => {

@@ -5,8 +5,9 @@
    Each working row's mark is the COS molecule in the desktop mark's amber glass (export_app_mark.py MAT dark, the strips'
    own material), drawn live by ONE WebGL context on ONE canvas laid over the Running panel. The motion only ever says
    something true:
-     progress  the atoms gather and the three bonds fuse at real thirds, ONLY from a real done and total (a session's
-               subagent_activity). With no real count the molecule holds one mid pose and no bond fuses. Never invented.
+     working   at badge size, loose dots gather into the COS mark, hold, and release. The loop indicates activity.
+     progress  when a row has a real subagent count its permanent bonds still show thirds between pulses.
+               Rows without a count return to disconnected dots.
      activity  a bead drops into a node and the node swells, ONLY when the row's own activity time moves forward (a frame
                on the live stream), at most one a second per row. No stream, no beads. Never a timer.
      done      the last bonds fuse into the full mark, every node swells once, then it rests.
@@ -71,6 +72,7 @@
   var NODE = [[348, 100], [100, 240], [100, 520], [593, 240], [348, 380], [593, 520], [348, 660]].map(function (p, i) { return [(p[0] - 346.5) / 100, (380 - p[1]) / 100, DEPTH[i]]; });
   var LOOSE = NODE.map(function (p, i) { var d = Math.hypot(p[0], p[1]) || 1; return [p[0] + p[0] / d * 0.95, p[1] + p[1] / d * 0.95, i % 2 ? 0.9 : -0.9]; });
   var NECK = 0.34, UNITS = 9.0, SIZE = 36, LIVE_MAX = 3, FRAME_MS = 33, BEAD_MS = 900, BEAD_GAP_MS = 1000, MID = 0.6;
+  var BREATH_MS = 4400;
   var C = {
     gl: null, cv: null, prog: null, U: {}, failed: '', panel: null, onFail: null,
     rows: {}, order: [], raf: 0, last: 0, clock: 0, onScreen: true, io: null, wired: false, stillSig: '', frames: 0
@@ -307,14 +309,20 @@
       var sr = slot.getBoundingClientRect();
       var cx = sr.left - pr.left - (panel.clientLeft || 0) + sr.width / 2, cy = sr.top - pr.top - (panel.clientTop || 0) + sr.height / 2;
       var moving = !still && live[key] && m.state === 'work', i;
-      var e = ease(Math.min(1, Math.max(0, m.e)));
-      var R = moving ? rot(Math.sin(ts * 0.35 + m.seed * 1.7) * 0.32 + (1 - e) * 0.7, 0.05 + Math.sin(ts * 0.23 + m.seed) * 0.08) : rot((1 - e) * 0.35, 0.05);
+      // Keep the silhouette face-on. The joins have to read in a 36 px badge without flashing or moving the row.
+      var breath = moving ? (1 - Math.cos(C.clock * 2 * Math.PI / BREATH_MS + m.seed)) / 2 : 0;
+      var gather = inOut(breath);
+      var restPose = ease(Math.min(1, Math.max(0, m.e)));
+      var openPose = 0.18 + 0.20 * restPose;
+      var e = moving ? openPose + (1 - openPose) * gather : restPose;
+      var bond = 0.65 * gather;
+      var R = rot((1 - e) * 0.25, 0.05);
       for (i = 0; i < 7; i++) {
         var a = LOOSE[i], b = NODE[i], w = moving ? (1 - e) * 0.32 + 0.03 : 0;   // loose atoms drift; gathered ones barely breathe
         nArr[i * 3] = a[0] + (b[0] - a[0]) * e + Math.sin(ts * 0.9 + i * 1.3 + m.seed) * w;
         nArr[i * 3 + 1] = a[1] + (b[1] - a[1]) * e + Math.cos(ts * 0.7 + i * 2.1 + m.seed) * w;
         nArr[i * 3 + 2] = a[2] + (b[2] - a[2]) * e;
-        rArr[i] = (0.74 + 0.26 * e) * (1 + m.pulse[i]);
+        rArr[i] = (0.74 + 0.26 * e) * (1 + m.pulse[i] + 0.10 * breath);
       }
       dArr.fill(0);
       var dn = 0;
@@ -330,7 +338,7 @@
       gl.scissor(Math.round((cx - SIZE / 2) * dpr), Math.round((H - cy - SIZE / 2) * dpr), bs, bs);
       gl.uniform2f(C.U.uC, cx * dpr, (H - cy) * dpr); gl.uniform1f(C.U.uPx, pxu);
       gl.uniformMatrix3fv(C.U.uRT, false, new Float32Array(R));
-      gl.uniform3fv(C.U.uN, nArr); gl.uniform1fv(C.U.uR, rArr); gl.uniform3f(C.U.uNk, m.nk[0], m.nk[1], m.nk[2]); gl.uniform4fv(C.U.uD, dArr);
+      gl.uniform3fv(C.U.uN, nArr); gl.uniform1fv(C.U.uR, rArr); gl.uniform3f(C.U.uNk, Math.max(m.nk[0], bond), Math.max(m.nk[1], bond), Math.max(m.nk[2], bond)); gl.uniform4fv(C.U.uD, dArr);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     });
     C.frames++;
