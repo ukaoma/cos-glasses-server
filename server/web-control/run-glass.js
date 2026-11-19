@@ -46,8 +46,8 @@
       if (play) {
         playing++;
         if (!slot.classList.contains('rg-live')) {
-          // Today may rebuild a row on refresh. Pick up the same beat on the replacement element.
-          slot.style.setProperty('--rg-phase', -(Date.now() % CYCLE_MS) + 'ms');
+          // Today may rebuild a row on refresh. Start a full cycle back so even the last staggered bead is already moving.
+          slot.style.setProperty('--rg-phase', -(CYCLE_MS + Date.now() % CYCLE_MS) + 'ms');
         }
       }
       slot.classList.toggle('rg-live', play);
