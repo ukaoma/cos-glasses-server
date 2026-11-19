@@ -425,3 +425,9 @@ table.tf-grid > :first-child > tr:first-child > * { border-top: 1px solid var(--
 .cx-set-row:has(.cx-push-action) { flex-wrap: wrap; }
 .cx-set-row:has(.cx-push-action) > .cx-set-text { flex-basis: 100%; }
 .cx-push-action { max-width: 100%; white-space: normal; }
+
+.rm-design { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--panel-border); }
+.rm-design h3 { margin: 0 0 8px; overflow-wrap: anywhere; }
+.rm-design-body { display: flex; flex-direction: column; gap: 6px; height: clamp(190px, 48dvh, 520px); }
+.rm-design textarea { box-sizing: border-box; width: 100%; margin: 8px 0; padding: 8px; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--panel-border); border-radius: 8px; }
+.rm-design-actions { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -584,9 +584,59 @@
   function saveRaw(scope, f, failure) {
     imageRequest(W.preview.url(scope, f.id, 'raw'), function () { return scope.alive; }, true).then(function (b) { saveBlob(b, f.name); }, failure);
   }
+  function openInlineDesign(scope, f, opener) {
+    var review = W.sessionKit && W.sessionKit.artifactReviewDraft && W.sessionKit.artifactReviewDraft(scope, opener);
+    if (!review) return false;
+    var turn = review.turn;
+    var existing = Array.prototype.find.call(turn.querySelectorAll('.rm-design'), function (panel) {
+      return panel.dataset.artifact === f.id;
+    });
+    if (existing) {
+      if (existing.hidden) {
+        existing.hidden = false;
+        W.preview.render({ body: existing.querySelector('.rm-design-body') }, scope, f);
+      }
+      existing.querySelector('button.rm-return').focus();
+      return true;
+    }
+    var panel = element('section', 'rm-design'), title = element('h3', '', f.name);
+    panel.dataset.artifact = f.id;
+    panel.setAttribute('aria-label', 'Review ' + f.name);
+    var frameHost = element('div', 'rm-design-body'), note = element('textarea');
+    note.rows = 2; note.maxLength = 4000; note.setAttribute('aria-label', 'Comment on ' + f.name);
+    note.placeholder = 'Comment on this design…';
+    var actions = element('div', 'rm-design-actions'), feedback = element('span', 'rm-status');
+    feedback.setAttribute('role', 'status');
+    var close = button('Return to chat', function () {
+      panel.hidden = true;
+      // Drop the frame when leaving the review. Keep any unfinished comment in this turn.
+      frameHost.textContent = '';
+      if (opener.isConnected) opener.focus({ preventScroll: true });
+    });
+    close.classList.add('rm-return');
+    var add = button('Add to reply', function () {
+      if (!note.value.trim()) return;
+      if (!review.add(f.name, note.value.trim())) {
+        feedback.textContent = 'Your comment is still here. Check the reply box and try again.';
+        return;
+      }
+      note.value = ''; panel.remove();
+      var input = document.getElementById('session-input');
+      if (input) input.focus({ preventScroll: true });
+    });
+    add.disabled = true;
+    note.addEventListener('input', function () { add.disabled = !note.value.trim(); });
+    actions.appendChild(add); actions.appendChild(close);
+    panel.appendChild(title); panel.appendChild(frameHost); panel.appendChild(note);
+    panel.appendChild(actions); panel.appendChild(feedback); turn.appendChild(panel);
+    W.preview.render({ body: frameHost }, scope, f);
+    close.focus();
+    return true;
+  }
   function openPreview(scope, dto, opener, findOpener) {
     var f = W.preview && W.preview.clean(dto);
     if (!f) return;
+    if (!findOpener && f.kind === 'html' && f.state === 'available' && openInlineDesign(scope, f, opener)) return;
     // A phone opens a PDF in its own tab, on the tap (a later window.open is blocked).
     if (f.kind === 'pdf' && W.preview.isPhone() && !findOpener) { try { window.open(W.preview.url(scope, f.id, 'inline'), '_blank', 'noopener'); } catch (_e) {} return; }
     var had = viewer; closeViewer(false, true);

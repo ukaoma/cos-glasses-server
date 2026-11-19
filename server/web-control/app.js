@@ -10113,7 +10113,31 @@
     // 6.99.27: the pet's caption and pose follow the held questions too.
     questionsChanged: function () { if (TODAY.at) { paintNeeds(); if (state.pane === 'today' && !TODAY.offline) renderPet(state.sessions || []); } }
   };
+  // A design review lives in the originating assistant turn. Use its ordinary reply box,
+  // so draft recovery, attachments and passkey confirmation still go through the reader.
+  function artifactReviewDraft(scope, opener) {
+    var reader = state.reading, turns = $('session-turns');
+    if (!replyResultCardsOn() || state.pane !== 'sessions' || !reader || reader.id !== scope.id ||
+        reader.provider !== scope.provider || !turns || !turns.contains(opener)) return null;
+    var turn = opener.closest('.sx-turn.assistant');
+    if (!turn) return null;
+    return {
+      turn: turn,
+      add: function (name, note) {
+        var input = $('session-input');
+        if (state.reading !== reader || state.pane !== 'sessions' || !turn.isConnected ||
+            !replyResultCardsOn() || !input || input.disabled || input.readOnly) return false;
+        var text = (input.value ? input.value + '\n\n' : '') + 'Review of ' + name + ': ' + note;
+        if (input.maxLength > 0 && text.length > input.maxLength) return false;
+        if (sxDockHeight() === 'focus') sxDockClick('dock-focus');
+        input.value = text;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      }
+    };
+  }
   window.COSWeb.sessionKit = {
+    artifactReviewDraft: artifactReviewDraft,
     phoneOffer: paintWebKeyOffer, approvePhone: approveOnPhone,
     // 7.0.53: on a load back from the approval page for a message sent from the COS thread, which row to put back.
     phoneReturn: function () { var t = PHONE_RETURN_LOAD ? phoneTripRead() : null; return t && t.from === 'thread' ? { provider: t.provider, id: t.id, item: t.item, top: t.top } : null; },
