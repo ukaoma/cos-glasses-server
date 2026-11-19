@@ -335,7 +335,7 @@ export interface CatchUpView {
 }
 export interface CatchUpReaders {
   /** Null: no such session. Throws only when the transcript cannot be read at all. */
-  view: (provider: 'claude' | 'codex' | 'cursor', sessionId: string, opts: { cards: boolean; turns: number }) => Promise<CatchUpView | null>
+  view: (provider: 'claude' | 'codex' | 'cursor', sessionId: string, opts: { cards: boolean; turns: number; checklists?: boolean }) => Promise<CatchUpView | null>
   /** The open turn-end ask, peeked (TurnEndAskTracker.peekAsk): never aged out or reported by this read. */
   peekAsk?: (sessionId: string) => VisibleTurnAsk | null
   /** Turn-end asks are tracked at all (COS_TURN_END_ASKS on). False: `questionKnown` is false. */
@@ -2354,6 +2354,7 @@ export function createAgentSessionBindingsRouter(deps: AgentSessionBindingsDeps)
     const revisionSeen = str(req.query.revision)
     const askSeen = str(req.query.ask)
     const cards = req.query.cards === '1'
+    const checklists = req.query.checklists === '1'
     const bootHeader = req.headers['x-cos-boot']
     const bootSeen = typeof bootHeader === 'string' && bootHeader.length > 0 ? bootHeader : null
     const epoch = epochRaw === null ? null : /^\d{1,15}$/.test(epochRaw) ? Number(epochRaw) : Number.NaN
@@ -2371,7 +2372,7 @@ export function createAgentSessionBindingsRouter(deps: AgentSessionBindingsDeps)
     // The limiter's client: the remote address plus the credential KIND (an X-COS-Token header present or not), never
     // the credential itself, which is never kept in memory here.
     const client = `${req.socket?.remoteAddress ?? ''}|${req.headers['x-cos-token'] ? 'token' : 'cookie'}`
-    const requestKey = [provider, threadId, after, bindingId, epochRaw, revisionSeen, askSeen, cards ? '1' : '', bootSeen].join('\u0001')
+    const requestKey = [provider, threadId, after, bindingId, epochRaw, revisionSeen, askSeen, cards ? '1' : '', checklists ? '1' : '', bootSeen].join('\u0001')
     const limited = catchUpLimiter.check(client, requestKey, now)
     if (limited?.kind === 'replay') { res.json({ ...limited.body, cached: true }); return }
     if (limited?.kind === 'refused') {
@@ -2382,7 +2383,7 @@ export function createAgentSessionBindingsRouter(deps: AgentSessionBindingsDeps)
 
     let view: CatchUpView | null
     try {
-      view = await cu.view(provider, threadId, { cards, turns: CATCH_UP_TURNS })
+      view = await cu.view(provider, threadId, { cards, turns: CATCH_UP_TURNS, ...(checklists ? { checklists: true } : {}) })
     } catch (error) {
       console.error(`[catch-up] read failed provider=${provider}: ${error instanceof Error ? error.message : error}`)
       res.status(500).json({ error: 'Failed to read agent session', reason: 'catch_up_read_failed' })

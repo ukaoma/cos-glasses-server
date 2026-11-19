@@ -5,10 +5,14 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8')
 describe('Control Web asks for link-card markers (cards=1) on every history read that draws cards', () => {
-  it('the Sessions reader: both ?turns= reads in app.js', () => {
+  it('all three Sessions reads request file markers even when checklist projection is off', () => {
     const app = read('./app.js')
-    expect(app.match(/sessionPath\(provider, id, '\?turns=' \+ SX_TURNS \+ '&cards=1'\)/g)?.length).toBe(2)
-    expect(app).not.toMatch(/sessionPath\(provider, id, '\?turns=' \+ SX_TURNS\)\)/)
+    expect(app.match(/sessionPath\(provider, id, sessionTurnsQuery\(\)\)/g)).toHaveLength(2)
+    expect(app.match(/sessionPath\(r.provider, r.id, sessionTurnsQuery\(\)\)/g)).toHaveLength(1)
+    const source = app.slice(app.indexOf('  function sessionTurnsQuery('), app.indexOf('  function replyResultCardsOn('))
+    const query = new Function('SX_TURNS', 'replyResultCardsOn', source + 'return sessionTurnsQuery()')
+    expect(query(40, () => false)).toBe('?turns=40&cards=1')
+    expect(query(40, () => true)).toBe('?turns=40&cards=1&checklists=1')
   })
   it("Today's session sheet: its last-reply read", () => {
     const ta = read('./panes/today-actions.js')

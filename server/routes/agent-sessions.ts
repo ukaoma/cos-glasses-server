@@ -78,7 +78,7 @@ import {
   type LockHolderSnapshot,
 } from '../lib/occupancy-probes.js'
 import type { OccupancyDirs } from '../lib/thread-occupancy.js'
-import { parseTurnsParam, readRecentSessionTurns, type RecentTurnsRead, type SessionTurn } from '../lib/agent-session-turns.js'
+import { parseTurnsParam, readRecentSessionTurns, SESSION_TURNS_MAX, type RecentTurnsRead, type SessionTurn } from '../lib/agent-session-turns.js'
 import { redactLocalPathsDeep } from '../lib/local-path-redact.js'
 import { isNativeMacCaller } from '../lib/native-mac-caller.js'
 import { cosSpawnedPids } from '../lib/agent-session-ownership-store.js'
@@ -90,6 +90,9 @@ import { previewErrorCode } from '../lib/preview-error-code.js'
 import { resetPreviewLogThrottle, warnPreviewThrottled } from '../lib/preview-log-throttle.js'
 import { sessionFilesSetting, withoutPreviews } from '../lib/session-files-setting.js'
 import { withoutLinkMarkers } from '../lib/session-links.js'
+import { CHECKLIST_ID, CHECKLIST_ITEM_ID } from '../lib/session-checklist.js'
+import { sessionChecklists, withSavedChecklists } from '../lib/session-checklist-store.js'
+import { isValidNativeThreadId } from '../lib/native-thread-id.js'
 import { createSessionPreviewRouter } from './session-preview.js'
 import { organizerKey, sessionOrganizer, type OrganizerRowFields } from '../lib/session-organizer.js'
 import { listOlderSessions, shortRowFor, OLDER_DEFAULT_DAYS, OLDER_DEFAULT_LIMIT, OLDER_MAX_DAYS, OLDER_MAX_LIMIT, OLDER_MIN_DAYS } from '../lib/agent-session-older.js'
@@ -913,12 +916,12 @@ export interface SessionCatchUpView {
   ended: boolean
   working: boolean
 }
-export async function readSessionCatchUpView(provider: AgentProvider, sessionId: string, opts: { cards: boolean; turns: number }): Promise<SessionCatchUpView | null> {
+export async function readSessionCatchUpView(provider: AgentProvider, sessionId: string, opts: { cards: boolean; turns: number; checklists?: boolean }): Promise<SessionCatchUpView | null> {
   const found = await findAgentSessionFile(provider, sessionId, agentSessionRoots())
   if (!found) return null
   const st = await stat(found)
   const images = await agentSessionOutputImages.context(provider, sessionId, found, undefined, { sourcePreviews: opts.cards && sessionFilesSetting.read().enabled })
-  let recent = await readRecentSessionTurns(provider, found, opts.turns, undefined, images.project)
+  let recent = await readRecentSessionTurns(provider, found, opts.turns, undefined, images.project, opts.checklists)
   if (recent && !sessionFilesSetting.read().enabled) recent = { ...recent, turns: withoutPreviews(recent.turns) }
   const now = Date.now()
   const activity = await readSessionActivity(provider, found)
@@ -939,7 +942,7 @@ export async function readSessionCatchUpView(provider: AgentProvider, sessionId:
   } else if (provider === 'codex') {
     derived = deriveCodexRow(sessionId, running.occupied.has(sessionId), codexRolloutFacts(found, now), now, false, false)
   }
-  const raw = recent ? recent.turns : []
+  const raw = recent && opts.checklists ? withSavedChecklists(recent.turns) : recent?.turns ?? []
   const redacted = redactLocalPathsDeep(raw) as SessionTurn[]
   const turns = opts.cards ? redacted : redacted.map(turn => (typeof turn.text === 'string' && turn.text.includes('](cos-file:') ? { ...turn, text: withoutLinkMarkers(turn.text) } : turn))
   const agentState = typeof derived?.agent_state === 'string' ? derived.agent_state : null
@@ -947,6 +950,30 @@ export async function readSessionCatchUpView(provider: AgentProvider, sessionId:
   const working = agentState !== null ? agentState === 'running' : running.occupied.get(sessionId)?.activeRecently === true
   return { turns, agentState, ended: agentState === 'ended', working }
 }
+
+// Each mutation re-derives its base from the actual assistant history. No text, filename,
+// provider command, permission, or chat turn can be supplied or dispatched by a tick.
+agentSessionsRouter.post('/agent-sessions/:provider/:sessionId/checklists/:id', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store')
+  const provider = asProvider(req.params.provider)
+  const sessionId = req.params.sessionId
+  const id = req.params.id
+  const body = req.body
+  if (!provider || !isValidNativeThreadId(sessionId) || !CHECKLIST_ID.test(id)
+    || !body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 3
+    || typeof body.itemId !== 'string' || !CHECKLIST_ITEM_ID.test(body.itemId)
+    || typeof body.checked !== 'boolean' || !Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 0) {
+    res.status(400).json({ reason: 'invalid_checklist_request' }); return
+  }
+  try {
+    const found = await findAgentSessionFile(provider, sessionId, agentSessionRoots())
+    const recent = found && await readRecentSessionTurns(provider, found, SESSION_TURNS_MAX, undefined, undefined, true)
+    const base = recent && recent.turns.find(turn => turn.checklist?.id === id)?.checklist
+    if (!base) { res.status(404).json({ reason: 'checklist_unavailable' }); return }
+    const result = sessionChecklists.set(base, body.itemId, body.checked, body.expectedRevision)
+    res.status(result.status).json(redactLocalPathsDeep(result.body))
+  } catch { res.status(503).json({ reason: 'checklist_save_unavailable' }) }
+})
 
 agentSessionsRouter.get('/agent-sessions/:provider/:sessionId', async (req, res) => {
   res.set('Cache-Control', 'private, no-store')
@@ -994,7 +1021,9 @@ agentSessionsRouter.get('/agent-sessions/:provider/:sessionId', async (req, res)
     if (turnsWanted !== null) {
       try {
         const images = await agentSessionOutputImages.context(provider, sessionId, found, undefined, { sourcePreviews: cardsWanted && !native && sessionFilesSetting.read().enabled })
-        recentTurns = await readRecentSessionTurns(provider, found, turnsWanted, undefined, images.project)
+        const checklists = req.query.checklists === '1'
+        recentTurns = await readRecentSessionTurns(provider, found, turnsWanted, undefined, images.project, checklists)
+        if (checklists) recentTurns = { ...recentTurns, turns: withSavedChecklists(recentTurns.turns) }
         // 6.99.35: previews off sends one mark per message instead of image and file names.
         if (recentTurns && !sessionFilesSetting.read().enabled) recentTurns = { ...recentTurns, turns: withoutPreviews(recentTurns.turns) }
       } catch (error) {

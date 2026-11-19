@@ -230,7 +230,7 @@ describe('production reader and Today hook coverage', () => {
     const noop = () => {}, state: any = {}
     const deps = { window: t.window, document: t.document, state, $: t.document.getElementById, clearInterval: noop, readStore: () => ({}), HELD_KEY: 'held', SX_BUBBLE_SVG: '', SX_EXPAND_SVG: '', SX_DOCK: {}, sxDockHook: noop, sxDockPaint: noop,
       newFeed: () => ({}), SX: { view: 'sessions', rows: [] }, sxSave: noop, paintSessionsHero: noop, sxSame: () => false, sxKey: () => '',
-      skeletonRows: () => '', api: async () => ({ recent_turns: turns }), sessionPath: () => '/session', SX_TURNS: 40, sxTitle: () => 'Images', sxTruncNote: () => '',
+      skeletonRows: () => '', api: async () => ({ recent_turns: turns }), sessionPath: () => '/session', sessionTurnsQuery: () => '?turns=40&cards=1', sxTitle: () => 'Images', sxTruncNote: () => '',
       sxBadge: () => '', sxFullButton: () => '', esc, sxSubtitle: () => '', renderTurns: render.render, readerImagesStop: t.hooks.stop, readerImagesMount: t.hooks.mount,
       setLive: noop, sxNoteList: noop, paintReaderFiles: noop, readerKit: () => null, renderHeld: noop, loadQueue: noop, sxProbeAttach: noop, paintWebKeyOffer: noop, requestAnimationFrame: noop, watchSession: noop, sxEmpty: (s: string) => s,
     }
@@ -318,7 +318,7 @@ describe('7.0.38: reopening a session settles a held answer before it is drawn o
     const settled: string[] = [], drawn: string[][] = [], timed: number[] = []
     const deps = { window: t.window, document: t.document, state, $: t.document.getElementById, clearInterval: noop, readStore: () => ({ 'codex|session-one': held }), HELD_KEY: 'held', SX_BUBBLE_SVG: '', SX_EXPAND_SVG: '', SX_DOCK: {}, sxDockHook: noop, sxDockPaint: noop,
       newFeed: () => ({}), SX: { view: 'sessions', rows: [] }, sxSave: noop, paintSessionsHero: noop, sxSame: () => false, sxKey: () => '',
-      skeletonRows: () => '', api: async () => ({ recent_turns: [] }), sessionPath: () => '/session', SX_TURNS: 40, sxTitle: () => 'S', sxTruncNote: () => '',
+      skeletonRows: () => '', api: async () => ({ recent_turns: [] }), sessionPath: () => '/session', sessionTurnsQuery: () => '?turns=40&cards=1', sxTitle: () => 'S', sxTruncNote: () => '',
       sxBadge: () => '', sxFullButton: () => '', esc, sxSubtitle: () => '', renderTurns: () => '', readerImagesStop: t.hooks.stop, readerImagesMount: t.hooks.mount,
       setLive: noop, sxNoteList: noop, paintReaderFiles: noop, readerKit: () => null, loadQueue: noop, sxProbeAttach: noop, paintWebKeyOffer: noop, requestAnimationFrame: noop, watchSession: noop, sxEmpty: (s: string) => s,
       isTurnEndAnswer: (s: string) => String(s).indexOf(PREFIX) === 0,
@@ -344,7 +344,7 @@ describe('7.0.38: reopening a session settles a held answer before it is drawn o
     const $ = (id: string) => { const e = t.document.getElementById(id); if (e && id === 'session-input' && e.value === undefined) e.value = ''; return e }
     const deps: any = { window: t.window, document: t.document, state, $, clearInterval: noop, readStore: () => store, HELD_KEY: 'held', SX_BUBBLE_SVG: '', SX_EXPAND_SVG: '', SX_DOCK: {}, sxDockHook: noop, sxDockPaint: noop,
       newFeed: () => ({}), SX: { view: 'sessions', rows: [] }, sxSave: noop, paintSessionsHero: noop, sxSame: () => false, sxKey: () => '',
-      skeletonRows: () => '', api: async () => ({ recent_turns: [] }), sessionPath: () => '/session', SX_TURNS: 40, sxTitle: () => 'S', sxTruncNote: () => '',
+      skeletonRows: () => '', api: async () => ({ recent_turns: [] }), sessionPath: () => '/session', sessionTurnsQuery: () => '?turns=40&cards=1', sxTitle: () => 'S', sxTruncNote: () => '',
       sxBadge: () => '', sxFullButton: () => '', esc, sxSubtitle: () => '', renderTurns: () => '', readerImagesStop: t.hooks.stop, readerImagesMount: t.hooks.mount,
       setLive: noop, sxNoteList: noop, paintReaderFiles: noop, readerKit: () => null, loadQueue: noop, sxProbeAttach: noop, paintWebKeyOffer: noop, requestAnimationFrame: noop, watchSession: noop, sxEmpty: (x: string) => x,
       isTurnEndAnswer: (x: string) => String(x).indexOf(PREFIX) === 0, TURN_END_QUOTE: TQ,

@@ -139,7 +139,7 @@ describe('Control Web reply evidence', () => {
       {}, { state: {}, replyResultCardsOn: () => false }, esc,
     )
     expect(browserGroup()).toContain('>Experiments</h3>')
-    expect(browserGroup()).toContain('role="switch" aria-checked="false" aria-label="Show file result cards" data-set="reply-result-cards"')
+    expect(browserGroup()).toContain('role="switch" aria-checked="false" aria-label="Show result cards" data-set="reply-result-cards"')
   })
 
   it('offers an exact source link independently of Experimental Cards', () => {

@@ -1,3 +1,7 @@
+## 7.0.63 - Interactive checklists in Control Web Sessions
+
+- Turn on experimental result cards in this browser to check off tasks in an assistant’s Markdown checklist. Reopening the session restores saved progress. You can share that progress through the session composer.
+
 ## 7.0.62 - Open source files in Control Web
 
 - Tap an available file in Sources to open the existing document viewer. Close it to return to the reply. Source previews use the same authorized folders and file visibility settings as other session files.

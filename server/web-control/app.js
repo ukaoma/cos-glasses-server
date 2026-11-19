@@ -4741,6 +4741,7 @@
         return;
       }
       if (act === 'clear') { var input = $('sessions-q'); input.value = ''; searchSessions(); input.focus(); return; }
+      if (act === 'share-checklist') return shareChecklist(t);
       if (act === 'copy-session') return copySessionBrief();
       if (/^dock-/.test(act)) return sxDockClick(act);
       if (act === 'full') { if (SX_SPLIT) SX_SPLIT.toggleFull(); return; }
@@ -4772,6 +4773,7 @@
       sxOrgSubmit(f);
     });
     sxPane.addEventListener('change', function (e) {
+      if (e.target.hasAttribute && e.target.hasAttribute('data-checklist-item')) return toggleChecklistItem(e.target);
       var id = e.target.id;
       // 7.0.23 step 2b: one sort menu. Updated or Opened orders the groups (the rows move together: the list redraws
       // at once, not on rest, because the person chose it); while searching it is Best match or Updated.
@@ -5121,7 +5123,7 @@
     var listed = (SX.rows || []).filter(function (s) { return sxSame(sxKey(s), provider + ':' + String(id).toLowerCase()); })[0];
     if (listed) window.COSWeb.setCrumb(sxTitle(listed));
     reader.innerHTML = '<div class="sx-reader-head"><div class="skeleton" style="height:26px;width:70%;margin:6px 0 10px"></div><div class="skeleton" style="width:45%"></div></div>' + skeletonRows(3);
-    api(sessionPath(provider, id, '?turns=' + SX_TURNS + '&cards=1')).then(function (d) {
+    api(sessionPath(provider, id, sessionTurnsQuery())).then(function (d) {
       if (state.reading !== r) return;
       var turns = Array.isArray(d && d.recent_turns) ? d.recent_turns : ((d && d.recent_turns && d.recent_turns.turns) || (d && d.turns) || []);
       r.detail = d; r.turns = turns; r.more = d.recent_turns_more === true;
@@ -5739,7 +5741,7 @@
   // turns with words he had not been shown, or a question or permission now waiting that was not (A2). null: the fetch
   // failed, so nothing can be said and the box shows.
   function sxChangedLook(r, seen) {
-    return api(sessionPath(r.provider, r.id, '?turns=' + SX_TURNS + '&cards=1')).then(function (d) {
+    return api(sessionPath(r.provider, r.id, sessionTurnsQuery())).then(function (d) {
       if (state.reading !== r) return null;
       var turns = Array.isArray(d && d.recent_turns) ? d.recent_turns : [];
       var box = $('session-turns'); if (box) { sxMergeTurns(box, r.turns || [], turns, d); readerImagesMount(box, r); }
@@ -5760,7 +5762,7 @@
   }
   function refreshTurns(provider, id) {
     var reading = state.reading;
-    api(sessionPath(provider, id, '?turns=' + SX_TURNS + '&cards=1')).then(function (d) {
+    api(sessionPath(provider, id, sessionTurnsQuery())).then(function (d) {
       var r = state.reading;
       if (!r || r !== reading || r.id !== id || r.provider !== provider) return;
       var turns = Array.isArray(d && d.recent_turns) ? d.recent_turns : [];
@@ -7343,10 +7345,41 @@
     if (!turns.length) return '<p class="reader-placeholder">This session has no user or assistant prose stored.</p>';
     return turns.map(sxTurnHtml).join('');
   }
+  function sessionTurnsQuery() { return '?turns=' + SX_TURNS + '&cards=1' + (replyResultCardsOn() ? '&checklists=1' : ''); }
   function replyResultCardsOn() { return readStore('cos_web_reply_result_cards').enabled === true; }
   function setReplyResultCards(on) {
     writeStore('cos_web_reply_result_cards', { enabled: on === true });
     return replyResultCardsOn() === on;
+  }
+  function validTurnChecklist(turn, list) {
+    if (!turn || turn.role !== 'assistant' || !list || typeof turn.text !== 'string' || typeof list.id !== 'string' || !/^cl_[a-f0-9]{64}$/.test(list.id) ||
+        !Number.isSafeInteger(list.revision) || list.revision < 0 || !Array.isArray(list.items) ||
+        !list.items.length || list.items.length > 24 || !Number.isSafeInteger(list.startLine) || list.startLine < 0 ||
+        list.endLine !== list.startLine + list.items.length) return false;
+    var lines = String(turn.text || '').replace(/\r\n?/g, '\n').split('\n'), ids = new Set();
+    return list.endLine <= lines.length && list.items.every(function (item, n) {
+      var line = /^ {0,3}[-+*] +\[[ xX]\] +(.+)$/.exec(lines[list.startLine + n]);
+      if (!line || !item || typeof item.id !== 'string' || !/^i_[a-f0-9]{16}$/.test(item.id) || ids.has(item.id) ||
+          typeof item.checked !== 'boolean' || item.label !== line[1].trim() || !item.label.length || item.label.length > 240 || /\]\s*\(/.test(item.label)) return false;
+      ids.add(item.id);
+      return true;
+    });
+  }
+  function checklistCount(list) {
+    return list.items.filter(function (i) { return i.checked; }).length + ' of ' + list.items.length + ' done';
+  }
+  function checklistMarkdown(turn, fallbackText) {
+    var list = turn.checklist;
+    if (!replyResultCardsOn() || !validTurnChecklist(turn, list)) return sxMd(fallbackText, turn.outputLinks);
+    var lines = turn.text.replace(/\r\n?/g, '\n').split('\n');
+    function prose(part) { return sxMd(part.join('\n').trim(), turn.outputLinks); }
+    return prose(lines.slice(0, list.startLine)) + '<fieldset class="reply-checklist" data-checklist="' + list.id + '">' +
+      '<legend>Checklist</legend><div class="reply-checklist-items">' + list.items.map(function (item) {
+        return '<label><input type="checkbox" data-checklist-item="' + item.id + '"' + (item.checked ? ' checked' : '') +
+          '><span>' + esc(item.label) + '</span></label>';
+      }).join('') + '</div><div class="reply-checklist-footer"><span data-checklist-count>' + checklistCount(list) +
+      '</span><button type="button" class="cx-btn quiet" data-sx="share-checklist">Share progress</button></div>' +
+      '<span class="reply-checklist-status" role="status"></span></fieldset>' + prose(lines.slice(list.endLine));
   }
   function replyLabel(v) {
     return typeof v === 'string' && v.length <= 160 && !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(v) ? v.trim() : '';
@@ -7474,7 +7507,7 @@
       (when ? '<span class="sx-turn-when">' + esc(when) + '</span>' : '') + '</span>' +
       // A YOU turn shows only its attached images (and the previews-off mark); never a reply's outputs.
       (role === 'user' ? '<div class="sx-plain">' + esc(text) + '</div>' + readerImagesHtml(t, { part: 'user' })
-        : readerImagesHtml(t, { part: 'before' }) + '<div class="sx-md"' + (sxMd.linksAttr ? sxMd.linksAttr(t) : '') + '>' + sxMd(text, t.outputLinks) + '</div>' +
+        : readerImagesHtml(t, { part: 'before' }) + '<div class="sx-md"' + (sxMd.linksAttr ? sxMd.linksAttr(t) : '') + '>' + (t.checklist ? checklistMarkdown(t, text) : sxMd(text, t.outputLinks)) + '</div>' +
           '<div data-reply-extras>' + replyExtrasHtml(t, { session: true }) + '</div>' + readerImagesHtml(t, { part: 'after' })) + '</div>';
   }
   // A refresh never rebuilds what you are reading (Miles, /qa: "start to scroll and then it reloads
@@ -7494,6 +7527,11 @@
       // Source metadata can arrive after the prose. Keep the reply, its position and any open file card in place.
       var keptCards;
       for (var k = 0; k < kept; k++) {
+        var prior = old[old.length - kept + k], current = next[k];
+        if (prior.checklist || current.checklist) {
+          if (!keptCards) keptCards = box.querySelectorAll('.sx-turn[data-sig]');
+          mergeChecklistTurn(keptCards[keptCards.length - kept + k], prior, current);
+        }
         var extra = replyExtrasHtml(next[k], { session: true });
         if (extra === replyExtrasHtml(old[old.length - kept + k], { session: true })) continue;
         if (!keptCards) keptCards = box.querySelectorAll('.sx-turn[data-sig]');
@@ -7523,6 +7561,99 @@
     if (!same) return;
     if (body) body.scrollTop += same.getBoundingClientRect().top - top;
     else window.scrollBy(0, same.getBoundingClientRect().top - top);
+  }
+
+  function mergeChecklistTurn(card, old, next) {
+    if (!card) return;
+    var previous = old.checklist, list = next.checklist;
+    var field = card.querySelector('[data-checklist]');
+    if (previous && list && previous.id === list.id && previous.revision > list.revision) list = next.checklist = previous;
+    if (field && list && field.getAttribute('data-checklist') === list.id && replyResultCardsOn() && validTurnChecklist(next, list)) {
+      if (!field.hasAttribute('aria-busy')) paintChecklistState(field, list);
+      return;
+    }
+    if (field || (list && replyResultCardsOn() && validTurnChecklist(next, list))) {
+      var prose = card.querySelector('.sx-md');
+      prose.innerHTML = list ? checklistMarkdown(next, String(next.text || '').trim()) : sxMd(next.text, next.outputLinks);
+    }
+  }
+  // Only the session reader that supplied this reply owns its checkboxes.
+  function checklistContext(control) {
+    var r = state.reading, field = control.closest('fieldset[data-checklist]'), box = $('session-turns');
+    if (!r || !field || !box || !box.contains(field) || !replyResultCardsOn()) return null;
+    var id = field.getAttribute('data-checklist');
+    var turn = r.turns.find(function (t) { return t.checklist && t.checklist.id === id; });
+    if (!turn || !validTurnChecklist(turn, turn.checklist)) return null;
+    return { reader: r, field: field, turn: turn, list: turn.checklist };
+  }
+  function paintChecklistState(field, list, saving) {
+    field.querySelectorAll('[data-checklist-item]').forEach(function (input) {
+      var item = list.items.find(function (i) { return i.id === input.getAttribute('data-checklist-item'); });
+      if (item) input.checked = saving && item.id === saving.itemId ? saving.checked : item.checked;
+    });
+    field.querySelector('[data-checklist-count]').textContent = checklistCount(list);
+  }
+  function toggleChecklistItem(input) {
+    var ctx = checklistContext(input);
+    if (!ctx) { input.checked = !input.checked; return; }
+    var r = ctx.reader, list = ctx.list, field = ctx.field, itemId = input.getAttribute('data-checklist-item');
+    var item = list.items.find(function (i) { return i.id === itemId; }), desired = input.checked;
+    var pending = r.checklistWrites || (r.checklistWrites = new Map());
+    if (!item || pending.has(list.id)) { paintChecklistState(field, list, pending.get(list.id)); return; }
+    pending.set(list.id, { itemId: itemId, checked: desired });
+    field.setAttribute('aria-busy', 'true');
+    field.querySelector('[role="status"]').textContent = 'Saving…';
+    function finish(listFromMac, message, unavailable) {
+      pending.delete(list.id);
+      if (state.reading !== r) {
+        if (state.reading && state.reading.provider === r.provider && state.reading.id === r.id) refreshTurns(r.provider, r.id);
+        return;
+      }
+      var box = $('session-turns'), currentField = box && box.querySelector('[data-checklist="' + list.id + '"]');
+      var current = r.turns.find(function (t) { return t.checklist && t.checklist.id === list.id; });
+      if (!currentField || !current) return;
+      if (listFromMac && listFromMac.id === list.id && validTurnChecklist(current, listFromMac) &&
+          listFromMac.revision >= current.checklist.revision) current.checklist = listFromMac;
+      paintChecklistState(currentField, current.checklist);
+      currentField.removeAttribute('aria-busy');
+      currentField.disabled = unavailable === true;
+      currentField.querySelector('[role="status"]').textContent = message;
+    }
+    return apiAnswer(sessionPath(r.provider, r.id, '/checklists/' + list.id), {
+      method: 'POST', body: { itemId: itemId, checked: desired, expectedRevision: list.revision }, timeoutMs: 15000
+    }).then(function (a) {
+      var latest = a.body && a.body.checklist;
+      if (a.status === 200 && latest && latest.id === list.id && validTurnChecklist(ctx.turn, latest) &&
+          latest.items.some(function (i) { return i.id === itemId && i.checked === desired; })) {
+        finish(latest, 'Saved.');
+      } else if (a.status === 409 && latest && latest.id === list.id && validTurnChecklist(ctx.turn, latest)) {
+        finish(latest, 'Updated on another device. Check the latest state.');
+      } else if (a.status === 404) {
+        finish(null, 'This checklist is no longer available.', true);
+      } else finish(null, 'Couldn’t save. Try again.');
+    }, function () {
+      finish(null, 'Couldn’t confirm the change. Check again.');
+      if (state.reading === r) refreshTurns(r.provider, r.id);
+    });
+  }
+  function shareChecklist(button) {
+    var ctx = checklistContext(button), input = $('session-input');
+    if (!ctx || !input || input.disabled || (ctx.reader.checklistWrites && ctx.reader.checklistWrites.has(ctx.list.id))) return;
+    var progress = 'Checklist progress (' + checklistCount(ctx.list) + ')\n' + ctx.list.items.map(function (item) {
+      return '- [' + (item.checked ? 'x' : ' ') + '] ' + item.label;
+    }).join('\n');
+    if (sxDockHeight() === 'focus') sxDockSet('middle');
+    var prior = ctx.reader.checklistDraft;
+    if (prior && prior.id === ctx.list.id && input.value.endsWith(prior.text)) {
+      input.value = input.value.slice(0, -prior.text.length) + progress;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (!input.value.endsWith(progress)) {
+      input.value += (input.value ? '\n\n' : '') + progress;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    ctx.reader.checklistDraft = { id: ctx.list.id, text: progress };
+    input.focus();
+    sessionStatus('Checklist progress is in your draft. Review it and tap Send.');
   }
 
   // ── Ask COS (the Ask sheet's first row) ─────────────────

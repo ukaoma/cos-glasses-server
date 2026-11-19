@@ -24,6 +24,7 @@
 // lens already renders replies through (lines kept, fences and harness tags out, 4,000
 // characters with a visible ellipsis).
 
+import { deriveChecklist, type SessionChecklist } from './session-checklist.js'
 import { open, stat } from 'node:fs/promises'
 import type { SessionResultCard, SessionSource } from '../../shared/session-evidence.js'
 import { createSessionEvidenceProjection } from './agent-session-evidence.js'
@@ -62,6 +63,7 @@ export interface SessionTurn {
   sources?: SessionSource[]
   /** A single confirmed file write, when the provider records it. */
   resultCard?: SessionResultCard
+  checklist?: SessionChecklist
 }
 
 export type SessionTurnProjection = {
@@ -160,16 +162,22 @@ export function sessionTurnFromRecord(provider: AgentProvider, obj: Record<strin
 }
 
 /** The newest `limit` messages among these lines (file order in, file order out). */
-export function recentSessionTurns(provider: AgentProvider, lines: readonly string[], limit: number, project?: SessionTurnProjection, partialStart = false): SessionTurn[] {
+export function recentSessionTurns(provider: AgentProvider, lines: readonly string[], limit: number, project?: SessionTurnProjection, partialStart = false, checklistScope?: string, startOffset = 0): SessionTurn[] {
   project?.reset?.()
   const evidence = createSessionEvidenceProjection(provider, partialStart, project?.sourcePreview)
   const out: SessionTurn[] = []
+  let offset = startOffset
   for (const line of lines) {
+    const lineOffset = offset
+    if (checklistScope) offset += Buffer.byteLength(line) + 1
     const obj = parseJsonLine(line)
     if (!obj) continue
     const parsed = evidence(obj, sessionTurnFromRecord(provider, obj))
     const turn = project ? project(provider, obj, parsed) : parsed
-    if (turn) out.push(turn)
+    if (turn) {
+      const checklist = checklistScope && deriveChecklist(provider, checklistScope, lineOffset, obj, turn)
+      out.push(checklist ? { ...turn, checklist } : turn)
+    }
   }
   return limit > 0 ? out.slice(-limit) : []
 }
@@ -192,6 +200,7 @@ export async function readRecentSessionTurns(
   limit: number,
   windows: readonly number[] = SESSION_TURNS_WINDOWS,
   project?: SessionTurnProjection,
+  checklists = false,
 ): Promise<RecentTurnsRead> {
   const want = Math.max(0, Math.min(SESSION_TURNS_MAX, Math.floor(limit)))
   const { size } = await stat(path)
@@ -212,9 +221,10 @@ export async function readRecentSessionTurns(
       const buffer = Buffer.alloc(length)
       await handle.read(buffer, 0, length, from)
       const lines = buffer.toString('utf-8').split('\n')
+      const firstByte = start > 0 && checklists ? from + buffer.indexOf(10) + 1 : 0
       if (start > 0) lines.shift()
       // One more than wanted, so `more` can be answered from what was read.
-      found = recentSessionTurns(provider, lines, want + 1, project, start > 0)
+      found = recentSessionTurns(provider, lines, want + 1, project, start > 0, checklists ? path : undefined, firstByte)
       if (found.length > want || start === 0) break
     }
     const more = found.length > want || start > 0

@@ -159,8 +159,8 @@
       group('Today summary size', '', storyBtn('auto', 'Automatic', 'Small on a narrow screen, Medium on a wide one') + storyBtn('large', 'Large', '') +
         storyBtn('medium', 'Medium', '') + storyBtn('small', 'Small', '')) +
       group('Experiments', '',
-        row('Show file result cards', 'Show a collapsible card with a copyable filename when a reply includes a file result.',
-          toggle(W.replyResultCardsOn && W.replyResultCardsOn(), 'data-set="reply-result-cards"', 'Show file result cards'))) +
+        row('Show result cards', 'Show file results and interactive session checklists on this device.',
+          toggle(W.replyResultCardsOn && W.replyResultCardsOn(), 'data-set="reply-result-cards"', 'Show result cards'))) +
       group('Sign-in', '',
         '<button type="button" class="cx-set-row" id="device-code-btn"><span class="cx-set-text"><span class="cx-set-name">Use COS on another phone or browser</span><span class="cx-set-desc">A QR for your phone’s camera, and a code to type. This is not glasses pairing; pair glasses from COS Control on your Mac.</span></span><span class="chev"></span></button>' +
         '<div id="device-code-panel" class="device-code hidden" aria-live="polite"></div>' +
