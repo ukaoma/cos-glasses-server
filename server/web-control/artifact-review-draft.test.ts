@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 
 const src = readFileSync(new URL('./app.js', import.meta.url), 'utf8')
-const code = src.slice(src.indexOf('  function artifactReviewDraft'), src.indexOf('  window.COSWeb.sessionKit ='))
+const code = src.slice(src.indexOf('    artifactReviewDraft: function'), src.indexOf('    phoneOffer: paintWebKeyOffer'))
 function fixture() {
   const scope = { provider: 'codex', id: 'one' }
   const state = { pane: 'sessions', reading: { ...scope } }
@@ -12,7 +12,7 @@ function fixture() {
   const turns = { contains: (el: unknown) => el === opener }
   const deps = { state, $: (key: string) => key === 'session-input' ? input : turns,
     replyResultCardsOn: () => true, sxDockHeight: () => 'focus', sxDockClick: vi.fn() }
-  const open = new Function('d', 'with(d){' + code + 'return artifactReviewDraft;}')(deps)
+  const open = new Function('d', 'with(d){return ({' + code + '}).artifactReviewDraft;}')(deps)
   return { scope, state, turn, opener, input, deps, open }
 }
 describe('session artifact review', () => {
