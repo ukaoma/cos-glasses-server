@@ -1,3 +1,8 @@
+## 7.0.59 - Companion-style session activity on Today
+
+- On Today in Control Web, a working session shows the same seven amber dots and three connecting strokes as the Mac companion demo. The dots pulse in sequence while the session works. With Reduce Motion enabled the mark stays still.
+- In Sessions, a second touch on the dock handle leaves the first finger in control through the end of its drag.
+
 ## 7.0.58 - The Sessions dock at every size and pointer
 
 2026-11-18. 7.0.57 (ffaaf666, never installed, never published) plus W1's hotfix, nothing else. For a private install on his Mac (his line of 12:27: "That drag functionality should be EVERYWHERE including the desktop and larger window sizes."); on npm only on a separate line from him. The Mac runs 7.0.56, so everything in 7.0.57 below arrives with it.
