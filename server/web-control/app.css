@@ -29,6 +29,7 @@
   --run-sub: #bbae9a;
   --run-open: #e2c58f;
   --run-count: #c9a86e;
+  --run-molecule: #f29a45;
   --run-line: rgba(201, 168, 110, 0.20);
   --ok: #1f6b3d;
   --rec: #c8452f;
@@ -759,7 +760,7 @@ html { touch-action: manipulation; }
 @media (prefers-reduced-motion: reduce) { .mk.mk-live .mk-s { animation-name: none !important; } }
 
 /* Today uses the companion page's seven beads and three joins. Keep the badge line height stable. */
-.rg-slot { display: none; width: 17px; height: 19px; flex: none; color: #f29a45; }
+.rg-slot { display: none; width: 17px; height: 19px; flex: none; color: var(--run-molecule); }
 .run-panel.rg-on .rg-slot { display: inline-block; }
 .run-panel.rg-on .mk-row { display: none; }
 .rg-mark { display: block; width: 100%; height: 100%; }
