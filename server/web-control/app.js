@@ -1260,22 +1260,14 @@
       }
     } catch (_e) {}
   }
-  // ── 7.0.55: live glass on the Running rows (A1's run-glass.js, adopted; the lead 09:32 and 09:4x) ──
-  // run-glass.js loads lazily (index.html #lazy-panes: runGlass) the first time a Running row works or waits, and draws
-  // ONE canvas over the Running panel into each row's .rg-slot. While it is mounted the panel carries .rg-on: the slots
-  // show and the 7.0.54 strip marks hide (app.css). No WebGL, a shader that fails, or a lost context: .rg-on goes, the
-  // strips come back, and this page never tries again. What it is told is only true: Working or Waiting as the row says,
-  // a done and total only from the session's own subagent_activity, and activity only from last_activity_at (which the
-  // live stream moves; the module drops at most one bead a second, and none without a later time).
+  // Today's lazy Running mark uses the same amber SVG and staggered pulse as the Mac companion page.
+  // Until it mounts, the standard row mark stays in the badge line.
   var RG = { failed: false, panel: null, loading: false, list: null, rows: [] };
   function rgSlot(st, key) { return st ? '<span class="rg-slot" data-rg-key="' + esc(key) + '"></span>' : ''; }
   function rgRow(s, activeNow) {
     var k = splitSessionId(s.provider, s.session_id), st = sxState(s) === 'waiting' ? 'wait' : activeNow ? 'work' : '';
     if (!st) return null;
-    var a = s.subagent_activity, at = Date.parse(s.last_activity_at || '');
-    return { key: k.provider + '|' + k.id, state: st,
-      done: a && typeof a.completed === 'number' ? a.completed : null, total: a && typeof a.total === 'number' ? a.total : null,
-      activityAt: isFinite(at) ? at : null };
+    return { key: k.provider + '|' + k.id, state: st };
   }
   function rgGlass() { var G = typeof window !== 'undefined' ? window.CosRunGlass : null; return G && typeof G.sync === 'function' ? G : null; }
   function rgFail() {

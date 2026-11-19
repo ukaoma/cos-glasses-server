@@ -453,15 +453,15 @@ describe('7.0.55: rgRender mounts once and tells the glass only what the rows sa
     await new Promise(r => setTimeout(r, 0))
     expect(p.api.RG.failed).toBe(true); expect(p.panel.cls.has('rg-on')).toBe(false)
   })
-  it('a row: Working or Waiting as the row says; done and total only from subagent_activity; activity from last_activity_at', () => {
+  it('a row gives the companion mark its provider-qualified key and working or waiting state', () => {
     const p = page()
     const at = '2026-11-17T15:00:05.000Z'
     expect(p.api.rgRow({ provider: 'claude', session_id: 'a', running_active: true, last_activity_at: at, subagent_activity: { active: 1, completed: 2, total: 3 } }, true))
-      .toEqual({ key: 'claude|a', state: 'work', done: 2, total: 3, activityAt: Date.parse(at) })
+      .toEqual({ key: 'claude|a', state: 'work' })
     expect(p.api.rgRow({ provider: 'codex', session_id: 'b', running_active: true, agent_state: 'waiting' }, true))
-      .toEqual({ key: 'codex|b', state: 'wait', done: null, total: null, activityAt: null })
+      .toEqual({ key: 'codex|b', state: 'wait' })
     expect(p.api.rgRow({ provider: 'claude', session_id: 'c', subagent_activity: { active: 0, unknown: 1 } }, true))
-      .toEqual({ key: 'claude|c', state: 'work', done: null, total: null, activityAt: null })   // no real count: none invented
+      .toEqual({ key: 'claude|c', state: 'work' })   // no real count: none invented
     expect(p.api.rgRow({ provider: 'claude', session_id: 'd' }, false)).toBe(null)   // a quiet open row: no glass
   })
   it('the slot: escaped key, only on a row that works or waits', () => {
@@ -478,7 +478,7 @@ describe('7.0.55: rgRender mounts once and tells the glass only what the rows sa
     expect(HTML).toContain('"runGlass": "/control/run-glass.js"')
   })
   it('the CSS: slots only while mounted, strips hidden only then', () => {
-    expect(CSS).toContain('.rg-slot { display: none; width: 36px; height: 20px; flex: none; }')
+    expect(CSS).toContain('.rg-slot { display: none; width: 17px; height: 19px;')
     expect(CSS).toContain('.run-panel.rg-on .rg-slot { display: inline-block; }')
     expect(CSS).toContain('.run-panel.rg-on .mk-row { display: none; }')
   })
