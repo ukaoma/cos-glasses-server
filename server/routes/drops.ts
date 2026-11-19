@@ -21,7 +21,7 @@
  *   GET  /inbox/summary                                                                 { unread, waiting, asked, yourMove, lastLine, lastAt, version }
  *   GET  /inbox/feed      ?after&limit                                                  { items, version, more }
  *   GET  /inbox/archive                                                                 { items, total, waitingExpiryDays, version } (7.0.9)
- *   POST /inbox/read      { through }                                                   { unread, waiting, version }
+ *   POST /inbox/read      { through } or { all: true }                                  { unread, waiting, asked, version }
  *   POST /inbox/action    { itemId, action: 'choose:<id>' | 'undo' }                    DropAnswer
  *   POST /inbox/action    { itemId, action: 'dismiss' }                                 { unread, waiting, version }
  *   P2:
@@ -217,12 +217,18 @@ export function createDropsRouter(deps: DropsRouterDependencies): Router {
     try { return res.json(service.archive()) } catch (e) { return send(res, e) }
   }))
   router.post('/inbox/read', (req, res) => withService(res, async service => {
-    if (!isRecord(req.body) || typeof req.body.through !== 'string') return bad(res, 'invalid_read')
-    let out: { unread: number; waiting: number; asked: number; version: number }
-    try { out = service.markRead(req.body.through) } catch (e) { return send(res, e) }
-    // The same `waiting` the summary gives, Work's Your move included.
+    const body = req.body
+    if (!isRecord(body) || Object.keys(body).length !== 1) return bad(res, 'invalid_read')
+    const through = typeof body.through === 'string' && body.through.trim() ? body.through : null
+    if (through === null && body.all !== true) return bad(res, 'invalid_read')
+    try {
+      if (through === null) service.markAllRead()
+      else service.markRead(through)
+    } catch (e) { return send(res, e) }
+    // A message can arrive during the Work lookup. Report all counts from the same current feed snapshot.
     const yourMove = await boundedYourMove(deps.yourMove)
-    return res.json({ ...out, waiting: service.summary({ yourMove }).waiting })
+    const { unread, waiting, asked, version } = service.summary({ yourMove })
+    return res.json({ unread, waiting, asked, version })
   }))
   router.post('/inbox/action', (req, res) => withService(res, async service => {
     const b = req.body

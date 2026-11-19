@@ -136,6 +136,8 @@ export const NOTE_REASONS: Record<string, string> = {
   interrupted: 'The server restarted while filing it.',
 }
 
+type InboxReadResult = { unread: number; waiting: number; asked: number; version: number }
+
 export class DropService {
   private readonly inflight = new Map<string, Promise<DropAnswer>>()
   private readonly busy = new Set<string>()
@@ -646,13 +648,24 @@ export class DropService {
     return item.threadId
   }
 
-  markRead(through: string): { unread: number; waiting: number; asked: number; version: number } {
+  markRead(through: string): InboxReadResult {
     const items = this.deps.feed.list()
     const index = items.findIndex(i => i.id === through)
     if (index < 0) throw new DropError('feed_item_not_found', 404)
-    const at = this.now().toISOString()
-    const ids = new Set(items.slice(0, index + 1).filter(i => i.readAt === null).map(i => i.id))
-    if (ids.size) this.deps.feed.update(ids, item => ({ ...item, readAt: at }))
+    return this.markItemsRead(items.slice(0, index + 1))
+  }
+
+  /** Mark the durable store's current snapshot, including rows outside the displayed pages. */
+  markAllRead(): InboxReadResult {
+    return this.markItemsRead(this.deps.feed.list())
+  }
+
+  private markItemsRead(items: FeedItem[]): InboxReadResult {
+    const ids = new Set(items.filter(i => i.readAt === null).map(i => i.id))
+    if (ids.size) {
+      const at = this.now().toISOString()
+      this.deps.feed.update(ids, item => ({ ...item, readAt: at }))
+    }
     const s = this.summary()
     // Opening the chat clears unread only: what waits on you stays until it is answered, done or dismissed.
     return { unread: s.unread, waiting: s.waiting, asked: s.asked, version: s.version }

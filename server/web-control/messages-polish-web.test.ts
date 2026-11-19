@@ -46,11 +46,12 @@ function fakeCard() {
 }
 function load(answers: Record<string, Answer> = {}, sessions: unknown[] | (() => unknown[]) = [], card?: ReturnType<typeof fakeCard>) {
   const calls: Array<{ method: string; path: string }> = []
+  const toasts: string[] = []
   const liveHooks: Array<() => void> = []
   const went: unknown[][] = []
   const rail = railButton()
   const W: Record<string, unknown> = {
-    $: () => null, esc: (s: unknown) => String(s), toast: () => {}, autoGrow: () => {}, md: (s: unknown) => String(s), skeletonRows: () => '',
+    $: () => null, esc: (s: unknown) => String(s), toast: (message: string) => toasts.push(message), autoGrow: () => {}, md: (s: unknown) => String(s), skeletonRows: () => '',
     structureLensAnswer: (s: unknown) => String(s),
     toDate: (s: unknown) => { if (s == null || s === '') return null; const d = new Date(s as string); return isNaN(d.getTime()) ? null : d },
     readStore: () => ({}), writeStore: () => {},
@@ -77,7 +78,7 @@ function load(answers: Record<string, Answer> = {}, sessions: unknown[] | (() =>
   vm.runInContext(SOURCE, ctx)
   const chat = W.cosChat as any
   const tap = (what: string, attrs: Record<string, string> = {}) => chat.onClick({ getAttribute: (a: string) => (a === 'data-cos' ? what : attrs[a] ?? null), closest: () => null })
-  return { chat, calls, went, rail: rail.b, tap, liveHooks }
+  return { chat, calls, went, toasts, rail: rail.b, tap, liveHooks }
 }
 const ask = (patch: Record<string, unknown> = {}) => ({ cid: 'c1', jobId: 'job-463', query: 'Did it reach the other session?', at: Date.now() - 60_000, status: 'running', partial: '', response: '', ...patch })
 
@@ -127,6 +128,59 @@ describe('1. the rail badge counts net new only', () => {
     expect(h.calls.some(c => c.path === '/api/inbox/read')).toBe(true)
     expect(h.rail.count()).toBe('')
     expect(h.chat.pinnedRowHtml(false)).toContain('1 waiting on your reply')
+  })
+
+  it('All messages takes the pinned header to the full list route', () => {
+    const h = load()
+    h.tap('all')
+    expect(h.went).toEqual([['messages', ['all']]])
+  })
+
+  it('explicit read works before the feed loads, coalesces taps and keeps later stale summaries from restoring unread', async () => {
+    let respond!: (v: unknown) => void
+    let finishSummary!: (v: unknown) => void
+    let hold = false
+    const bodies: unknown[] = []
+    const summary = { ...SHOT, asked: 29, unread: 3, version: 7 }
+    const h = load({
+      '/api/inbox/summary': () => hold ? new Promise(resolve => { finishSummary = resolve }) : summary,
+      '/api/inbox/read': (body: unknown) => { bodies.push(body); return new Promise(resolve => { respond = resolve }) },
+    })
+    h.chat.fromHealth({ capabilities: { dropIt: { enabled: true } } })
+    await flush()
+    hold = true
+    const late = h.chat.refreshSummary()
+    expect(h.chat._state.items).toBeNull()
+    const first = h.tap('read-all')
+    h.tap('read-all')
+    expect(bodies).toEqual([{ all: true }])
+    expect(h.rail.count()).toBe('3')
+    expect(h.toasts).toEqual([])
+    respond({ unread: 0, asked: 29, waiting: 29, version: 8 })
+    await first
+    finishSummary(summary)
+    await late
+    expect(h.rail.count()).toBe('')
+    expect(h.rail.attrs['aria-label']).toBe('Messages, 29 waiting on your reply')
+    expect(h.toasts).toEqual(['All messages marked as read.'])
+  })
+
+  it('a failed read or missing receipt keeps unread visible and allows a successful retry', async () => {
+    const results = [new Error('offline'), {}, { unread: 0, asked: 29, version: 2 }]
+    const h = load({
+      '/api/inbox/summary': { ...SHOT, asked: 29, unread: 3 },
+      '/api/inbox/read': () => results.shift(),
+    })
+    h.chat.fromHealth({ capabilities: { dropIt: { enabled: true } } })
+    await flush()
+    for (let i = 0; i < 2; i++) {
+      await h.tap('read-all')
+      expect(h.rail.count()).toBe('3')
+      expect(h.toasts[i]).toContain('try again')
+    }
+    await h.tap('read-all')
+    expect(h.toasts[2]).toBe('All messages marked as read.')
+    expect(h.rail.count()).toBe('')
   })
 
   it('an older server without asked claims nothing as waiting on a reply (it cannot tell the chat from Work)', async () => {

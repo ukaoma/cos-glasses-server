@@ -2,7 +2,7 @@
    archiveBody 3091-3203, messageDetail 5827, day 5469, chat 5611).
    Recent is the server's rolling window of the newest turns (GET /api/sessions/today/all-messages),
    newest first. Archive is the day list, its search, a day's chats and one chat's transcript.
-   Routes: #/messages, #/messages/archive, #/messages/m/<no>, #/messages/m/<no>/a/<attachment>,
+   Routes: #/messages, #/messages/all, #/messages/all/archive, #/messages/archive, #/messages/m/<no>, #/messages/m/<no>/a/<attachment>,
    #/messages/day/<date>, #/messages/day/<date>/<chat index>, and with Drop it on (6.99.10) or durable query jobs on
    (6.99.12) #/messages/cos, the pinned COS chat or Ask COS (panes/cos-chat.js). Then the list and the chat share a split:
    the list on the left and the chat on the right from 860 px, one at a time below it. The list rebuilds in its own
@@ -416,7 +416,7 @@
       split = pane.querySelector('.msg-split');
     }
     SPLIT_KIT.mount(split, $('msg-handle'), SPLIT);
-    split.setAttribute('data-show', current[0] === 'cos' ? 'chat' : 'list');
+    split.setAttribute('data-show', current[0] === 'cos' ? 'chat' : current[0] === 'all' ? 'all' : 'list');
     chatRoute(current[0] === 'cos');
     return split;
   }
@@ -437,7 +437,7 @@
     if (cosOn()) {
       splitHost();
       $('msg-left').innerHTML = html;
-      var chatShown = current[0] === 'cos' || cos.wide();
+      var chatShown = current[0] === 'cos' || (current[0] !== 'all' && cos.wide());
       cos.mount($('msg-right'), chatShown);
       if (current[0] === 'cos') W.setCrumb('COS');
     } else pane.innerHTML = html;
@@ -637,7 +637,7 @@
   function render() {
     var a = current;
     if (W.parseRoute().pane !== 'messages') return;
-    if (!a.length || a[0] === 'archive' || a[0] === 'cos') return renderList();
+    if (!a.length || a[0] === 'all' || a[0] === 'archive' || a[0] === 'cos') return renderList();
     if (a[0] === 'm') return renderMessage(a[1], a[2] === 'a' ? a[3] : null);
   }
   function load(args) {
@@ -658,8 +658,8 @@
     }
     if (cos && !cos.known()) cos.ensureCaps();
     if (cosOn()) cos.refreshSummary();
-    if (!current.length || current[0] === 'archive') {
-      S.view = current[0] === 'archive' ? 'archive' : 'recent';
+    if (!current.length || current[0] === 'all' || current[0] === 'archive') {
+      S.view = current[0] === 'archive' || current[1] === 'archive' ? 'archive' : 'recent';
       // Older than a minute: refetch quietly, with the rows still on screen (the rail's "Last
       // from the glasses" line refreshes too, and the two must not disagree).
       loadRecent(!!S.recent && Date.now() - (S.recentAt || 0) > 60000);
@@ -671,15 +671,25 @@
     else renderList();
   }
 
+  function goToList(view) {
+    var args = current[0] === 'all' ? ['all'] : [];
+    if (view === 'archive') args.push('archive');
+    W.go('messages', args);
+  }
+  function refreshList() {
+    if (cosOn()) cos.refreshSummary();
+    S.recentState = 'idle'; loadRecent(true);
+    if (S.view === 'archive') { S.daysState = 'idle'; loadDays(true); }
+  }
   pane.addEventListener('click', function (e) {
     var c = cos && e.target.closest('[data-cos]');
     if (c && !c.disabled) { cos.onClick(c); return; }
     var t = e.target.closest('[data-msg]');
     if (!t || t.tagName === 'INPUT') return;
     var act = t.getAttribute('data-msg');
-    if (act === 'view') return W.go('messages', t.getAttribute('data-view') === 'archive' ? ['archive'] : []);
+    if (act === 'view') return goToList(t.getAttribute('data-view'));
     if (act === 'cos') return W.go('messages', ['cos']);
-    if (act === 'refresh') { S.recentState = 'idle'; loadRecent(true); if (S.view === 'archive') { S.daysState = 'idle'; loadDays(true); } return; }
+    if (act === 'refresh') return refreshList();
     if (act === 'clear') { S.q = ''; S.archiveRan = ''; S.archiveHits = null; return renderList(); }
     if (act === 'open') return W.go('messages', ['m', t.getAttribute('data-key')]);
     if (act === 'day') return W.go('messages', ['day', t.getAttribute('data-date')]);
@@ -727,7 +737,7 @@
     e.preventDefault();
     S.q = ($('msg-q') || {}).value || S.q;
     if (S.q.trim().length >= 2) {
-      if (S.view !== 'archive') { W.go('messages', ['archive']); }
+      if (S.view !== 'archive') goToList('archive');
       runArchiveSearch();
     }
   });
@@ -742,7 +752,7 @@
   W.registerPane('messages', {
     load: load,
     // Keeps the rows on screen while the new window loads (emptying it moved the page).
-    refresh: function () { S.recentState = 'idle'; loadRecent(true); },
+    refresh: refreshList,
     // Back unwinds one step: a chat goes to its day, a day to the archive list, an image to its message.
     up: function (args) {
       if (args[0] === 'day' && args.length >= 3) return ['day', args[1]];

@@ -58,6 +58,7 @@
     items: null,            // the chat, oldest first
     feedState: 'idle',      // idle | loading | ready | error
     feedError: '',
+    markingAllRead: false,
     asks: [],               // web Asks from this page: { cid, jobId, query, at, status, partial, response, no, sessionId, error, dropId, steering, atts, replyKey }
     moving: '',             // the feed item whose Move list is open
     models: null,           // [{ value, label, available }]
@@ -173,9 +174,16 @@
     if (!C.capsLoading) C.capsLoading = api('/api/health').then(function (h) { setCaps(h); return C.caps; }, function () { C.capsLoading = null; return null; });
     return C.capsLoading;
   }
+  // A feed update can land while a summary or another read receipt is in flight.
+  // Compare only overlapping requests so reloading an older backup can establish a new baseline.
+  function acceptSummary(start, result) {
+    return dropOn() && !(start !== C.summary && C.summary && result.version < C.summary.version);
+  }
   function refreshSummary() {
     if (!dropOn()) return Promise.resolve(null);
+    var start = C.summary;
     return api('/api/inbox/summary').then(function (s) {
+      if (!acceptSummary(start, s)) return C.summary;
       C.summary = s; paintRail(); paintPin(); return s;
     }, function (err) {
       // Drop it turned off since the last health read: the route answers drop_it_off.
@@ -402,7 +410,7 @@
         // 7.0.39 candidate 2: the mock's words (thread A). A chat sent here stays here, so there is no thread line to show.
         '<p class="cc-sub">' + (only ? 'One running thread. What you ask here stays here.' : drop ? 'Text it anything: a thought, an ask, a reminder. It texts back.' : 'Ask anything, with photos or files. Each answer lands in Messages with its number, here and on the glasses.') + '</p></div>' +
         '<div class="cc-head-acts"><button type="button" class="link-btn cc-all" data-cos="all">All messages</button>' +
-        (drop ? '<button type="button" class="link-btn" data-cos="read-all">Mark all read</button>' : '') +
+        (drop ? '<button type="button" class="link-btn" data-cos="read-all"' + (C.markingAllRead ? ' disabled>Marking…' : '>Mark all read') + '</button>' : '') +
         // 7.0.39 (Miles 11/13, his pick): one thread, always. New thread goes once the history reads.
         (threadOn() && !historyOn() ? '<button type="button" class="link-btn" data-cos="new-thread">New thread</button>' : '') + '</div>' +
         (threadOn() && !only ? '<p class="cc-thread" data-cos-thread role="status">' + esc(threadLine()) + '</p>' : '') + '</header>' +
@@ -539,14 +547,33 @@
     if (C.archiveOpen) { C.archive = null; loadArchive(); }
     else paintFeed(false);
   }
-  function markReadIfShown(force) {
-    if (!dropOn() || !chatVisible() || !C.items || !C.items.length) return;
-    if (!force && C.summary && !unreadOf(C.summary)) return;
-    var last = C.items[C.items.length - 1];
-    api('/api/inbox/read', { method: 'POST', body: { through: last.id } }).then(function (r) {
-      if (C.summary) { C.summary.unread = r.unread; if (typeof r.waiting === 'number') C.summary.waiting = r.waiting; if (typeof r.asked === 'number') C.summary.asked = r.asked; }
-      paintRail(); paintPin();
-    }, function () {});
+  function postRead(body, timeoutMs) {
+    var start = C.summary;
+    return api('/api/inbox/read', { method: 'POST', body: body, timeoutMs: timeoutMs }).then(function (r) {
+      if (!r || !Number.isInteger(r.unread) || r.unread < 0) throw new Error('Missing read receipt');
+      if (acceptSummary(start, r)) {
+        C.summary = Object.assign({}, C.summary, r);
+        paintRail(); paintPin();
+      }
+    });
+  }
+  function markReadIfShown() {
+    if (!dropOn() || !chatVisible() || !C.items || !C.items.length || (C.summary && !unreadOf(C.summary))) return;
+    postRead({ through: C.items[C.items.length - 1].id }).catch(function () {});
+  }
+  function setMarkingAllRead(busy) {
+    C.markingAllRead = busy;
+    var button = C.host && C.host.querySelector('[data-cos="read-all"]');
+    if (button) { button.disabled = busy; button.textContent = busy ? 'Marking…' : 'Mark all read'; }
+  }
+  function markAllRead() {
+    if (!dropOn() || C.markingAllRead) return;
+    setMarkingAllRead(true);
+    return postRead({ all: true }, 20000).then(function () {
+      W.toast(unreadOf(C.summary) ? 'Marked as read. New messages have arrived.' : 'All messages marked as read.');
+    }, function () {
+      W.toast('Couldn’t confirm messages were marked as read. Refresh or try again.');
+    }).finally(function () { setMarkingAllRead(false); });
   }
 
   // One feed item as a chat line: Miles's words on the right, COS on the left.
@@ -3375,10 +3402,10 @@
     if (/^prep-/.test(what || '')) return onPrepClick(t, what);
     if (what === 'ask') return doAsk(kOf(t));
     if (what === 'drop') return doDrop();
-    if (what === 'all') return W.go('messages');
+    if (what === 'all') return W.go('messages', ['all']);
     if (what === 'latest') return latest();
     if (what === 'menus') return toggleMenus(t);
-    if (what === 'read-all') return markReadIfShown(true);
+    if (what === 'read-all') return markAllRead();
     if (what === 'new-thread') return newThread();
     if (what === 'hist-full') return loadFull(t.getAttribute('data-id'));
     if (what === 'hist-older') { C.hist.olderState = 'idle'; return loadOlder(); }

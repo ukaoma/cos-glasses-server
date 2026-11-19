@@ -1,3 +1,8 @@
+## 7.0.60 - Control Web Messages
+
+- In the pinned COS thread, All messages opens the full-width list on phones and desktop. Select the pinned thread to return to the conversation.
+- Mark all read saves the inbox read state on the server and confirms the result. Refresh updates the unread badge. Open questions continue to show how many replies are waiting.
+
 ## 7.0.59 - Companion-style session activity on Today
 
 - On Today in Control Web, a working session shows the same seven amber dots and three connecting strokes as the Mac companion demo. The dots pulse in sequence while the session works. With Reduce Motion enabled the mark stays still.

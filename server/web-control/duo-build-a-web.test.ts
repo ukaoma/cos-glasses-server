@@ -344,6 +344,12 @@ describe('7.0.2 A2: no dead workspace padding on the COS chat route', () => {
     expect(ws.cls.has('ws-chat')).toBe(true)
     current = []; host()
     expect(ws.cls.has('ws-chat'), 'the list route').toBe(false)
+    expect(split['data-show']).toBe('list')
+    for (const args of [['all'], ['all', 'archive']]) {
+      current = args; host()
+      expect(split['data-show']).toBe('all')
+      expect(ws.cls.has('ws-chat')).toBe(false)
+    }
     current = ['cos']; host()
     routeHooks.forEach(fn => fn({ pane: 'today', args: [] }))
     expect(ws.cls.has('ws-chat'), 'leaving Messages').toBe(false)

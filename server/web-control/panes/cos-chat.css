@@ -38,6 +38,10 @@
   html.kb-chat .msg-right .cc-prep { max-height: 35%; }
 }
 
+/* The header's All messages action keeps the list full-width across rotations and restores it on reload. */
+.msg-split[data-show='all'] { display: block; }
+.msg-split[data-show='all'] > .msg-right, .msg-split[data-show='all'] > .split-handle { display: none; }
+
 /* Below 860 px the chat fills the screen, so the composer sits at the bottom even when the chat is short. */
 @media (max-width: 859px) {
   .msg-split[data-show='chat'] .cc { min-height: calc(100vh - 64px - var(--safe-top, 0px)); min-height: calc(100dvh - 64px - var(--safe-top, 0px)); display: flex; flex-direction: column; }
