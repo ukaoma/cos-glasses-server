@@ -87,6 +87,7 @@ function readerKit(fetch: unknown, store: Map<string, string>, readerReading: un
   // The reader's own session words and markdown, not stubs: sxProvider to sxStateLabel, sxInline to sxListBlock, plain.
   const sx = APP.slice(APP.indexOf('  function sxProvider(p)'), APP.indexOf('  function sxReal()'))
   const mdRegion = APP.slice(APP.indexOf('  // Markdown for an assistant turn'), APP.indexOf('  function renderTurns('))
+  const sessionQuery = APP.slice(APP.indexOf('  function sessionTurnsQuery('), APP.indexOf('  function setReplyResultCards('))
   const plainFn = /  function plain\(text\) \{[^\n]*\}/.exec(APP)![0] + '\n' + TRANSPORT
   expect(sx).toContain('function sxStateLabel(')
   expect(mdRegion).toContain('function sxMd(')
@@ -105,7 +106,7 @@ function readerKit(fetch: unknown, store: Map<string, string>, readerReading: un
     TURN_END_PREFIX: TE_WORDS.TURN_END_PREFIX, isTurnEndAnswer: TE_WORDS.isTurnEndAnswer,
   }
   // eslint-disable-next-line no-new-func
-  const kit = new Function('deps', 'with (deps) {\n' + plainFn + '\n' + sx + '\n' + mdRegion + '\n' + APP.slice(start, end) + '\nreturn ' + kitExpr + ';\n}')(deps)
+  const kit = new Function('deps', 'with (deps) {\n' + plainFn + '\n' + sx + '\n' + mdRegion + '\n' + sessionQuery + '\n' + APP.slice(start, end) + '\nreturn ' + kitExpr + ';\n}')(deps)
   return { kit, touched, deps }
 }
 
@@ -4386,6 +4387,7 @@ function readerPage(routes: Routes) {
   const end = APP.indexOf("  // Copy session (Control's Kickstart brief")
   const sx = APP.slice(APP.indexOf('  function sxProvider(p)'), APP.indexOf('  function sxReal()'))
   const mdRegion = APP.slice(APP.indexOf('  // Markdown for an assistant turn'), APP.indexOf('  function renderTurns('))
+  const sessionQuery = APP.slice(APP.indexOf('  function sessionTurnsQuery('), APP.indexOf('  function setReplyResultCards('))
   const plainFn = /  function plain\(text\) \{[^\n]*\}/.exec(APP)![0] + '\n' + TRANSPORT
   const { fetch, calls } = fakeFetch(routes)
   const els: Record<string, El> = {}
@@ -4416,7 +4418,7 @@ function readerPage(routes: Routes) {
     EventSource: class { url: string; onmessage: any = null; onerror: any = null; readyState = 1; constructor(url: string) { this.url = url; streams.push(this) } close() {} },
   }
   // eslint-disable-next-line no-new-func
-  const kit = new Function('deps', 'with (deps) {\n' + plainFn + '\n' + sx + '\n' + mdRegion + '\n' + APP.slice(start, end) +
+  const kit = new Function('deps', 'with (deps) {\n' + plainFn + '\n' + sx + '\n' + mdRegion + '\n' + sessionQuery + '\n' + APP.slice(start, end) +
     '\nreturn { newFeed: newFeed, watchSession: watchSession, watchTurn: watchTurn, flushHeld: flushHeld, replyEnded: replyEnded, paintActivity: paintActivity,' +
     ' probe: sxProbeAttach, gateStale: sxGateStale, noteGate: sxNoteGate, truth: sxTruth, loadQueue: loadQueue, applyFeed: applyFeed };\n}')(deps)
   /** Runs the timers due by now (the page's own clock moved with later()). */

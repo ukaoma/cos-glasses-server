@@ -35,16 +35,18 @@ function setup() {
     checked: item.checked, getAttribute: () => item.id, closest: () => field,
   }))
   const box = { contains: (entry: unknown) => entry === field, querySelector: () => field }
-  const apiAnswer = vi.fn(), refreshTurns = vi.fn(), sessionStatus = vi.fn(), sxDockSet = vi.fn()
+  let dock = 'focus'
+  const apiAnswer = vi.fn(), refreshTurns = vi.fn(), sessionStatus = vi.fn()
+  const sxDockClick = vi.fn(() => { dock = dock === 'focus' ? 'middle' : 'focus' })
   const deps = {
     state, $: (key: string) => key === 'session-turns' ? box : draft, sxMd: (s: string) => '<p>' + s + '</p>',
     esc: (s: string) => s.replace(/</g, '&lt;').replace(/>/g, '&gt;'),
     replyResultCardsOn: () => enabled, sessionPath: (p: string, id: string, suffix: string) => p + '/' + id + suffix,
-    apiAnswer, refreshTurns, sessionStatus, sxDockHeight: () => 'focus', sxDockSet,
+    apiAnswer, refreshTurns, sessionStatus, sxDockHeight: () => dock, sxDockClick,
   }
   const ui = new Function('deps', 'with(deps){' + renderer + actions +
     'return {checklistMarkdown,toggleChecklistItem,shareChecklist,mergeChecklistTurn};}')(deps)
-  return { turn, state, inputs, ui, draft, count, field, status, apiAnswer, refreshTurns, sessionStatus, sxDockSet,
+  return { turn, state, inputs, ui, draft, count, field, status, apiAnswer, refreshTurns, sessionStatus, sxDockClick,
     off: () => { enabled = false } }
 }
 function saved() {
@@ -133,7 +135,8 @@ describe('experimental session checklists', () => {
     h.ui.shareChecklist(h.inputs[0])
     expect(h.draft.value).toMatch(/My earlier draft\.\n\nChecklist progress \(2 of 2 done\)/)
     expect(h.draft.value.split('Checklist progress')).toHaveLength(2)
-    expect(h.sxDockSet).toHaveBeenCalledWith('middle')
+    expect(h.sxDockClick).toHaveBeenCalledOnce()
+    expect(h.sxDockClick).toHaveBeenCalledWith('dock-focus')
     expect(h.draft.dispatchEvent).toHaveBeenCalled()
     expect(h.apiAnswer).not.toHaveBeenCalled()
   })

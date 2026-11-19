@@ -7642,7 +7642,7 @@
     var progress = 'Checklist progress (' + checklistCount(ctx.list) + ')\n' + ctx.list.items.map(function (item) {
       return '- [' + (item.checked ? 'x' : ' ') + '] ' + item.label;
     }).join('\n');
-    if (sxDockHeight() === 'focus') sxDockSet('middle');
+    if (sxDockHeight() === 'focus') sxDockClick('dock-focus');
     var prior = ctx.reader.checklistDraft;
     if (prior && prior.id === ctx.list.id && input.value.endsWith(prior.text)) {
       input.value = input.value.slice(0, -prior.text.length) + progress;
