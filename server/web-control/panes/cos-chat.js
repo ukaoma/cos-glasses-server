@@ -380,7 +380,6 @@
     var drop = !!o.drop;
     var hint = keyboardFirst() ? (drop ? 'Return asks. Option-Return drops. Shift-Return starts a new line.' : 'Return asks. Shift-Return starts a new line.') : '';
     return '<form class="cc-composer" data-cos-form="' + esc(k.name) + '" autocomplete="off">' +
-      (k === CHAT ? '<div class="cc-latest-row"><button type="button" class="link-btn cc-latest" data-cos="latest">Jump to latest</button></div>' : '') +
       '<div class="cc-chips hidden" data-cos-chips></div>' +
       '<textarea class="field cc-input" id="' + esc(k.inputId) + '" rows="1" maxlength="2000" placeholder="' + esc(o.placeholder) + '" aria-label="' + esc(o.label) + '"></textarea>' +
       '<div class="cc-buttons">' +
@@ -415,7 +414,8 @@
         (threadOn() && !historyOn() ? '<button type="button" class="link-btn" data-cos="new-thread">New thread</button>' : '') + '</div>' +
         (threadOn() && !only ? '<p class="cc-thread" data-cos-thread role="status">' + esc(threadLine()) + '</p>' : '') + '</header>' +
       '<div class="cc-feed' + (historyOn() ? ' cc-history' : '') + '" data-cos-feed aria-live="polite"></div>' +
-      composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Ask COS or drop a thought' : 'Ask COS anything', label: 'Message to COS' }) +
+      '<div class="cc-reply-dock"><div class="cc-latest-row"><button type="button" class="link-btn cc-latest" data-cos="latest">Jump to latest</button></div>' +
+      composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Ask COS or drop a thought' : 'Ask COS anything', label: 'Message to COS' }) + '</div>' +
       '</section>';
   }
   function mount(host, visible) {
@@ -988,7 +988,8 @@
   // Where the chat was scrolled (the page below 860 px, the column from 860 px), to put it back on Close.
   function rrScrollNow() {
     var feed = C.host && typeof C.host.querySelector === 'function' ? C.host.querySelector('[data-cos-feed]') : null;
-    return wide() ? (feed ? feed.scrollTop : 0) : Math.round(window.scrollY || window.pageYOffset || 0);
+    var sc = innerScroller(feed);
+    return sc ? sc.scrollTop : Math.round(window.scrollY || window.pageYOffset || 0);
   }
   function rrAnswer(key) {
     var g = rrFind(key), K = rrKit();
@@ -1028,7 +1029,8 @@
     // before the box opened, unless he scrolled himself while it was open (then the paint has held his place).
     if (!moved && typeof was.before === 'number') {
       var feed = C.host && C.host.querySelector('[data-cos-feed]');
-      if (wide()) { if (feed) feed.scrollTop = was.before; } else if (Math.round(window.scrollY || 0) !== was.before) window.scrollTo(0, was.before);
+      var sc = innerScroller(feed);
+      if (sc) sc.scrollTop = was.before; else if (Math.round(window.scrollY || 0) !== was.before) window.scrollTo(0, was.before);
     }
     var row = C.host && C.host.querySelector('[data-rr-row="' + rrSafeKey(key) + '"]'), go = row && row.querySelector('.rr-answer-go');
     if (go && go.focus) { try { go.focus({ preventScroll: true }); } catch (_e) { go.focus(); } }
@@ -1378,10 +1380,15 @@
       else if (C.archive !== null) { C.focusItem = ''; W.toast('That notification is no longer kept in this chat.'); followLatest(); }
     }
   }
-  // From 860 px the chat column scrolls by itself; on a phone the page does.
-  function scrollerOf(feed) { return wide() ? feed : document.scrollingElement; }
+  // On the folded Duo the transcript scrolls inside the fixed Messages frame.
+  function innerScroller(feed) {
+    if (wide()) return feed;
+    return W.foldedMessagesFrame && W.foldedMessagesFrame() ? document.getElementById('workspace') : null;
+  }
+  function scrollerOf(feed) { return innerScroller(feed) || document.scrollingElement; }
   function scrollToEnd(feed) {
-    if (wide()) feed.scrollTop = feed.scrollHeight;
+    var sc = innerScroller(feed);
+    if (sc) sc.scrollTop = sc.scrollHeight;
     else if (W.parseRoute().args[0] === 'cos') window.scrollTo(0, document.body.scrollHeight);
   }
   // Follow the newest line until he chooses to read back. Intrinsic content and dock sizes can settle after paint
@@ -1959,7 +1966,7 @@
     setInterval(function () { if (!document.hidden && historyOn() && chatVisible()) loadNewer(); }, HIST_POLL_MS);
     window.addEventListener('focus', function () { if (historyOn() && chatVisible()) loadNewer(); });
     window.addEventListener('scroll', onHistScroll, { passive: true });
-    document.addEventListener('scroll', function (e) { if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-cos-feed')) onHistScroll(); }, { capture: true, passive: true });
+    document.addEventListener('scroll', function (e) { if (e.target && e.target.hasAttribute && (e.target.hasAttribute('data-cos-feed') || (e.target.id === 'workspace' && W.foldedMessagesFrame && W.foldedMessagesFrame()))) onHistScroll(); }, { capture: true, passive: true });
   }
   function loadHistory() {
     if (!historyOn() || C.hist.state === 'loading') return;
@@ -2031,7 +2038,7 @@
     if (!feed) { paint(); return; }
     var sc = scrollerOf(feed);
     if (TAIL && sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight >= 80) TAIL.following = false;
-    var w = wide(), top0 = w && feed.getBoundingClientRect ? feed.getBoundingClientRect().top : 0;
+    var inner = innerScroller(feed), top0 = inner && inner.getBoundingClientRect ? inner.getBoundingClientRect().top : 0;
     var held = null, attr = '', at = 0;
     var cards = feed.querySelectorAll ? feed.querySelectorAll('[data-hist],[data-item-id],[data-ask]') : [];
     for (var i = 0; i < cards.length; i++) {
@@ -2054,7 +2061,7 @@
     var old = C.hist.trim || 0, trim = ((old - d) % 1 + 1) % 1;
     C.hist.trim = trim; paintTrim(feed);
     var by = Math.round(d + trim - old);
-    if (by) { if (w) feed.scrollTop += by; else window.scrollBy(0, by); }
+    if (by) { if (inner) inner.scrollTop += by; else window.scrollBy(0, by); }
   }
   function paintTrim(feed) { var sp = feed && feed.querySelector ? feed.querySelector('[data-hist-trim]') : null; if (sp && sp.style) sp.style.height = (C.hist.trim || 0) + 'px'; }
   function histTopHtml() { return '<div class="cc-hist-trim" data-hist-trim aria-hidden="true"></div>' + histTopLine(); }
@@ -2198,7 +2205,8 @@
     C.focusTop = null; C.focusQuiet = false;
     if (ft && el.getBoundingClientRect) {
       var by = el.getBoundingClientRect().top - ft.top;
-      if (wide()) { var feed = C.host.querySelector('[data-cos-feed]'); if (feed) feed.scrollTop += by; }
+      var sc = innerScroller(C.host.querySelector('[data-cos-feed]'));
+      if (sc) sc.scrollTop += by;
       else window.scrollBy(0, by);
       return true;
     }
@@ -2240,7 +2248,8 @@
     if (!historyOn() || !C.hist.older || C.hist.olderState !== 'idle' || !chatVisible()) return;
     var feed = C.host && C.host.querySelector('[data-cos-feed]');
     if (!feed) return;
-    var near = wide() ? feed.scrollTop < 300 : feed.getBoundingClientRect().top > -300;
+    var sc = innerScroller(feed);
+    var near = sc ? sc.scrollTop < 300 : feed.getBoundingClientRect().top > -300;
     if (near) loadOlder();
   }
 
@@ -2812,7 +2821,7 @@
     if (W.chatDivider) W.chatDivider.mount(formOf(k), {
       key: 'messages', label: 'Message reply area',
       scroller: function () {
-        return document.documentElement.classList.contains('rd-frame') ? document.querySelector('.workspace') : document.scrollingElement;
+        return (document.documentElement.classList.contains('rd-frame') || (W.foldedMessagesFrame && W.foldedMessagesFrame())) ? document.querySelector('.workspace') : document.scrollingElement;
       }
     });
     loadModels();
@@ -3386,7 +3395,7 @@
     if (!slot && create !== false) {
       slot = document.createElement('div');
       slot.className = 'cc-prep'; slot.setAttribute('data-cos-prep', '');
-      chat.insertBefore(slot, chat.querySelector('[data-cos-form="chat"]'));
+      chat.insertBefore(slot, chat.querySelector('.cc-reply-dock'));
     }
     return slot;
   }
@@ -3650,7 +3659,7 @@
   });
   function settleAfterKeyboard() {
     var r = W.parseRoute();
-    if (wide() || r.pane !== 'messages' || r.args[0] !== 'cos') return false;
+    if (wide() || (W.foldedMessagesFrame && W.foldedMessagesFrame()) || r.pane !== 'messages' || r.args[0] !== 'cos') return false;
     var se = document.scrollingElement || document.documentElement;
     if (!se) return false;
     var max = Math.max(0, Math.round((se.scrollHeight || 0) - (window.innerHeight || 0))), y = Math.round(window.scrollY || 0);
@@ -3720,16 +3729,17 @@
     var a = document.activeElement, n = a && a.closest ? a.closest('[data-cos-rr-answer]') : null;
     if (!n || !n.getBoundingClientRect) return false;
     v = v || (W.viewportFit ? W.viewportFit() : null);
-    var top = v ? v.top : 0, bottom = v ? v.top + v.height : (window.innerHeight || 0), w = wide();
+    var top = v ? v.top : 0, bottom = v ? v.top + v.height : (window.innerHeight || 0);
     var feed = C.host && typeof C.host.querySelector === 'function' ? C.host.querySelector('[data-cos-feed]') : null;
-    if (w && feed && feed.getBoundingClientRect) { var fr = feed.getBoundingClientRect(); top = Math.max(top, fr.top); bottom = Math.min(bottom, fr.bottom); }
-    var bar = !w && document.getElementById ? document.getElementById('topbar') : null;
+    var sc = innerScroller(feed);
+    if (sc && sc.getBoundingClientRect) { var fr = sc.getBoundingClientRect(); top = Math.max(top, fr.top); bottom = Math.min(bottom, fr.bottom); }
+    var bar = !sc && document.getElementById ? document.getElementById('topbar') : null;
     if (bar && bar.getBoundingClientRect) { var br = bar.getBoundingClientRect(); if (br.height > 0 && br.bottom > top && br.top <= top + 1) top = br.bottom; }
     var r = n.getBoundingClientRect(), pad = 8, by = 0;
     if (r.top < top + pad || r.height > bottom - top - 2 * pad) by = r.top - (top + pad);
     else if (r.bottom > bottom - pad) by = r.bottom - (bottom - pad);
     by = Math.round(by);
-    if (by) { if (w && feed) feed.scrollTop += by; else window.scrollBy(0, by); }
+    if (by) { if (sc) sc.scrollTop += by; else window.scrollBy(0, by); }
     if (C.ans.node === n) C.ans.after = rrScrollNow();
     return true;
   }

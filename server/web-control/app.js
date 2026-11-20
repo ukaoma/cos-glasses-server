@@ -1081,6 +1081,7 @@
     // showShell's route() puts the frame back (sxFrameSync) when the shell returns.
     document.documentElement.classList.remove('sx-frame');
     document.documentElement.classList.remove('rd-frame');
+    document.documentElement.classList.remove('messages-reading');
     document.documentElement.classList.remove('pg-frame');
     if (typeof pgPlaceDrop === 'function') pgPlaceDrop();
     // A later 401 from a pane still polling (W.api passes no message) must not blank what the gate already says:
@@ -3708,14 +3709,18 @@
   }
   var RD_FRAME = { hooked: false, n: 0 };
   function rdFrameSync(r) {
-    var de = document.documentElement, on = rdFrameOn(r || parseRoute());
-    if (de && de.classList) de.classList.toggle('rd-frame', on);
+    var route = r || parseRoute(), de = document.documentElement, on = rdFrameOn(route);
+    if (de && de.classList) {
+      de.classList.toggle('rd-frame', on);
+      var shell = $('app-shell');
+      de.classList.toggle('messages-reading', !!(route && route.pane === 'messages' && route.args &&
+        (route.args[0] === 'cos' || (route.args[0] === 'm' && route.args.length === 2)) && shell && !shell.classList.contains('hidden')));
+    }
     if (!RD_FRAME.hooked && window.matchMedia) {
       RD_FRAME.hooked = true;
       var mq = window.matchMedia('(min-width: 600px)');
       if (mq && mq.addEventListener) mq.addEventListener('change', function () { rdFrameSync(); }); else if (mq && mq.addListener) mq.addListener(function () { rdFrameSync(); });
     }
-    var r2 = r || parseRoute();
     rdPosHook();
     // A different message just opened: its place is its top until he scrolls. (This also runs when the width crosses
     // 600 px; the same message then keeps its anchor and its pending restore.)
@@ -3723,7 +3728,7 @@
       var cx = rdPosReader(), key = cx ? cx.getAttribute('data-reader-key') : '';
       if (!RD_POS.a || RD_POS.a.key !== key) { RD_POS.pending = false; rdPosCapture(); }
     });
-    if (r2 && r2.pane === 'messages' && r2.args && r2.args[0] === 'm' && r2.args.length === 2 && window.requestAnimationFrame) window.requestAnimationFrame(function () { rdFrameCrumb('open'); });
+    if (route && route.pane === 'messages' && route.args && route.args[0] === 'm' && route.args.length === 2 && window.requestAnimationFrame) window.requestAnimationFrame(function () { rdFrameCrumb('open'); });
     return on;
   }
   // One report per message reader opened, at any width, at most 8 a page load (numbers only; lead 17:48): whether the frame
@@ -9618,11 +9623,16 @@
   document.addEventListener('click', function (e) {
     // Opening details is a reading action. Let the disclosure grow in place instead of pinning the reader to the new end.
     if (e.target.closest('#session-turns .reply-sources > summary, #session-turns .reply-result > summary')) sxUnpin();
-    var t = e.target.closest('[data-today-next],[data-next-prep],[data-next-prep-cancel],[data-next-prep-remove],[data-today-needs],[data-today],[data-goto],[data-pane],[data-session],[data-meeting],[data-speakers],[data-action],[data-open-ask],[data-theme-choice],[data-look-choice],[data-trail-back],#topbar-back,#rail-back,#section-btn,#sign-out,#copy-link,#ask-close,#auth-switch,#auth-token-show,#auth-retry,#device-code-btn');
+    var t = e.target.closest('[data-today-next],[data-next-prep],[data-next-prep-cancel],[data-next-prep-remove],[data-today-needs],[data-today],[data-goto],[data-pane],[data-session],[data-meeting],[data-speakers],[data-action],[data-open-ask],[data-theme-choice],[data-look-choice],[data-trail-back],#topbar-back,#rail-back,#section-btn,[data-open-message-composer],#sign-out,#copy-link,#ask-close,#auth-switch,#auth-token-show,#auth-retry,#device-code-btn');
     if (!t) { if (e.target.id === 'ask-sheet') closeAsk(); if (e.target.id === 'section-menu') closeMenu(); return; }
     var inSheet = !!t.closest('#ask-sheet');
     if (t.id === 'topbar-back') return goBack();
     if (t.id === 'rail-back') return goBack();
+    if (t.hasAttribute('data-open-message-composer')) {
+      var field = document.querySelector('#pane-messages:not(.hidden) .chat-divider-dock[data-chat-size="focus"] textarea');
+      if (field) { revealChatDivider(field); field.focus({ preventScroll: true }); }
+      return;
+    }
     // 7.0.30 (pick B): a trail step is the browser's own Back, that many steps.
     if (t.hasAttribute('data-trail-back')) { e.preventDefault(); history.go(-Number(t.getAttribute('data-trail-back'))); return; }
     if (t.id === 'section-btn') return openMenu();
@@ -10212,6 +10222,7 @@
     noteServer: function (up) { noteServer(up); },
     onServer: function (fn) { SERVER.hooks.push(fn); },
     // Duo tables: the resizable divider between a list and its reader (splitKit above), for panes/*.js.
+    foldedMessagesFrame: function () { return sideRail() && document.documentElement.classList.contains('messages-reading'); },
     chatDivider: { mount: mountChatDivider, revealFor: revealChatDivider },
     splitKit: { mount: mountSplit, handle: splitHandleHtml, fullButton: splitFullButton },
     // 7.0.1: the one live stream (docs/live-events-contract.md). mode(): idle, connecting, live, reconnecting, busy or

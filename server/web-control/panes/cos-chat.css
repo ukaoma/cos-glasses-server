@@ -530,3 +530,39 @@ html.kb-rr .cc-composer[data-cos-form="chat"] { position: static; }
 .cc-composer.chat-divider-dock[data-chat-size='middle']:not(.menus-open) > .cc-foot { display: none; }
 html.focus .cc-composer.chat-divider-dock[data-cos-form='chat'][data-chat-size='full'] > .cc-foot { display: flex; }
 html.focus .cc-composer.chat-divider-dock[data-chat-size='full'] .cc-me { display: none; }
+
+/* Thread navigation stays above the independently scrollable reply box. */
+.cc-reply-dock { flex: none; background: var(--page); }
+.cc-reply-dock .cc-latest-row { padding-inline: 8px; }
+@media (min-width: 860px) { .cc-reply-dock { background: var(--panel); } }
+@media (max-width: 859px) {
+  .cc-reply-dock { position: sticky; bottom: 0; z-index: 5; }
+  .cc-reply-dock > .cc-composer { position: static; }
+  html.kb-chat .cc-reply-dock { bottom: var(--vv-below, 0px); }
+  html.kb-rr .cc-reply-dock, .cc-reply-dock:has(.cc-vv-lost) { position: static; }
+}
+
+.message-rail-actions { display: contents; }
+.rail-compose { display: none; }
+@media (max-width: 599px) and (pointer: coarse) {
+  html.short-screen.messages-reading, html.short-screen.messages-reading body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  html.short-screen.messages-reading .app-shell {
+    position: fixed; inset-inline: 0; top: var(--vv-top, 0px); height: var(--vv-h, 100dvh);
+    min-height: 0; align-items: stretch; overflow: hidden;
+  }
+  html.short-screen.messages-reading .rail { position: static; height: auto; min-height: 0; }
+  html.short-screen.messages-reading .main-col { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  html.short-screen.messages-reading .topbar { flex: none; position: relative; }
+  html.short-screen.messages-reading .workspace { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; }
+  html.short-screen.messages-reading .cc-reply-dock,
+  html.short-screen.messages-reading.kb-reply .cx-reply-form { bottom: 0; }
+  html.short-screen.messages-reading .message-rail-actions {
+    display: grid; justify-items: center; flex: none; position: sticky; bottom: 0; margin-top: auto;
+    z-index: 2; background: var(--rail); gap: 4px;
+  }
+  html.short-screen.messages-reading .message-rail-actions .rail-back { position: static; }
+  html.short-screen.messages-reading:has(#pane-messages:not(.hidden) .chat-divider-dock[data-chat-size='focus']) .rail-compose {
+    display: grid; place-items: center; width: var(--rail-hit, 52px); height: var(--rail-hit, 52px);
+    border: 1px solid var(--btn-border); border-radius: 12px; background: var(--rail); color: var(--ink);
+  }
+}

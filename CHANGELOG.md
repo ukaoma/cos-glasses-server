@@ -1,3 +1,7 @@
+## 7.0.65 - Folded Duo Messages navigation
+
+In the pinned COS conversation, **Jump to latest** stays available when you collapse the reply box. Long Messages threads scroll within the folded screen so the side rail stays within reach. Tap the pencil above **Back** to reopen the reply box and continue your draft.
+
 ## 7.0.64 - Adjustable chat reply areas and phone approval returns
 
 Drag or tap the horizontal handle above the reply box to make more room for a conversation. The pinned COS thread and individual Messages remember the height you choose on this device. Expand the composer for Model and Effort. The same gesture works in Today’s session sheet, Work chat, and Meeting Ask for live and saved meetings.

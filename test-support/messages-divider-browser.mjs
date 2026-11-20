@@ -23,7 +23,7 @@ const history = Array.from({ length: 30 }, (_, i) => ({
   status: 'completed',
   at: now,
   question: 'Fixture question ' + i,
-  answer: 'A sample reply for reading. '.repeat(10),
+  answer: 'A sample reply for reading. '.repeat(i === 29 ? 300 : 10),
   full: true,
 }));
 const recent = {
@@ -72,9 +72,19 @@ async function run(engine, size, touch) {
   try {
     const ctx = await browser.newContext({
       viewport: size,
+      screen: size.width === 449 ? { width: 466, height: 678 } : size,
       isMobile: touch,
       hasTouch: touch,
+      colorScheme: size.width === 449 ? 'dark' : 'light',
       serviceWorkers: 'block',
+    });
+    // setViewportSize also rewrites screen in Playwright. A zoomed Duo reports its
+    // physical screen independently of the wider layout viewport after refolding.
+    if (size.width === 449) await ctx.addInitScript(() => {
+      Object.defineProperties(window.screen, {
+        width: {get: () => innerWidth < 600 ? 466 : 951},
+        height: {get: () => innerWidth < 600 ? 678 : 539},
+      });
     });
     const page = await ctx.newPage();
     const errors = [],
@@ -159,7 +169,7 @@ async function run(engine, size, touch) {
           const rect = el.getBoundingClientRect(),
             form = document.querySelector('form[data-cos-form]');
           let top = Math.max(0, rect.top),
-            bottom = Math.min(innerHeight, rect.bottom, form.getBoundingClientRect().top);
+            bottom = Math.min(innerHeight, rect.bottom, (form.closest('.cc-reply-dock') || form).getBoundingClientRect().top);
           const clips = [];
           for (let a = el.parentElement; a; a = a.parentElement) {
             if (!['auto', 'scroll', 'clip', 'hidden'].includes(getComputedStyle(a).overflowY)) continue;
@@ -255,6 +265,68 @@ async function run(engine, size, touch) {
       await expect(input).toBeHidden();
       await frameTick();
       const collapsedReader = await metrics();
+      const folded = await page.locator('html.short-screen.messages-reading').count() && size.width < 600;
+      if (folded) {
+        const openReply = page.getByRole('button', { name: 'Open reply box' });
+        const latest = page.getByRole('button', { name: 'Jump to latest' });
+        // A visible CSS box may be outside the phone or covered by another sticky control.
+        const hittable = (loc) => loc.evaluate((e) => {
+          const r = e.getBoundingClientRect();
+          const x = r.left + r.width / 2, y = r.top + r.height / 2;
+          return r.width >= 40 && r.height >= 40 && e.contains(document.elementFromPoint(x, y));
+        });
+        const workspace = page.locator('#workspace');
+        const extent = await workspace.evaluate(e => e.scrollHeight - e.clientHeight);
+        assert.ok(extent > size.height * 2, 'Fixture needs several screens of history');
+        for (const fraction of [0.05, 0.6, 0.98, 0.35]) {
+          await workspace.evaluate((e, frac) => {
+            e.querySelector('[data-cos-feed]')?.dispatchEvent(new WheelEvent('wheel', {deltaY:-200,bubbles:true}));
+            e.scrollTop = (e.scrollHeight - e.clientHeight) * frac;
+          }, fraction);
+          await frameTick();
+          assert.equal(await page.evaluate(() => window.scrollY), 0);
+          assert.ok(await hittable(page.locator('.rail-today')), 'Today scrolled away');
+          assert.ok(await hittable(page.locator('#rail-back')), 'Back scrolled away');
+          assert.ok(await hittable(openReply), 'Open reply box left the viewport');
+          if (pinned) assert.ok(await hittable(latest), 'Jump to latest left the viewport');
+        }
+        if (output && pinned) await page.screenshot({path: path.join(output, 'long-thread-' + size.width + '.png')});
+        if (pinned) {
+          assert.equal(await form.getByRole('button', {name:'Jump to latest'}).count(), 0);
+          await press(latest);
+          await expect.poll(() => workspace.evaluate(e => e.scrollHeight - e.clientHeight - e.scrollTop)).toBeLessThan(2);
+          await sizeMode('focus');
+        }
+        await press(openReply);
+        await sizeMode('middle');
+        await expect(input).toBeFocused();
+        await expect(input).toHaveValue(draft);
+        await input.blur();
+        await handle.press('Home');
+        await page.reload();
+        await sizeMode('focus');
+        await expect(openReply).toBeVisible();
+        await workspace.evaluate(e => { window.dividerQaScroller = e; });
+        if (pinned) {
+          assert.ok(await hittable(latest));
+          await press(page.locator('#focus-enter'));
+          const focusControls = page.locator('#focus-stack');
+          await expect(focusControls).toBeVisible();
+          const newest = focusControls.getByRole('button', {name: 'Go to the newest line'});
+          assert.ok(await hittable(newest), 'Focus mode lost the newest-line shortcut');
+          await press(newest);
+          await expect.poll(() => workspace.evaluate(e => e.scrollHeight - e.clientHeight - e.scrollTop)).toBeLessThan(2);
+          await press(focusControls.getByRole('button', {name: 'Open reply box'}));
+          await expect(input).toBeFocused();
+          await sizeMode('middle');
+          await input.blur();
+          await press(focusControls.getByRole('button', {name: 'Leave focus'}));
+          await handle.press('Home');
+          await sizeMode('focus');
+        }
+        await expect(input).toHaveValue(draft);
+      }
+      await frameTick();
       if (output)
         await page.screenshot({
           path: path.join(output, 'reading-' + size.width + '-' + (pinned ? 'pinned' : 'reply') + '.png'),
@@ -388,6 +460,7 @@ async function run(engine, size, touch) {
 }
 await run(webkit, { width: 274, height: 557 }, true);
 await run(webkit, { width: 382, height: 557 }, true);
+await run(webkit, { width: 449, height: 797 }, true);
 await run(webkit, { width: 951, height: 539 }, true);
 await run(chromium, { width: 1057, height: 744 }, false);
 await run(chromium, { width: 1119, height: 787 }, false);
@@ -409,7 +482,7 @@ if (output && !baseline) {
         row.initialReader.visible >= old - 1,
         'Default composer obscures more conversation at ' + run.size.width + ' ' + row.route,
       );
-      assert.ok(row.collapsedReader.visible > old, 'Reading mode did not recover transcript height');
+      assert.ok(row.collapsedReader.visible > old, 'Reading mode did not recover transcript height: ' + JSON.stringify({width:run.size.width,route:row.route,old,reading:row.collapsedReader.visible}));
       comparisons.push({
         width: run.size.width,
         route: row.route,
