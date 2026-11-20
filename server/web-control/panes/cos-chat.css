@@ -566,3 +566,17 @@ html.focus .cc-composer.chat-divider-dock[data-chat-size='full'] .cc-me { displa
     border: 1px solid var(--btn-border); border-radius: 12px; background: var(--rail); color: var(--ink);
   }
 }
+
+/* The thread header is outside the scrolling conversation and its reply drawer. */
+@media (max-width: 599px) {
+  .topbar:has(.topbar-latest:not(.hidden)) { gap: 2px; }
+  .topbar-latest { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 44px; min-height: 44px; color: var(--accent); font-weight: 600; }
+  .topbar-latest .icon { width: 18px; height: 18px; }
+  .main-col:has(.topbar-latest:not(.hidden)) .cc-latest-row { display: none; }
+}
+@media (max-width: 360px) {
+  .topbar-latest span { display: none; }
+  .topbar:has(.topbar-latest:not(.hidden)) { padding-inline: var(--safe-left) var(--safe-right); }
+  .topbar:has(.topbar-latest:not(.hidden)) #topbar-back { margin-left: 0; min-width: 44px; padding: 0; }
+  .topbar:has(.topbar-latest:not(.hidden)) #topbar-back-label { overflow: hidden; text-overflow: ellipsis; }
+}

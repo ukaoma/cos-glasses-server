@@ -37,6 +37,15 @@ const recent = {
     },
   ],
 };
+const sessionId = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+const inboxItems = [
+  { id: 'fi_reply', kind: 'ping', threadId: 'fi_reply', createdAt: now, source: 'cos', state: 'live',
+    key: 'agent:' + sessionId + ':turn:' + 'a'.repeat(64), title: 'Reply ready', line: 'Claude has a reply ready.',
+    links: [{ kind: 'session', id: sessionId, label: 'Release checks', provider: 'claude' }],
+    actions: [{ id: 'open_result', label: 'Open result' }], excerpt: 'A release summary. '.repeat(60), count: 167 },
+  { id: 'fi_prep', kind: 'ping', threadId: 'fi_prep', createdAt: now, source: 'cos', state: 'live',
+    title: 'Upcoming meeting', line: 'Prepare for the meeting?', actions: [{ id: 'prep', label: 'Prep me' }] },
+];
 const model = { options: [] };
 const fixture = {
   '/api/web-session/status': { authenticated: true, serverName: 'QA fixture' },
@@ -48,7 +57,7 @@ const fixture = {
     },
   },
   '/api/inbox/summary': { unread: 0, waiting: 0 },
-  '/api/inbox/feed': { items: [] },
+  '/api/inbox/feed': { items: inboxItems },
   '/api/cos-thread/history': { entries: history, newest: 'fixture0' },
   '/api/cos-thread': { mode: 'fresh' },
   '/api/agent-sessions': { sessions: [] },
@@ -164,6 +173,22 @@ async function run(engine, size, touch) {
       const pinned = route === pinnedRoute;
       const anchor = page.locator(pinned ? '[data-cos-feed]' : '.cx-said-text').first();
       await expect(anchor).toBeVisible();
+      const headerLatest = page.locator('#topbar').getByRole('button', { name: 'Jump to latest' });
+      if (!baseline && pinned && size.width < 600) {
+        // Hit the actual touch coordinate without Playwright scrolling the control into view.
+        await expect(page.getByText('166 earlier replies', { exact: true })).toBeAttached();
+        await expect(headerLatest).toBeVisible();
+        const point = await headerLatest.evaluate(button => {
+          const r = button.getBoundingClientRect();
+          const x = r.left + r.width / 2, y = r.top + r.height / 2;
+          return r.width >= 44 && r.height >= 44 && y < 70 &&
+            button.contains(document.elementFromPoint(x, y)) ? {x, y} : null;
+        });
+        assert.ok(point, 'Latest must be reachable on first entry, before scrolling or opening the composer');
+        await page.touchscreen.tap(point.x, point.y);
+      } else if (!baseline) {
+        await expect(headerLatest).toHaveCount(0);
+      }
       const metrics = () =>
         anchor.evaluate((el) => {
           const rect = el.getBoundingClientRect(),
@@ -376,8 +401,10 @@ async function run(engine, size, touch) {
         await sizeMode('full');
         beforeResizeTop = await atReadPosition();
         await page.setViewportSize({ width: 951, height: 539 });
+        await expect(headerLatest).toHaveCount(0);
         await sizeMode('full');
         await page.setViewportSize(size);
+        if (pinned && size.width < 600) await expect(headerLatest).toBeVisible();
         await sizeMode('full');
         await expect(input).toHaveValue(draft);
       }

@@ -1,3 +1,7 @@
+## 7.0.66 - Jump to the latest COS message from the phone header
+
+Tap the down arrow beside Messages to jump to the newest reply from anywhere in the pinned COS conversation, including when the reply box is collapsed.
+
 ## 7.0.65 - Folded Duo Messages navigation
 
 In the pinned COS conversation, **Jump to latest** stays available when you collapse the reply box. Long Messages threads scroll within the folded screen so the side rail stays within reach. Tap the pencil above **Back** to reopen the reply box and continue your draft.

@@ -10349,6 +10349,8 @@
     var de = document.documentElement;
     if (de.classList.contains('focus') !== on) de.classList.toggle('focus', on);
     var enter = $('focus-enter'), stack = $('focus-stack');
+    var latest = $('topbar-latest');
+    if (latest) latest.classList.toggle('hidden', !here || on);
     if (enter) enter.classList.toggle('hidden', !here || on);
     if (stack) stack.hidden = !on;
     return on;
