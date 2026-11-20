@@ -14,7 +14,13 @@ function load() {
   const posts: Array<{ path: string; body: unknown }> = []
   const went: string[] = []
   const answers: Record<string, unknown> = {}
-  const input = { value: '', focused: false, focus() { this.focused = true } }
+  const input = new class extends EventTarget {
+    value = ''
+    focused = false
+    focus() { this.focused = true }
+  }()
+  const draftEvents: Array<{ value: string; bubbles: boolean }> = []
+  input.addEventListener('input', event => { draftEvents.push({ value: input.value, bubbles: event.bubbles }) })
   const W: Record<string, unknown> = {
     $: () => null, esc: (s: unknown) => String(s), toast: () => {}, autoGrow: () => {}, md: (s: unknown) => String(s), skeletonRows: () => '',
     toDate: (s: string) => new Date(s), readStore: () => ({}), writeStore: () => {},
@@ -32,11 +38,11 @@ function load() {
     activeElement: null, hidden: false, body: { scrollHeight: 0 }, scrollingElement: {}, createElement: () => ({ setAttribute() {}, classList: { add() {} } }),
   }
   const window = { COSWeb: W, matchMedia: () => media, scrollTo: () => {}, localStorage: { getItem: () => null, setItem: () => {} } }
-  const ctx = vm.createContext({ window, document, setTimeout, clearTimeout, console, Date, JSON, Math, Promise, localStorage: window.localStorage, crypto: globalThis.crypto })
+  const ctx = vm.createContext({ window, document, Event, setTimeout, clearTimeout, console, Date, JSON, Math, Promise, localStorage: window.localStorage, crypto: globalThis.crypto })
   vm.runInContext(SOURCE, ctx)
   const chat = W.cosChat as { onClick: (t: { getAttribute: (k: string) => string | null }) => unknown; _state: { items: unknown[]; caps: unknown } }
   const tap = (itemId: string, action: string) => chat.onClick({ getAttribute: k => (({ 'data-cos': 'act', 'data-item': itemId, 'data-act': action }) as Record<string, string>)[k] ?? null })
-  return { chat, tap, posts, went, input, answers }
+  return { chat, tap, posts, went, input, answers, draftEvents }
 }
 const flush = () => new Promise(r => setTimeout(r, 0))
 
@@ -75,6 +81,7 @@ describe('COS Control Web chat: P2 buttons', () => {
     expect(h.went).toEqual(['sessions', 'work', 'threads', 'meetings', 'work'])
     h.tap('f', 'reply')
     expect(h.input).toMatchObject({ value: 'remind me ', focused: true })
+    expect(h.draftEvents).toEqual([{ value: 'remind me ', bubbles: true }])
     h.tap('f', 'launch_rockets')
     await flush()
     expect(h.posts).toEqual([])
