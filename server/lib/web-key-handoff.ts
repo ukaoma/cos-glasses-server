@@ -44,6 +44,7 @@ export interface SignHandoffRequest {
 /** What the signer is told, exactly once. */
 export interface SignHandoffView {
   handoffId: string
+  returnTag: string
   exp: number
   words: string
   provider: string
@@ -95,7 +96,7 @@ export class WebKeySignHandoffs {
   }
 
   /** Keep one handoff for the resolved destination. The scope is checked here as the envelope parser checks it. */
-  create(request: SignHandoffRequest, target: { provider: string; sessionId: string }, scope: WebTurnScope = { kind: 'message' }, packet: WebApprovalPacket | null = null): { ok: true; handoffId: string; exp: number } | { ok: false; reason: 'handoff_cap_reached' | 'scope_not_allowed' | 'packet_mismatch' } {
+  create(request: SignHandoffRequest, target: { provider: string; sessionId: string }, scope: WebTurnScope = { kind: 'message' }, packet: WebApprovalPacket | null = null): { ok: true; handoffId: string; returnTag: string; exp: number } | { ok: false; reason: 'handoff_cap_reached' | 'scope_not_allowed' | 'packet_mismatch' } {
     const at = this.now()
     this.prune(at)
     if (parseWebTurnScope(scope) === null) return { ok: false, reason: 'scope_not_allowed' }
@@ -110,15 +111,17 @@ export class WebKeySignHandoffs {
     for (const h of this.open.values()) if (!h.claimed && at <= h.view.exp) live += 1
     if (live >= WEB_KEY_HANDOFF_MAX_OPEN) return { ok: false, reason: 'handoff_cap_reached' }
     const handoffId = this.random(18).toString('base64url')
+    // Correlates a navigation only. This tag cannot claim the handoff or read a turn.
+    const returnTag = sha256Hex(Buffer.from(handoffId)).slice(0, 24)
     const exp = at + WEB_KEY_HANDOFF_TTL_MS
     this.open.set(handoffId, {
       claimed: false,
       view: {
-        handoffId, exp, words: request.words, provider: target.provider, sessionId: target.sessionId,
+        handoffId, returnTag, exp, words: request.words, provider: target.provider, sessionId: target.sessionId,
         bindingId: request.turn.bindingId, turn: { ...request.turn }, scope: { ...scope }, packet, attachments: [],
       },
     })
-    return { ok: true, handoffId, exp }
+    return { ok: true, handoffId, returnTag, exp }
   }
 
   /** Once only, and only before it expires. */

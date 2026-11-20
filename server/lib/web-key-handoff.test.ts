@@ -124,11 +124,13 @@ describe('routes: handoff create and claim, signer-only key steps', () => {
     expect((await post('/api/web-key/handoff', BODY, { 'x-test-web': '0' })).status).toBe(403)
     const res = await post('/api/web-key/handoff', { ...BODY, provider: 'codex', sessionId: 'someone-else' })
     expect(res.status).toBe(201)
-    const b = await res.json() as { handoffId: string; signerUrl: string }
+    const b = await res.json() as { handoffId: string; signerUrl: string; returnTag: string }
     expect(b.signerUrl).toBe(`${ORIGIN}/#h=${b.handoffId}`)
     expect(b.signerUrl).not.toContain('go ahead')
+    expect(b.returnTag).toMatch(/^[a-f0-9]{24}$/)
+    expect((await post('/api/web-key/handoff/claim', { handoffId: b.returnTag }, signer)).status).toBe(404)
     const claimed = await (await post('/api/web-key/handoff/claim', { handoffId: b.handoffId }, signer)).json() as { handoff: Record<string, unknown> }
-    expect(claimed.handoff).toMatchObject({ provider: 'claude', sessionId: SID, words: 'Yes, go ahead.' })
+    expect(claimed.handoff).toMatchObject({ provider: 'claude', sessionId: SID, words: 'Yes, go ahead.', returnTag: b.returnTag })
   })
   it('create: no enrolled phone key, unknown binding, a binding that moved, files', async () => {
     await start(false)

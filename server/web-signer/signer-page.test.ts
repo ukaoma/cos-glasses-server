@@ -254,7 +254,8 @@ describe('per-turn signing', () => {
     turnsSeen.length = 0
     const r = rig({ record, hash: '#h=' + created.handoffId, route, passkey, credentialId, cancelPasskey })
     await r.W.COSSigner.ready
-    return { r, handoffId: created.handoffId, packet: pk }
+    const returnUrl = `https://${SELF_DNS}:3143/control/#/phone-return/claude/${SID}/${created.returnTag}`
+    return { r, handoffId: created.handoffId, packet: pk, returnUrl }
   }
 
   it('claims the handoff once, clears the id from the address, shows the exact words, target and scope', async () => {
@@ -368,59 +369,66 @@ describe('per-turn signing', () => {
     expect(r.gets).toEqual([])
     expect(turnsSeen).toEqual([])
   })
-  // ── The way back to Control (W1's return contract for 7.0.51, X1 11/16) ──
-  const RETURN = `https://${SELF_DNS}:3143/control/#/phone-return`
-  it('return: both links point at the one fixed address, and it names nothing (no handoff, words, session or turn)', async () => {
-    const { r, handoffId } = await enrolledRig()
-    expect(r.el('back').href).toBe(RETURN)
-    expect(r.el('done-back').href).toBe(RETURN)
-    for (const leak of [handoffId, SID, 'turn-web-key-0001', 'b-1', 'install']) expect(RETURN).not.toContain(leak)
+  it('uses the exact target of the claimed handoff without exposing its id, binding, turn, or words', async () => {
+    const { r, handoffId, returnUrl } = await enrolledRig()
+    expect(r.el('back').href).toBe(returnUrl)
+    expect(r.el('done-back').href).toBe(returnUrl)
+    for (const leak of [handoffId, 'turn-web-key-0001', 'b-1', 'install']) expect(returnUrl).not.toContain(leak)
+    expect(new URL(returnUrl).search).toBe('')
   })
-  it('return: after signing, nothing navigates on its own (no timer, no redirect)', async () => {
-    const { r } = await enrolledRig()
-    await r.el('sign-approve').tap(true)
-    await flush()
+  it.each(['queued', 'completed'])('returns to that exact chat only after %s, posting once for two taps', async outcome => {
+    const { r, returnUrl } = await enrolledRig()
+    const original = r.W.fetch
+    r.W.fetch = async (path: string, init: unknown) => {
+      const res = await original(path, init)
+      return path.endsWith('/turns') ? { status: 202, text: async () => JSON.stringify({ outcome }) } : res
+    }
+    const done = r.el('sign-approve').tap()
+    expect(r.el('sign-approve').tap()).toBeUndefined()
+    await done
     expect(r.visible()).toEqual(['done'])
+    expect(r.navs).toEqual(['replace ' + returnUrl])
+    expect(turnsSeen).toHaveLength(1)
+    expect(r.el('done-text').textContent).toContain(outcome === 'queued' ? 'Queued' : 'Sent')
+  })
+  it.each(['pending','ambiguous','request-lost','refused'])('keeps the receipt available without navigating or retrying for %s', async outcome => {
+    const { r, returnUrl } = await enrolledRig()
+    const original = r.W.fetch
+    r.W.fetch = async (path: string, init: unknown) => {
+      const res = await original(path, init)
+      if (!path.endsWith('/turns')) return res
+      if (outcome === 'request-lost') throw new Error('network lost after send')
+      return { status: outcome === 'refused' ? 409 : 202, text: async () => JSON.stringify({ outcome, reasonCopy: 'The session refused this turn.' }) }
+    }
+    await r.el('sign-approve').tap()
+    expect(r.visible()).toEqual(['problem'])
     expect(r.navs).toEqual([])
+    expect(turnsSeen).toHaveLength(1)
+    expect(r.el('problem-text').textContent).toContain(outcome === 'refused' ? 'refused' : 'Delivery is unconfirmed')
+    r.el('back').tap()
+    expect(r.navs).toEqual(['replace ' + returnUrl])
+    expect(turnsSeen).toHaveLength(1)
   })
-  // Lead 08:3x (Codex's review): with history behind it, history.back() could land anywhere (a Safari tab's history, a
-  // Home Screen sheet). Control Web sends Referrer-Policy: no-referrer on /control (server/index.ts), so this page can
-  // never prove the previous entry is Control. It therefore always REPLACES itself with the return address.
-  it('return: a real tap on Done REPLACES this page with the fixed address even with history behind it, never history.back()', async () => {
-    const { r } = await enrolledRig()
-    await r.el('sign-approve').tap(true)
-    r.W.history.length = 5
+  it('keeps a manual return if automatic replacement is blocked, without another submission', async () => {
+    const { r, returnUrl } = await enrolledRig()
+    const replace = r.W.location.replace
+    r.W.location.replace = () => { throw Error('navigation blocked') }
+    await r.el('sign-approve').tap()
+    expect(r.visible()).toEqual(['done'])
+    r.W.location.replace = replace
     r.el('done-back').tap(true)
-    expect(r.navs).toEqual(['replace ' + RETURN])
-    expect(r.el('done-back').prevented).toBe(1)
+    expect(r.navs).toEqual(['replace ' + returnUrl])
+    expect(turnsSeen).toHaveLength(1)
   })
-  it('return: a real tap on Back with history behind it also replaces, and never reads history', async () => {
-    const { r } = await enrolledRig()
-    r.W.history.length = 3
-    r.W.history.back = () => { r.navs.push('back'); throw new Error('history.back must not be called') }
-    r.el('back').tap(true)
-    expect(r.navs).toEqual(['replace ' + RETURN])
-  })
-  it('return: with no history (a new tab) a real tap REPLACES this page with the fixed address, never assign', async () => {
-    const { r } = await enrolledRig()
-    r.W.history.length = 1
-    r.el('back').tap(true)
-    expect(r.navs).toEqual(['replace ' + RETURN])
-  })
-  it('return: a script-made click on either link navigates nowhere and stops the link', async () => {
-    const { r } = await enrolledRig()
+  it('a manual return uses this host and a trusted tap, including when history is empty', async () => {
+    const { r, returnUrl } = await enrolledRig()
+    r.W.history.length = 0
+    r.W.history.back = () => { throw new Error('should not use browser history') }
     r.el('back').tap(false)
     r.el('done-back').tap(false)
     expect(r.navs).toEqual([])
-    expect(r.el('back').prevented).toBe(1)
-    expect(r.el('done-back').prevented).toBe(1)
-  })
-  it('return: the address is built from this page\'s own host, never from the handoff', async () => {
-    const { r } = await enrolledRig()
-    r.W.location.hostname = 'other.tail00000a.ts.net'
-    r.W.history.length = 0
     r.el('back').tap(true)
-    expect(r.navs).toEqual(['replace https://other.tail00000a.ts.net:3143/control/#/phone-return'])
+    expect(r.navs).toEqual(['replace ' + returnUrl])
   })
   it('a claimed handoff cannot be claimed again (a reload shows the problem, not the words)', async () => {
     const { handoffId } = await enrolledRig()

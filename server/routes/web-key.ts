@@ -356,7 +356,7 @@ export function createWebKeyRouter(deps: WebKeyRouterDeps): Router {
     const created = deps.handoffs.create(request, { provider: target.provider, sessionId: target.sessionId }, scope, approvalPacket)
     if (!created.ok) return refuse(res, created.reason === 'handoff_cap_reached' ? 409 : 400, created.reason)
     // The id rides in the fragment: never sent to a server, never in a Referer. The words are not in it.
-    res.status(201).json({ ok: true, handoffId: created.handoffId, exp: created.exp, signerUrl: `${signerOrigin}/#h=${created.handoffId}` })
+    res.status(201).json({ ok: true, handoffId: created.handoffId, returnTag: created.returnTag, exp: created.exp, signerUrl: `${signerOrigin}/#h=${created.handoffId}` })
   })
 
   // Claim: the signer page, once, on its own listener and naming its own origin.

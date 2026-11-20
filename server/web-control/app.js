@@ -6460,7 +6460,7 @@
           if (r.draft && r.draft.text === trip.text) r.draft = null;
         }
         phoneTripDrop();
-        say(PHONE_LANDED.landed); return 'landed';
+        say(out === 'queued' ? 'Queued for this session.' : PHONE_LANDED.landed); return 'landed';
       }
       if (a.status === 404) { say(PHONE_LANDED.unknown); return 'unknown'; }
       if (a.status === 200 && out === 'pending') { say(PHONE_LANDED.pending); return 'pending'; }
@@ -6553,20 +6553,25 @@
       || (t.from !== undefined && (t.from !== 'thread' || typeof t.item !== 'string' || !/^[A-Za-z0-9_.:-]{1,160}$/.test(t.item) || !(t.top === null || (typeof t.top === 'number' && isFinite(t.top)))))) { phoneTripDrop(); return null; }
     return t;
   }
-  // The approval page's Back (X1's contract): history.back() when it can, else this fixed address. It carries
-  // nothing; the session comes from this tab's own record. Rewritten before the first route() (showShell), with
-  // replaceState, so there is no extra history entry and no hashchange.
-  // (Guarded: it runs at load, and the web-control vm harnesses load this file with no location.)
-  // Lead 08:3x: the record is acted on ONLY by a load that arrived at #/phone-return (his tap on the approval page),
-  // and only once; an ordinary load never acts on it, so the page never moves him or fills his box by itself.
-  var PHONE_RETURN_LOAD = typeof location === 'object' && !!location && location.hash === '#/phone-return';
+  // A legacy return uses this tab’s trip. A targeted return can open the same session even
+  // in a new iOS browsing context; only an exact trip match may restore any composer state.
+  var phoneReturnHash = typeof location === 'object' && location ? location.hash : '';
+  var phoneTarget = /^#\/phone-return\/(claude|codex|cursor)\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/([a-f0-9]{24})$/.exec(phoneReturnHash);
+  var PHONE_RETURN_LOAD = phoneReturnHash === '#/phone-return' || !!phoneTarget;
+  function matchingPhoneTrip() {
+    var trip = phoneTripRead();
+    if (phoneTarget && (!trip || trip.provider !== phoneTarget[1] || trip.id !== phoneTarget[2] || trip.returnTag !== phoneTarget[3])) return null;
+    return trip;
+  }
   if (PHONE_RETURN_LOAD) {
-    var phoneBack = phoneTripRead();
-    try { history.replaceState(history.state, '', location.pathname + location.search + (phoneBack ? (phoneBack.from === 'thread' ? '#/messages/cos' : '#/' + ['sessions', phoneBack.provider, phoneBack.id].map(encodeURIComponent).join('/')) : '#/today')); } catch (_e) { /* the address stays; Today opens */ }
+    var phoneBack = matchingPhoneTrip();
+    var destination = phoneBack || (phoneTarget && { provider: phoneTarget[1], id: phoneTarget[2] });
+    var routeBack = destination ? (destination.from === 'thread' ? '#/messages/cos' : '#/' + ['sessions', destination.provider, destination.id].map(encodeURIComponent).join('/')) : '#/today';
+    try { history.replaceState(history.state, '', location.pathname + location.search + routeBack); } catch (_e) { /* location retained */ }
   }
   function phoneTripRestore(r, opts) {
     if (!PHONE_RETURN_LOAD) return;
-    var t = phoneTripRead();
+    var t = matchingPhoneTrip();
     if (!t || t.provider !== r.provider || t.id !== r.id) return;
     // A record from the thread goes back into the thread's box only, and the reader's into the reader's (7.0.53).
     if ((t.from === 'thread') !== !!(opts && opts.from === 'thread')) return;
@@ -6836,7 +6841,7 @@
           // After the call: a navigation that throws keeps no record. Script runs on after assign, so this lands first.
           // 7.0.53 (X1): from the COS thread's Answer box, the record says so, with the row's newest item and its height on
           // screen, so the way back is that row at that height with this box (phoneTripThread). Others are as before.
-          phoneTripSave(Object.assign({ v: 1, provider: provider, id: id, key: draft.key, bindingId: b.bindingId, text: draft.text, at: Date.now() }, phoneTripThread(opts)));
+          phoneTripSave(Object.assign({ v: 1, provider: provider, id: id, key: draft.key, bindingId: b.bindingId, text: draft.text, at: Date.now(), returnTag: body.returnTag }, phoneTripThread(opts)));
           operation.completed = true;
           WEB_KEY.navigation = { r: r, token: operation, at: Date.now(), trip: { key: draft.key, bindingId: b.bindingId, text: draft.text, view: view } };
           phoneTripWatch(WEB_KEY.navigation);
@@ -10295,7 +10300,7 @@
     },
     phoneOffer: paintWebKeyOffer, approvePhone: approveOnPhone,
     // 7.0.53: on a load back from the approval page for a message sent from the COS thread, which row to put back.
-    phoneReturn: function () { var t = PHONE_RETURN_LOAD ? phoneTripRead() : null; return t && t.from === 'thread' ? { provider: t.provider, id: t.id, item: t.item, top: t.top } : null; },
+    phoneReturn: function () { var t = PHONE_RETURN_LOAD ? matchingPhoneTrip() : null; return t && t.from === 'thread' ? { provider: t.provider, id: t.id, item: t.item, top: t.top } : null; },
     // A session object for continueSession, with the overlay's own view (READER_VIEW's methods).
     session: function (provider, id, view) {
       return { provider: provider, id: id, draft: null, held: [], view: view, verdict: null, refusal: null, cautionAck: false, feed: newFeed(), live: null, queued: 0 };

@@ -93,7 +93,7 @@ function harness(opts: { signer: number; activeKeys?: number; files?: string; ha
     if (path.startsWith('/api/web-key/packets?')) return opts.packetRead ?? Promise.resolve({ status: 200, body: { ok: true, packets: opts.packets ?? [] } })
     if (path.endsWith('/attach')) return Promise.resolve({ status: 201, body: { attached: true, bindingId: 'b-1', epoch: 2 } })
     if (/^\/api\/agent-sessions\/bindings\/[^/]+\/turns\/[^/]+$/.test(path)) return Promise.resolve(opts.turnStatus ? opts.turnStatus(path) : { status: 404, body: { outcome: 'unknown' } })
-    if (path === '/api/web-key/handoff') return Promise.resolve(opts.handoff ? opts.handoff(o.body) : { status: 201, body: { ok: true, handoffId: 'h'.repeat(24), signerUrl: `https://${HOST}:3144/#h=${'h'.repeat(24)}` } })
+    if (path === '/api/web-key/handoff') return Promise.resolve(opts.handoff ? opts.handoff(o.body) : { status: 201, body: { ok: true, handoffId: 'h'.repeat(24), returnTag: 'a'.repeat(24), signerUrl: `https://${HOST}:3144/#h=${'h'.repeat(24)}` } })
     return Promise.resolve({ status: 404, body: {} })
   }
   const nextKey = () => 'ct-key-' + String(++turnCounter).padStart(6, '0')
@@ -796,6 +796,7 @@ describe('7.0.51: one turn key for the phone and Send, and a landing check on re
       expect(await h.approveOnPhone(h.viewOpts)).toBe('opened')
       h.pageShow(); await flush()
       expect(h.input.value).toBe('')
+      expect(h.statuses.at(-1)?.[0]).toBe('Queued for this session.')
     })
     // 7.0.51 (lead 08:4x): the words follow what the turn ledger actually KNOWS. It stores only completed, ambiguous and
     // a post-202 refused; a 404 also covers a turn admitted and still running, so it never reads as "did not take".
@@ -1005,7 +1006,7 @@ describe('7.0.51 item 4: the draft survives the trip, and the return lands in th
       expect(await h.approveOnPhone(h.viewOpts)).toBe('opened')
       const key = h.requests.filter(q => q.path === '/api/web-key/handoff')[0].body.clientTurnId
       const rec = JSON.parse(h.store.get('cos.phoneTrip')!)
-      expect(Object.keys(rec).sort()).toEqual(['at', 'bindingId', 'id', 'key', 'provider', 'text', 'v'])
+      expect(Object.keys(rec).sort()).toEqual(['at', 'bindingId', 'id', 'key', 'provider', 'returnTag', 'text', 'v'])
       expect(rec).toMatchObject({ v: 1, provider: 'claude', id: SID, key, bindingId: 'b-1', text: 'Ship it.' })
       expect(h.store.size).toBe(1)
     })
@@ -1146,6 +1147,27 @@ describe('7.0.51 item 4: the draft survives the trip, and the return lands in th
       const h = harness({ signer: 1, hash: '#/phone-return', trip: t as any })
       expect(h.replaced).toEqual(['/control/#/today'])
     }
+  })
+  it('opens the signer’s exact session when the original tab or its trip is gone', () => {
+    const hash = '#/phone-return/claude/' + SID + '/' + 'a'.repeat(24)
+    for (const record of [undefined, trip({ at: Date.now() - 31 * 60000 }), '{']) {
+      expect(harness({ signer: 1, hash, trip: record }).replaced).toEqual(['/control/#/sessions/claude/' + SID])
+    }
+  })
+  it('keeps a different trip intact, even when two tabs sent to the same session', async () => {
+    const hash = '#/phone-return/claude/' + SID + '/' + 'a'.repeat(24)
+    const h = harness({ signer: 1, hash, text: '', trip: trip({ returnTag: 'b'.repeat(24), from: 'thread', item: 'fi_12', top: 42 }) })
+    expect(h.replaced).toEqual(['/control/#/sessions/claude/' + SID])
+    h.paintWebKeyOffer(h.r, h.viewOpts); await flush()
+    expect(h.input.value).toBe('')
+    expect(h.requests.some(q => /\/turns\//.test(q.path))).toBe(false)
+    expect(h.store.size).toBe(1)
+  })
+  it('a matched tab still opens the originating Messages thread', () => {
+    const returnTag = 'a'.repeat(24)
+    const hash = '#/phone-return/claude/' + SID + '/' + returnTag
+    const h = harness({ signer: 1, hash, trip: trip({ returnTag, from: 'thread', item: 'fi_12', top: 42 }) })
+    expect(h.replaced).toEqual(['/control/#/messages/cos'])
   })
   it('any other address is left alone at load', () => {
     for (const hash of ['', '#/sessions', '#/today', '#/phone-return/x', '#phone-return']) {
@@ -1370,14 +1392,14 @@ describe('7.0.53: the phone trip from the COS thread\'s Answer box (W1; X1: from
     const h = harness({ signer: 1, prefix: 'rr', text: 'Ship it.' })
     expect(await h.approveOnPhone({ ...h.viewOpts, ...thread() })).toBe('opened')
     const rec = JSON.parse(h.store.get('cos.phoneTrip')!)
-    expect(Object.keys(rec).sort()).toEqual(['at', 'bindingId', 'from', 'id', 'item', 'key', 'provider', 'text', 'top', 'v'])
+    expect(Object.keys(rec).sort()).toEqual(['at', 'bindingId', 'from', 'id', 'item', 'key', 'provider', 'returnTag', 'text', 'top', 'v'])
     expect(rec).toMatchObject({ from: 'thread', item: 'fi_42', top: 212, text: 'Ship it.' })
   })
   it('an item that is not a feed id, or no row at all: a plain record, exactly as before', async () => {
     for (const t of [thread('<img>'), thread(''), { from: 'thread', thread: () => null }, { from: 'elsewhere', thread: () => ({ item: 'fi_1', top: 1 }) }]) {
       const h = harness({ signer: 1, prefix: 'rr', text: 'Ship it.' })
       expect(await h.approveOnPhone({ ...h.viewOpts, ...t })).toBe('opened')
-      expect(Object.keys(JSON.parse(h.store.get('cos.phoneTrip')!)).sort()).toEqual(['at', 'bindingId', 'id', 'key', 'provider', 'text', 'v'])
+      expect(Object.keys(JSON.parse(h.store.get('cos.phoneTrip')!)).sort()).toEqual(['at', 'bindingId', 'id', 'key', 'provider', 'returnTag', 'text', 'v'])
     }
     // A height that is not a number is kept as unknown (null), never as text.
     const h = harness({ signer: 1, prefix: 'rr', text: 'Ship it.' })

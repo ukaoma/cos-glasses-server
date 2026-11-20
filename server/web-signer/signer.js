@@ -49,15 +49,22 @@
   function problem(copy) { setText('problem-text', copy); show('problem') }
   function framed() { try { return W.top !== W.self } catch (_e) { return true } }
   function spacedCode(code) { return String(code).slice(0, 3) + ' ' + String(code).slice(3) }
-  // The way back (W1's return contract, 7.0.51): one fixed address on this page's own host, Control's port. It names
-  // nothing (no handoff, words, session, turn or outcome); Control finds its place from its own per-tab record.
-  function controlUrl() { return 'https://' + W.location.hostname + ':3143/control/#/phone-return' }
-  /**
-   * A real tap only, never a timer or a redirect. Always REPLACE this page with Control's return address, never
-   * history.back(): Control Web sends Referrer-Policy: no-referrer on /control (server/index.ts), so this page can never
-   * show the previous history entry is Control, and back could land anywhere (a Safari tab's history, a Home Screen
-   * sheet). Control's per-tab trip record restores the session and the words on that load (W1, #/phone-return).
-   */
+  // Navigate only to this Mac's Control origin. The opaque tag allows Control to restore
+  // the matching tab's draft. A fresh iOS window can still open the server-validated target.
+  var returnTarget = ''
+  function controlUrl() { return 'https://' + W.location.hostname + ':3143/control/#/phone-return' + returnTarget }
+  function setReturnTarget(h) {
+    if (typeof h.provider !== 'string' || typeof h.sessionId !== 'string' || typeof h.returnTag !== 'string' ||
+        !/^(claude|codex|cursor)$/.test(h.provider) ||
+        !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(h.sessionId) ||
+        !/^[a-f0-9]{24}$/.test(h.returnTag)) return
+    returnTarget = '/' + h.provider + '/' + h.sessionId + '/' + h.returnTag
+    var links = ['back', 'done-back']
+    links.forEach(function (id) {
+      var link = $(id)
+      if (link) { link.href = controlUrl(); link.textContent = 'Return to chat' }
+    })
+  }
   function goBack(ev) {
     if (ev && typeof ev.preventDefault === 'function') ev.preventDefault()
     if (!ev || ev.isTrusted !== true) return undefined
@@ -161,6 +168,7 @@
     var words = P.signedWords(h.words)
     if (!words.trim()) return problem('There is nothing to approve: the message is empty.')
     if (h.attachments && h.attachments.length) return problem('Files cannot be approved on this phone yet. Nothing was signed.')
+    setReturnTarget(h)
     state.handoff = h
     state.shownWords = words
     setText('sign-words', words)
@@ -181,7 +189,7 @@
     // Only a real tap on this page signs. A script-made click (isTrusted false) does nothing.
     if (!ev || ev.isTrusted !== true) return undefined
     if (state.busy || !state.handoff || !state.record || state.record.state !== 'enrolled') return undefined
-    var h = state.handoff, rec = state.record
+    var h = state.handoff, rec = state.record, submitted = false
     // The words signed are the words on the screen, read back from it.
     var shown = $('sign-words').textContent
     if (shown !== state.shownWords) { problem('The words on screen changed. Nothing was signed.'); return undefined }
@@ -200,18 +208,23 @@
     }).then(function (proof) {
       if (proof.words !== shown) throw refusal('words_changed')
       setText('sign-status', 'Sending.')
+      submitted = true
       return api('/api/agent-sessions/bindings/' + encodeURIComponent(h.bindingId) + '/turns', { method: 'POST', headers: proof.headers, body: proof.body })
     }).then(function (t) {
       var b = t.body || {}
       if (t.status >= 200 && t.status < 300 && (b.outcome === 'queued' || b.outcome === 'completed')) {
-        setText('done-text', b.replayed ? 'This message was already sent.' : 'Sent to the ' + providerName(h.provider) + ' session with your approval.')
+        setText('done-text', b.outcome === 'queued' ? 'Queued for the ' + providerName(h.provider) + ' session.' : b.replayed ? 'This message was already sent.' : 'Sent to the ' + providerName(h.provider) + ' session with your approval.')
         show('done')
+        // Keep the receipt and its usable return link if the browser blocks replacement.
+        if (returnTarget) { try { W.location.replace(controlUrl()) } catch (_e) { /* manual link below the receipt */ } }
         return undefined
       }
-      problem(b.reasonCopy || reasonCopy(b.reason || b.error || 'turn_refused'))
+      if (b.outcome === 'pending' || b.outcome === 'ambiguous' || t.status >= 500 || (t.status >= 200 && t.status < 300 && b.outcome !== 'refused')) {
+        problem('Delivery is unconfirmed. Return to chat and check this turn before sending again.')
+      } else problem(b.reasonCopy || reasonCopy(b.reason || b.error || 'turn_refused'))
       return undefined
     }).catch(function (err) {
-      problem(reasonCopy(err && err.reason ? err.reason : 'signing_failed'))
+      problem(submitted ? 'Delivery is unconfirmed. Return to chat and check this turn before sending again.' : reasonCopy(err && err.reason ? err.reason : 'signing_failed'))
     }).then(function () {
       state.busy = false
       state.handoff = null
