@@ -1,0 +1,440 @@
+/** Exercise the shipping Control UI with local-only fixture responses.
+ * PLAYWRIGHT_MODULE points to an installed playwright entry; QA_SOURCE can select a prior checkout.
+ * Run with --baseline to capture its fixed composer. QA_OUTPUT is an optional evidence directory.
+ */
+import assert from 'node:assert/strict';
+import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+const { webkit, chromium, expect } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright/test');
+const root = process.env.QA_SOURCE || fileURLToPath(new URL('..', import.meta.url));
+const assets = path.join(root, 'server/web-control');
+const base = 'http://127.0.0.1:18987';
+const baseline = process.argv.includes('--baseline');
+const output = process.env.QA_OUTPUT;
+if (output) await mkdir(output, { recursive: true });
+const pinnedRoute = '#/messages/cos';
+const threadRoute = '#/messages/m/1461';
+const now = new Date().toISOString();
+const history = Array.from({ length: 30 }, (_, i) => ({
+  id: 't:fixture-' + i,
+  kind: 'chat',
+  status: 'completed',
+  at: now,
+  question: 'Fixture question ' + i,
+  answer: 'A sample reply for reading. '.repeat(10),
+  full: true,
+}));
+const recent = {
+  date: now.slice(0, 10),
+  messages: [
+    {
+      no: 1461,
+      query: 'Individual question',
+      text: 'Long answer for a real scroll surface.\n\n'.repeat(100),
+      timestamp: Date.now() - 30000,
+    },
+  ],
+};
+const model = { options: [] };
+const fixture = {
+  '/api/web-session/status': { authenticated: true, serverName: 'QA fixture' },
+  '/api/health': {
+    status: 'ok',
+    features: { durableQueryJobs: true, cosThreadOnly: true },
+    capabilities: {
+      dropIt: { enabled: true, attachments: 5, thread: { protocol: 1, history: 1, timeline: 1 } },
+    },
+  },
+  '/api/inbox/summary': { unread: 0, waiting: 0 },
+  '/api/inbox/feed': { items: [] },
+  '/api/cos-thread/history': { entries: history, newest: 'fixture0' },
+  '/api/cos-thread': { mode: 'fresh' },
+  '/api/agent-sessions': { sessions: [] },
+  '/api/archive': { archives: [] },
+  '/api/models': model,
+  '/api/sessions/today/all-messages': recent,
+};
+const mime = {
+  '.css': 'text/css',
+  '.js': 'text/javascript',
+  '.html': 'text/html',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+  '.woff2': 'font/woff2',
+};
+const runs = [];
+async function run(engine, size, touch) {
+  const browser = await engine.launch(engine === chromium ? { channel: 'chrome' } : {});
+  try {
+    const ctx = await browser.newContext({
+      viewport: size,
+      isMobile: touch,
+      hasTouch: touch,
+      serviceWorkers: 'block',
+    });
+    const page = await ctx.newPage();
+    const errors = [],
+      writes = [];
+    let refreshes = 0,
+      addEntry = false;
+    page.setDefaultTimeout(4500);
+    page.on('pageerror', (e) => errors.push(e.message));
+    await ctx.route('**/*', async (route) => {
+      const req = route.request(),
+        u = new URL(req.url());
+      if (u.origin !== base) return route.abort('blockedbyclient');
+      if (u.pathname.startsWith('/api/')) {
+        if (req.method() === 'POST') {
+          if (u.pathname === '/api/query-jobs') {
+            const body = req.postDataJSON();
+            writes.push({ path: u.pathname, query: body.query });
+            return route.fulfill({
+              json: {
+                job: {
+                  id: 'fixture-done',
+                  clientJobId: body.clientJobId,
+                  generation: 1,
+                  status: 'completed',
+                  answer: 'Fixture accepted.',
+                },
+              },
+            });
+          }
+          if (!['/api/diag/client', '/api/inbox/read', '/api/cos-thread/turn'].includes(u.pathname))
+            writes.push({ path: u.pathname });
+        }
+        if (u.pathname === '/api/cos-thread/history' && u.searchParams.has('after')) {
+          refreshes++;
+          const entries = addEntry
+            ? [
+                {
+                  ...history.at(-1),
+                  id: 't:added-on-refresh',
+                  question: 'A new reply during review',
+                  at: new Date().toISOString(),
+                },
+              ]
+            : [];
+          return route.fulfill({ json: { entries, newest: addEntry ? 'fixture1' : 'fixture0' } });
+        }
+        if (u.pathname === '/api/events') return route.fulfill({ status: 204 });
+        return route.fulfill({ json: fixture[u.pathname] || {} });
+      }
+      if (!u.pathname.startsWith('/control/')) return route.fulfill({ status: 404 });
+      const name = u.pathname === '/control/' ? 'index.html' : decodeURIComponent(u.pathname.slice(9));
+      const file = path.resolve(assets, name);
+      if (!file.startsWith(assets + path.sep)) return route.fulfill({ status: 404 });
+      try {
+        return await route.fulfill({
+          body: await readFile(file),
+          contentType: mime[path.extname(file)] || 'application/octet-stream',
+        });
+      } catch {
+        return route.fulfill({ status: 404 });
+      }
+    });
+    const press = (l) => (touch ? l.tap() : l.click());
+    const heights = [];
+    for (const [route, sel] of [
+      [pinnedRoute, 'form[data-cos-form="chat"]'],
+      [threadRoute, 'form[data-cos-form^="reply-"]'],
+    ]) {
+      await page.goto(base + '/control/' + route);
+      const form = page.locator(sel),
+        input = form.locator('textarea'),
+        ask = form.locator('[data-cos="ask"]');
+      await expect(form).toBeVisible();
+      const handle = form.locator(':scope > button[data-chat-divider]');
+      // Match pinned history and an individual long reply. Measure visible transcript above the sticky
+      // composer and under actual chrome/clipping ancestors, rather than inferring it from dock height.
+      const pinned = route === pinnedRoute;
+      const anchor = page.locator(pinned ? '[data-cos-feed]' : '.cx-said-text').first();
+      await expect(anchor).toBeVisible();
+      const metrics = () =>
+        anchor.evaluate((el) => {
+          const rect = el.getBoundingClientRect(),
+            form = document.querySelector('form[data-cos-form]');
+          let top = Math.max(0, rect.top),
+            bottom = Math.min(innerHeight, rect.bottom, form.getBoundingClientRect().top);
+          const clips = [];
+          for (let a = el.parentElement; a; a = a.parentElement) {
+            if (!['auto', 'scroll', 'clip', 'hidden'].includes(getComputedStyle(a).overflowY)) continue;
+            const r = a.getBoundingClientRect();
+            top = Math.max(top, r.top);
+            bottom = Math.min(bottom, r.bottom);
+            clips.push({ class: a.className || a.tagName, h: Math.round(r.height) });
+          }
+          for (const sel of ['#topbar', '#crumbbar']) {
+            const e = document.querySelector(sel),
+              r = e?.getBoundingClientRect();
+            if (r && r.height > 0 && r.top <= top && r.bottom > top) top = r.bottom;
+          }
+          return { visible: Math.max(0, Math.round(bottom - top)), clips, portWidth: innerWidth };
+        });
+      // Trigger the same read-back intent the COS history tracker listens for, then position well away
+      // from either edge so a resize cannot clamp the browser into a false positive.
+      await anchor.evaluate((el) => {
+        el.dispatchEvent(new WheelEvent('wheel', { deltaY: -350, bubbles: true }));
+        let e = el;
+        while (
+          e &&
+          !(
+            e.clientHeight > 0 &&
+            e.scrollHeight > e.clientHeight + 300 &&
+            ['auto', 'scroll'].includes(getComputedStyle(e).overflowY)
+          )
+        )
+          e = e.parentElement;
+        e = e || document.scrollingElement;
+        window.dividerQaScroller = e;
+        e.scrollTop = Math.floor((e.scrollHeight - e.clientHeight) * 0.6);
+      });
+      const frameTick = () =>
+        page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      await frameTick();
+      const atReadPosition = () => page.evaluate(() => Math.round(window.dividerQaScroller.scrollTop));
+      const initialReader = await metrics();
+      if (baseline) {
+        await expect(handle).toHaveCount(0);
+        heights.push({
+          route,
+          initial: Math.round((await form.boundingBox()).height),
+          divider: false,
+          initialReader,
+        });
+        if (output)
+          await page.screenshot({
+            path: path.join(
+              output,
+              'baseline-' + size.width + '-' + (route === pinnedRoute ? 'pinned' : 'reply') + '.png',
+            ),
+          });
+        continue;
+      }
+      const sizeMode = (mode) => expect(form).toHaveAttribute('data-chat-size', mode);
+      const h = async () => Math.round((await form.boundingBox()).height);
+      await expect(handle).toHaveRole('separator');
+      await expect(handle).toHaveAttribute('aria-orientation', 'horizontal');
+      await expect(handle).toHaveAccessibleName('Message reply area');
+      await sizeMode('middle');
+      const options = form.locator('[data-cos-model-slot]');
+      await expect(options).toBeHidden();
+      await expect(ask).toBeVisible();
+      await expect(form.locator('.cc-attach').first()).toBeVisible();
+      const nav = await page
+        .locator('.rail-btn[data-pane="messages"]:visible,#topbar-back:visible,#section-btn:visible')
+        .count();
+      assert.ok(nav >= 1, 'No Messages navigation visible');
+      if (output)
+        await page.screenshot({
+          path: path.join(output, 'middle-' + size.width + '-' + (pinned ? 'pinned' : 'reply') + '.png'),
+        });
+      await press(input);
+      await input.fill('Keep my ' + route + ' draft');
+      const draft = await input.inputValue();
+      await input.blur();
+      const natural = await h();
+      const naturalReader = await metrics();
+      await press(handle);
+      await sizeMode('full');
+      await expect(options).toBeVisible();
+      const expanded = await h();
+      assert.ok(
+        expanded > natural + 8,
+        'Full needs more composer space: ' + JSON.stringify({ size, route, natural, expanded }),
+      );
+      await expect(input).toHaveValue(draft);
+      await press(handle);
+      await sizeMode('focus');
+      const collapsed = await h();
+      assert.ok(collapsed < natural - 8, 'Focus should leave only a handle');
+      await expect(input).toBeHidden();
+      await frameTick();
+      const collapsedReader = await metrics();
+      if (output)
+        await page.screenshot({
+          path: path.join(output, 'reading-' + size.width + '-' + (pinned ? 'pinned' : 'reply') + '.png'),
+        });
+      await press(handle);
+      await sizeMode('middle');
+      await expect(input).toHaveValue(draft);
+      await handle.focus();
+      await handle.press('End');
+      await sizeMode('full');
+      await handle.press('ArrowDown');
+      await sizeMode('middle');
+      await handle.press('Home');
+      await sizeMode('focus');
+      await handle.press('ArrowUp');
+      await sizeMode('middle');
+      let box = await handle.boundingBox();
+      let x = box.x + box.width / 2,
+        y = box.y + box.height / 2;
+      const endY = Math.max(1, y - Math.max(85, expanded - natural + 16));
+      const beforeDrag = await atReadPosition();
+      let beforeResizeTop;
+      if (!touch) {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, endY, { steps: 8 });
+        await page.mouse.up();
+        await sizeMode('full');
+        beforeResizeTop = await atReadPosition();
+      } else {
+        // WebKit supports native tap but exposes no touch-drag API. Exercise the actual PointerEvent
+        // listener with touch coordinates; do not count this as a physical-device gesture.
+        const pointer = {
+          pointerId: 3,
+          pointerType: 'touch',
+          isPrimary: true,
+          bubbles: true,
+          cancelable: true,
+          clientX: x,
+          clientY: y,
+          button: 0,
+          buttons: 1,
+        };
+        await handle.dispatchEvent('pointerdown', pointer);
+        await handle.dispatchEvent('pointermove', { ...pointer, clientY: endY });
+        await handle.dispatchEvent('pointerup', { ...pointer, clientY: endY, buttons: 0 });
+        await sizeMode('full');
+        beforeResizeTop = await atReadPosition();
+        await page.setViewportSize({ width: 951, height: 539 });
+        await sizeMode('full');
+        await page.setViewportSize(size);
+        await sizeMode('full');
+        await expect(input).toHaveValue(draft);
+      }
+      await expect(handle).toHaveAttribute('aria-valuenow', '3');
+      if (pinned) {
+        // Resizing a folded phone changes the wrap, so set a new, measurable reader position after refolding.
+        await anchor.evaluate((el) => {
+          el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -350 }));
+          const e = window.dividerQaScroller;
+          e.scrollTop = Math.floor((e.scrollHeight - e.clientHeight) * 0.5);
+        });
+        await frameTick();
+        const beforeRefresh = await atReadPosition();
+        addEntry = true;
+        const priorFetches = refreshes;
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        await expect.poll(() => refreshes).toBeGreaterThan(priorFetches);
+        await expect(anchor).toContainText('A new reply during review');
+        await frameTick();
+        const current = await page.evaluate(() => {
+          const e = window.dividerQaScroller;
+          return { top: e.scrollTop, max: e.scrollHeight - e.clientHeight };
+        });
+        assert.ok(current.max - current.top > 100, 'Card refresh snapped history to latest');
+        assert.ok(Math.abs(current.top - beforeRefresh) < 3, 'Card refresh moved reader');
+        assert.ok(Math.abs(beforeDrag - beforeResizeTop) < 3, 'Dragging moved the reading position');
+      }
+      await page.reload();
+      await sizeMode('full');
+      await expect(input).toHaveValue(draft);
+      await handle.focus();
+      await handle.press('ArrowDown');
+      await sizeMode('middle');
+      const clip = form.locator('input[type="file"]');
+      assert.ok((await clip.count()) > 0, 'Attachment input must remain available');
+      const [picked] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        press(form.locator('.cc-attach').first()),
+      ]);
+      await picked.setFiles([]);
+      await expect(input).toHaveValue(draft);
+      await expect(ask).toBeVisible();
+      if (output)
+        await page.screenshot({
+          path: path.join(
+            output,
+            'after-' + size.width + '-' + (route === pinnedRoute ? 'pinned' : 'reply') + '.png',
+          ),
+        });
+      await press(ask);
+      await expect.poll(() => writes.filter((w) => w.query === draft).length).toBe(1);
+      heights.push({
+        route,
+        natural,
+        expanded,
+        collapsed,
+        initialReader,
+        naturalReader,
+        collapsedReader,
+        refreshes,
+      });
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+        true,
+        'Horizontal overflow',
+      );
+    }
+    assert.deepEqual(errors, []);
+    assert.equal(ctx.pages().length, 1);
+    runs.push({
+      engine: engine.name(),
+      size,
+      hasTouch: touch,
+      heights,
+      checkedSends: writes.filter((w) => w.path === '/api/query-jobs').length,
+    });
+  } finally {
+    await browser.close();
+  }
+}
+await run(webkit, { width: 274, height: 557 }, true);
+await run(webkit, { width: 382, height: 557 }, true);
+await run(webkit, { width: 951, height: 539 }, true);
+await run(chromium, { width: 1057, height: 744 }, false);
+await run(chromium, { width: 1119, height: 787 }, false);
+await run(chromium, { width: 1440, height: 900 }, false);
+// Compare first-use geometry against the same fixture on the previous checkout. This avoids
+// hardcoding screenshot pixels that depend on browser rendering and device zoom.
+const comparisons = [];
+if (output && !baseline) {
+  const prior = JSON.parse(await readFile(path.join(output, 'baseline.json'), 'utf8'));
+  for (const run of runs) {
+    const before = prior.runs.find(
+      (row) =>
+        row.engine === run.engine && row.size.width === run.size.width && row.size.height === run.size.height,
+    );
+    assert.ok(before, 'Missing matched baseline for ' + run.size.width);
+    for (const row of run.heights) {
+      const old = before.heights.find((item) => item.route === row.route).initialReader.visible;
+      assert.ok(
+        row.initialReader.visible >= old - 1,
+        'Default composer obscures more conversation at ' + run.size.width + ' ' + row.route,
+      );
+      assert.ok(row.collapsedReader.visible > old, 'Reading mode did not recover transcript height');
+      comparisons.push({
+        width: run.size.width,
+        route: row.route,
+        before: old,
+        middle: row.initialReader.visible,
+        reading: row.collapsedReader.visible,
+      });
+    }
+  }
+}
+const files = ['app.js', 'panes/cos-chat.js', 'panes/cos-chat.css'];
+const sha256 = Object.fromEntries(
+  await Promise.all(
+    files.map(async (file) => [
+      file,
+      createHash('sha256')
+        .update(await readFile(path.join(assets, file)))
+        .digest('hex'),
+    ]),
+  ),
+);
+const result = { status: 'PASS', baseline, runs, comparisons, sha256 };
+if (output)
+  await writeFile(
+    path.join(output, baseline ? 'baseline.json' : 'accepted.json'),
+    JSON.stringify(result, null, 2) + '\n',
+  );
+console.log(JSON.stringify(result));
