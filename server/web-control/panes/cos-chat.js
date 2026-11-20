@@ -430,6 +430,11 @@
     }
     if (!visible) { stopFollowing(); return; }
     var feed = host.querySelector('[data-cos-feed]');
+    if (W.chatDivider) W.chatDivider.mount(formOf(CHAT), {
+      key: 'messages', label: 'Message reply area',
+      scroller: function () { return scrollerOf(feed); },
+      frame: function () { return wide() ? host : null; }
+    });
     var route = W.parseRoute(), routeItem = route.args[0] === 'cos' ? route.args[1] || '' : '';
     // 7.0.52: back from a reader Open result opened, the chat goes to where he tapped. It never scrolls to the newest
     // line on the way, not even for a moment: the tapped card is put back where it was by showFocusItem.
@@ -2804,6 +2809,12 @@
   function mountReply(key) {
     var k = composer(replyName(key));
     hydrate(k);
+    if (W.chatDivider) W.chatDivider.mount(formOf(k), {
+      key: 'messages', label: 'Message reply area',
+      scroller: function () {
+        return document.documentElement.classList.contains('rd-frame') ? document.querySelector('.workspace') : document.scrollingElement;
+      }
+    });
     loadModels();
   }
 
@@ -2833,7 +2844,14 @@
     if (action === 'prep') { if (prepOn()) return openPrep(item); if (C.caps && C.caps.jobs) submitAsk('Prep me for ' + (item.title || 'my next meeting'), ''); return; }
     if (action === 'reply') {
       var box = document.getElementById('cos-input');
-      if (box) { box.value = 'remind me '; box.focus(); }
+      if (box) {
+        if (W.chatDivider) W.chatDivider.revealFor(box);
+        if (!box.value) {
+          box.value = 'remind me ';
+          box.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        box.focus();
+      }
       return;
     }
     var P2_POST = { reminder_done: 1, snooze_1h: 1, snooze_tomorrow: 1 };

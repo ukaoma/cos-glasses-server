@@ -10048,6 +10048,130 @@
   })();
 
   // ── the shared kit for pane modules (panes/*.js) ───────
+  // Only call from an explicit writing action. Quiet refreshes and focus restoration keep the user's chosen size.
+  function revealChatDivider(field) {
+    var dock = field && field.closest && field.closest('.chat-divider-dock');
+    if (dock && dock.__chatDivider) dock.__chatDivider.reveal();
+  }
+
+  // A horizontal grip for chat composers. The host keeps its own form, transcript and send wiring.
+  // Only the user's tap, key or completed drag changes the saved size. Resizing the viewport only limits its height.
+  var chatDividerSizes = Object.create(null);
+  var chatDividerViewportBound = false;
+  function mountChatDivider(dock, options) {
+    if (!dock || dock.nodeType !== 1 || !options || !options.key) return;
+    var key = 'cos.chatDock.' + options.key;
+    if (dock.__chatDivider) { dock.__chatDivider.refresh(); return; }
+    var handle = document.createElement('button');
+    handle.type = 'button';
+    handle.setAttribute('data-chat-divider', '');
+    handle.setAttribute('role', 'separator');
+    handle.setAttribute('aria-orientation', 'horizontal');
+    handle.setAttribute('aria-label', options.label || 'Reply area');
+    handle.setAttribute('aria-valuemin', '1');
+    handle.setAttribute('aria-valuemax', '3');
+    handle.title = 'Drag or tap to resize. Use the up and down arrow keys.';
+    if (dock.id) handle.setAttribute('aria-controls', dock.id);
+    dock.classList.add('chat-divider-dock');
+    dock.insertBefore(handle, dock.firstChild);
+    var drag = null, suppressClick = false;
+    if (!chatDividerSizes[key]) {
+      try { chatDividerSizes[key] = window.localStorage.getItem(key); } catch (_e) { /* device storage is optional */ }
+      if (SX_DOCK_HEIGHTS.indexOf(chatDividerSizes[key]) < 0) chatDividerSizes[key] = 'middle';
+    }
+
+    function element(option) { return typeof option === 'function' ? option() : option; }
+    function refresh() {
+      var vp = window.visualViewport;
+      var height = vp && vp.height > 0 ? vp.height : window.innerHeight;
+      var frame = element(options.frame);
+      var frameHeight = frame && frame.getBoundingClientRect().height;
+      var room = frameHeight > 0 ? Math.min(frameHeight, height) : height;
+      // A quarter of the available chat stays readable even on the folded display with its keyboard up.
+      var limit = Math.round(Math.max(44, Math.min(room - SX_DOCK_PX.keep, room * 0.75)));
+      dock.style.setProperty('--chat-dock-limit', limit + 'px');
+      var size = chatDividerSizes[key];
+      dock.setAttribute('data-chat-size', size);
+      handle.setAttribute('aria-valuenow', String(SX_DOCK_HEIGHTS.indexOf(size) + 1));
+      handle.setAttribute('aria-valuetext', {focus:'Conversation only', middle:'Conversation and reply', full:'Expanded reply'}[size]);
+    }
+    dock.__chatDivider = { key: key, refresh: refresh, reveal: function () {
+      if (chatDividerSizes[key] === 'focus') setSize('middle');
+    } };
+    function setSize(size) {
+      chatDividerSizes[key] = size;
+      try { window.localStorage.setItem(key, size); } catch (_e) { /* retain the choice for this page */ }
+      document.querySelectorAll('.chat-divider-dock').forEach(function (other) {
+        if (other.__chatDivider && other.__chatDivider.key === key) other.__chatDivider.refresh();
+      });
+    }
+    function cancel() {
+      if (!drag) return;
+      drag = null;
+      dock.style.removeProperty('--chat-dock-drag');
+      dock.removeAttribute('data-chat-drag');
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', abortPointer);
+      window.removeEventListener('blur', cancel);
+    }
+    function abortPointer(e) { if (drag && drag.id === e.pointerId) cancel(); }
+    function move(e) {
+      if (!drag || drag.id !== e.pointerId) return;
+      if (!dock.isConnected || (e.pointerType === 'mouse' && e.buttons === 0)) { cancel(); return; }
+      var delta = drag.y - e.clientY;
+      if (Math.abs(delta) >= SX_DOCK_DRAG_PX) drag.moved = true;
+      if (drag.moved) {
+        dock.setAttribute('data-chat-drag', '');
+        dock.style.setProperty('--chat-dock-drag', Math.round(Math.min(drag.heights.full, Math.max(drag.heights.focus, drag.height + delta))) + 'px');
+      }
+    }
+    function up(e) {
+      if (!drag || drag.id !== e.pointerId) return;
+      var end = drag;
+      cancel();
+      if (end.moved) {
+        suppressClick = true;
+        setSize(sxDockSnap(end.height + end.y - e.clientY, end.height, end.heights, end.size));
+      }
+    }
+    handle.addEventListener('pointerdown', function (e) {
+      if (!e.isPrimary || e.button !== 0 || drag) return;
+      suppressClick = false;
+      refresh();
+      var size = chatDividerSizes[key], height = dock.getBoundingClientRect().height;
+      var scroller = element(options.scroller);
+      var top = scroller ? scroller.scrollTop : 0, heights = {};
+      SX_DOCK_HEIGHTS.forEach(function (h) { dock.setAttribute('data-chat-size', h); heights[h] = dock.getBoundingClientRect().height; });
+      dock.setAttribute('data-chat-size', size);
+      if (scroller && scroller.scrollTop !== top) scroller.scrollTop = top;
+      heights[size] = height;
+      drag = {size:size, height:height, y:e.clientY, id:e.pointerId, heights:heights, moved:false};
+      window.addEventListener('pointermove', move, {passive:true});
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', abortPointer);
+      window.addEventListener('blur', cancel);
+    });
+    handle.addEventListener('click', function (e) {
+      if (suppressClick && e.detail !== 0) { suppressClick = false; return; }
+      setSize(sxDockNext(chatDividerSizes[key]));
+    });
+    handle.addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && e.key !== 'Home' && e.key !== 'End') return;
+      e.preventDefault();
+      setSize(e.key === 'Home' ? 'focus' : e.key === 'End' ? 'full' : sxDockStep(chatDividerSizes[key], e.key === 'ArrowUp'));
+    });
+    refresh();
+    if (!chatDividerViewportBound) {
+      chatDividerViewportBound = true;
+      var onResize = function () {
+        document.querySelectorAll('.chat-divider-dock').forEach(function (d) { if (d.__chatDivider) d.__chatDivider.refresh(); });
+      };
+      window.addEventListener('resize', onResize);
+      if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
+    }
+  }
+
   window.COSWeb = {
     $: $, esc: esc, md: md, plain: plain, structureLensAnswer: structureLensAnswer, tableFit: tableFit, api: api, toast: toast, ago: ago, clock: clock, toDate: toDate,
     plural: plural, countWord: countWord, dayWord: dayWord, plainDay: plainDay, providerLabel: providerLabel, domainLabel: domainLabel,
@@ -10083,6 +10207,7 @@
     noteServer: function (up) { noteServer(up); },
     onServer: function (fn) { SERVER.hooks.push(fn); },
     // Duo tables: the resizable divider between a list and its reader (splitKit above), for panes/*.js.
+    chatDivider: { mount: mountChatDivider, revealFor: revealChatDivider },
     splitKit: { mount: mountSplit, handle: splitHandleHtml, fullButton: splitFullButton },
     // 7.0.1: the one live stream (docs/live-events-contract.md). mode(): idle, connecting, live, reconnecting, busy or
     // absent. on(fn) hears each applied frame ({ kind, key, session, previous }). session(provider, id): the live
