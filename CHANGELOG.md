@@ -1,3 +1,7 @@
+## 7.0.64 - Adjustable chat reply areas
+
+Drag or tap the horizontal handle above the reply box to make more room for a conversation. The pinned COS thread and individual Messages remember the height you choose on this device.
+
 ## 7.0.63 - Interactive checklists in Control Web Sessions
 
 - Turn on experimental result cards in this browser to check off tasks in an assistant’s Markdown checklist. Reopening the session restores saved progress. You can share that progress through the session composer.
