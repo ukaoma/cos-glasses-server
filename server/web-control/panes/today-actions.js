@@ -875,7 +875,12 @@
     var body = $('ta-body');
     if (body) body.innerHTML = '<div id="ta-meta"></div><div id="ta-notsent" class="ta-notsent" role="status"></div><div id="ta-q" class="ta-q" hidden></div><div id="ta-live"></div><div id="ta-last"></div>';
     var foot = $('ta-foot');
-    if (foot) { foot.innerHTML = O.r ? composerHtml(kind) : ''; foot.hidden = false; }
+    if (foot) {
+      foot.innerHTML = O.r ? '<div id="ta-session-reply">' + composerHtml(kind) + '</div>' : '';
+      foot.hidden = false;
+      var reply = $('ta-session-reply');
+      if (reply && W.chatDivider) W.chatDivider.mount(reply, { key: 'today-session', label: 'Session reply area', frame: $('ta-layer'), scroller: body });
+    }
     var input = $('ta-input');
     if (input && kept && kept.text) { input.value = kept.text; W.autoGrow(input); }
     if (O.r) {

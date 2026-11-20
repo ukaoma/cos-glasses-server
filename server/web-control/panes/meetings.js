@@ -1280,6 +1280,7 @@
         '<article class="mt-doc">' + documentHtml(d) + '</article></div>';
     }
     pane.innerHTML = '<div class="cx mt mt-detail" data-tint="meetings">' + head + body + '</div>';
+    mountAskDividers(pane);
     SPLIT_KIT.mount($('mt-dbody'), $('mt-dhandle'), SPLIT);
   }
   // Duo tables: the divider between a meeting's notes or live transcript and its Ask panel (app.js splitKit, 860 px and
@@ -1827,7 +1828,7 @@
     html += '<div class="mt-ask-acts">' + ACTIONS.map(function (x) {
       return '<button type="button" class="cx-btn quiet" data-mt="ask-act" data-sid="' + esc(sid) + '" data-action="' + x[0] + '" data-q="' + esc(x[1] === 'Catch me up' ? 'Catch me up on this recording' : x[1]) + '"' + dis + '>' + esc(x[1]) + '</button>';
     }).join('') + (caps.factCheck === true ? '<button type="button" class="cx-btn quiet" data-mt="ask-act" data-sid="' + esc(sid) + '" data-action="ask" data-q="' + esc(FACT_CHECK_Q) + '"' + dis + '>Fact check</button>' : '') + '</div>';
-    html += '<div class="mt-history">';
+    html += '<div class="mt-chat-split"><div class="mt-chat-history"><div class="mt-history">';
     if (!a.history.length) {
       var failed = !!a.error || !online();
       html += '<p class="mt-muted">' + esc(a.loading ? 'Loading saved questions…' : failed ? 'Saved questions could not be checked. Refresh to retry.' : live ? 'No questions yet. Answers are saved with this recording.' : 'No saved questions found for this recording.') + '</p>';
@@ -1840,11 +1841,11 @@
         '<button type="button" class="cx-btn quiet" data-mt="ask-resend" data-sid="' + esc(sid) + '"' + (!online() || a.running ? ' disabled' : '') + '>Retry same question</button></div>';
     }
     if (a.note) html += '<p class="mt-muted">' + esc(a.note) + '</p>';
-    html += '<form class="mt-composer" data-mt-ask="' + esc(sid) + '"><textarea class="field mt-ask-input" rows="1" data-sid="' + esc(sid) + '" placeholder="Ask about this meeting" aria-label="Ask about this meeting" enterkeyhint="send"' + (conf ? '' : ' disabled') + '>' + esc(a.draft) + '</textarea>' +
+    html += '</div><div class="mt-reply" id="mt-reply-' + safeId(sid) + '"><form class="mt-composer" data-mt-ask="' + esc(sid) + '"><textarea class="field mt-ask-input" rows="1" data-sid="' + esc(sid) + '" placeholder="Ask about this meeting" aria-label="Ask about this meeting" enterkeyhint="send"' + (conf ? '' : ' disabled') + '>' + esc(a.draft) + '</textarea>' +
       '<button type="submit" class="cx-btn primary"' + (blocked || !a.draft.trim() ? ' disabled' : '') + '>Ask</button></form>' +
       '<div class="mt-ask-more"><button type="button" class="mt-link" data-mt="ask-act" data-sid="' + esc(sid) + '" data-action="ask" data-q="' + esc(CHALLENGE_Q) + '"' + dis + '>Challenge an assumption</button>' +
       '<button type="button" class="mt-link" data-mt="ask-act" data-sid="' + esc(sid) + '" data-action="ask" data-q="' + esc(DECISION_Q) + '"' + dis + '>Find my next decision</button></div>' +
-      modelPickerHtml(conf, sid);
+      modelPickerHtml(conf, sid) + '</div></div>';
     return html;
   }
   // The Mac's Model menu (Control's meeting Ask panel): every model the server lists, the unavailable ones shown but
@@ -1935,6 +1936,12 @@
       '<button type="button" data-mt="panel" data-view="cues" data-sid="' + esc(sid) + '" aria-pressed="' + (view === 'cues') + '">Cues ' + ((a.cues || []).length) + '</button></div>' : '';
     return '<section class="mt-panel">' + sw + (view === 'cues' ? cuesHtml(sid) : askHtml(sid)) + '</section>';
   }
+  function mountAskDividers(root) {
+    if (!W.chatDivider) return;
+    root.querySelectorAll('.mt-chat-split').forEach(function (frame) {
+      W.chatDivider.mount(frame.querySelector('.mt-reply'), { key: 'meeting-ask', label: 'Meeting reply area', frame: frame, scroller: frame.querySelector('.mt-chat-history') });
+    });
+  }
   // Repaint one panel in place, keeping the caret in its box and which disclosures are open.
   function repaintAsk(sid, force) {
     var el = $('mt-ask-' + safeId(sid)); if (!el) return;
@@ -1944,7 +1951,17 @@
     var act = document.activeElement, inBox = act && el.contains(act) && act.tagName === 'TEXTAREA' ? act.className : null;
     var caret = inBox ? [act.selectionStart, act.selectionEnd] : null;
     var open = {}; el.querySelectorAll('details[open][data-k]').forEach(function (d) { open[d.getAttribute('data-k')] = 1; });
+    var previousHistory = el.querySelector('.mt-chat-history');
+    var historyTop = previousHistory ? previousHistory.scrollTop : 0;
+    var dividerFocused = act && act.hasAttribute && act.hasAttribute('data-chat-divider') && el.contains(act);
     el.innerHTML = sidePanelHtml(sid);
+    mountAskDividers(el);
+    var historyBox = el.querySelector('.mt-chat-history');
+    if (historyTop && historyBox) historyBox.scrollTop = historyTop;
+    if (dividerFocused) {
+      var handle = el.querySelector('[data-chat-divider]');
+      if (handle) handle.focus({ preventScroll: true });
+    }
     el.querySelectorAll('details[data-k]').forEach(function (d) { if (open[d.getAttribute('data-k')]) d.open = true; });
     if (inBox) {
       var box = el.querySelector('textarea.' + inBox.split(' ').filter(Boolean).join('.'));
@@ -2040,6 +2057,7 @@
       '<div id="mt-lbar" class="mt-lbarslot"></div><div id="mt-lfiles"></div><div id="mt-lprep"></div><div id="mt-lfoot"></div>' +
       '<input type="file" id="mt-lpick" class="mt-pick" multiple accept="' + esc(LIVE_ACCEPT) + '" tabindex="-1" aria-hidden="true"></div>' + divider +
       '<aside class="mt-side-panel" id="mt-ask-' + safeId(sid) + '" data-sid="' + esc(sid) + '">' + sidePanelHtml(sid) + '</aside></div></div>';
+    mountAskDividers(pane);
     SPLIT_KIT.mount($('mt-lgrid'), $('mt-lhandle'), SPLIT);
     S.headHtml = S.footHtml = S.barHtml = S.filesHtml = S.prepHtml = null;
     paintLiveHead(); paintTurns(true); paintLiveFoot();

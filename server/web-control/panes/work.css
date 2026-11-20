@@ -347,3 +347,16 @@
     background-position: calc(100% - 14px) calc(var(--wk-chev-y) + 1px), calc(100% - 10px) calc(var(--wk-chev-y) + 1px); }
   .wk-stage:focus-visible { outline-offset: calc(-1 * var(--wk-tap)); }
 }
+
+/* Keep the divider within the embedded chat while the rest of the page scrolls normally. */
+#wk-chat-split:has(> .chat-divider-dock) {
+  display: flex; flex-direction: column; min-width: 0;
+  height: min(70vh, 36rem); height: min(70dvh, 36rem);
+}
+#wk-chat-split:has(> .chat-divider-dock) > #wk-part-chat {
+  flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain;
+}
+#wk-chat-split > #wk-composer.chat-divider-dock { flex: none; min-width: 0; }
+#wk-composer.chat-divider-dock[data-chat-size='focus'] > [data-chat-divider] { flex: 1; }
+#wk-composer.chat-divider-dock > :not([data-chat-divider]) { flex-shrink: 0; }
+#wk-composer.chat-divider-dock[data-chat-size='middle']:not([data-chat-drag]) { max-height: min(55%, var(--chat-dock-limit, 75dvh)); }

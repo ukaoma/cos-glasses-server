@@ -1218,6 +1218,8 @@
       var hist = $('wk-part-chat'); if (hist) hist.__html = hist.innerHTML;
     }
     SPLIT_KIT.mount(pane.querySelector('.wk-detail'), $('wk-handle'), DIVIDER);
+    var reply = $('wk-composer');
+    if (reply && W.chatDivider) W.chatDivider.mount(reply, { key: 'work-chat', label: 'Work chat reply area', frame: $('wk-chat-split'), scroller: $('wk-part-chat') });
     chatSyncComposer(it);
     if (!S.activity[it.wid] && !S.activityError[it.wid] && !S.activityLoading[it.wid]) {
       S.activityLoading[it.wid] = true;
@@ -2071,7 +2073,7 @@
   function chatSectionHtml(it) {
     return '<section class="wk-section wk-chat" id="wk-chat" aria-labelledby="wk-chat-h"><h2 class="wk-h2" id="wk-chat-h">Work chat</h2>' +
       '<p class="wk-muted">Describe the outcome. COS explains its plan and drafts assignments for this card’s sessions. You review the plan, then send it; COS Control on your Mac sends each one and their updates come back here.</p>' +
-      '<div id="wk-part-chat" class="wk-part wk-rounds">' + chatHistory(it) + '</div>' + (chatOffered() ? chatComposerHtml(it) : '') + '</section>';
+      '<div id="wk-chat-split"><div id="wk-part-chat" class="wk-part wk-rounds">' + chatHistory(it) + '</div>' + (chatOffered() ? chatComposerHtml(it) : '') + '</div></section>';
   }
   // The live bits of the composer, set in place so the text box (and the phone's keyboard) is never replaced.
   function chatSyncComposer(it) {

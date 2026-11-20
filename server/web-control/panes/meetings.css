@@ -395,3 +395,14 @@
   .mt-lgrid.split-side.split-sized { grid-template-columns: minmax(0, 1fr) 24px clamp(280px, var(--split-side-share, 30%), calc(100% - 404px)); }
   .mt-lgrid.split-side > .split-handle { display: flex; top: calc(62px + var(--safe-top, 0px)); height: calc(100dvh - 80px - var(--safe-top, 0px)); }
 }
+
+/* Keep the divider within the embedded chat while the rest of the page scrolls normally. */
+.mt-chat-split:has(> .chat-divider-dock) {
+  display: flex; flex-direction: column; min-width: 0;
+  height: min(70vh, 36rem); height: min(70dvh, 36rem);
+}
+.mt-chat-split:has(> .chat-divider-dock) > .mt-chat-history {
+  flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain;
+}
+.mt-chat-split > .mt-reply.chat-divider-dock { flex: none; min-width: 0; }
+.mt-reply.chat-divider-dock[data-chat-size='middle']:not([data-chat-drag]) { max-height: min(55%, var(--chat-dock-limit, 75dvh)); }
