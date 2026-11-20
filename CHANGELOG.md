@@ -1,6 +1,6 @@
 ## 7.0.64 - Adjustable chat reply areas
 
-Drag or tap the horizontal handle above the reply box to make more room for a conversation. The pinned COS thread and individual Messages remember the height you choose on this device.
+Drag or tap the horizontal handle above the reply box to make more room for a conversation. The pinned COS thread and individual Messages remember the height you choose on this device. Expand the composer for Model and Effort. The same gesture works in Today’s session sheet, Work chat, and Meeting Ask for live and saved meetings.
 
 ## 7.0.63 - Interactive checklists in Control Web Sessions
 
