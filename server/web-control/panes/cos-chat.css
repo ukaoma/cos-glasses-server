@@ -525,3 +525,8 @@ html.kb-rr .cc-composer[data-cos-form="chat"] { position: static; }
 @media (any-pointer: coarse) {
   .chat-divider-dock > [data-chat-divider] { height: 44px; min-height: 44px; }
 }
+
+/* Start with the reply field and its actions. Expanding reveals the optional model, effort and keyboard help. */
+.cc-composer.chat-divider-dock[data-chat-size='middle']:not(.menus-open) > .cc-foot { display: none; }
+html.focus .cc-composer.chat-divider-dock[data-cos-form='chat'][data-chat-size='full'] > .cc-foot { display: flex; }
+html.focus .cc-composer.chat-divider-dock[data-chat-size='full'] .cc-me { display: none; }
