@@ -129,6 +129,26 @@ describe('file cards (reader-media.js)', () => {
     expect(frame.src).toBe('')
     expect(t.blobs.filter(b => /html/.test(b.type)).length, 'only the fetched blob itself is HTML-typed').toBe(1)
   })
+  it.each([
+    ['sessions', ['claude', 's'], 'Return to chat'],
+    ['sessions', ['claude', 'other'], 'Close'],
+    ['today', [], 'Close'],
+    ['messages', ['cos'], 'Close'],
+  ])('HTML preview exit from %s/%s reads %s and restores its opener', (pane, args, expected) => {
+    const t = load()
+    t.W.parseRoute = () => ({ pane, args })
+    t.W.preview = { kindOf: () => 'html', clean: (f: unknown) => f, parts: () => [], render() {} }
+    t.slot([html])
+    t.W.readerMedia.mount(t.host, 'claude', 's')
+    const opener = named(t.host, 'Preview')
+    opener.click()
+    const exit = named(t.body, String(expected))
+    expect(t.document.activeElement).toBe(exit)
+    exit.click()
+    expect(t.W.readerMedia.isOpen()).toBe(false)
+    expect(t.document.activeElement).toBe(opener)
+    expect(t.opened).toHaveLength(0)
+  })
   it('Download is always typed application/octet-stream and named after the file', async () => {
     const t = load({ [html.id]: () => new t.Blob(['<h1>x</h1>'], { type: 'text/html' }), [docx.id]: () => new t.Blob(['PK'], { type: '' }) }); t.slot([html, docx])
     t.W.readerMedia.mount(t.host, 'claude', 's')

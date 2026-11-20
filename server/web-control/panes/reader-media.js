@@ -481,6 +481,13 @@
     if (pending && !pending.closed) { try { pending.location.href = url; return true; } catch (_e) { /* fall through */ } }
     return false;
   }
+  // Name the real host action even when an HTML prototype draws its own navigation.
+  function previewExit(scope, f) {
+    var route = W.parseRoute && W.parseRoute();
+    var inChat = f.kind === 'html' && route && route.pane === 'sessions' &&
+      route.args[0] === scope.provider && route.args[1] === scope.id;
+    return button(inChat ? 'Return to chat' : 'Close', function () { closeViewer(); });
+  }
   function fileViewer(scope, f, opener) {
     // Preview engine phase 1: with the shared viewer loaded, a sent file opens in it (Markdown rendered, code with line
     // numbers, CSV as a table, HTML full length with a per-open Run scripts). Without it, the 6.99.35 viewer below.
@@ -488,7 +495,7 @@
     var had = viewer; closeViewer(false, true);
     var el = element('div', 'rm-view'), head = element('div', 'rm-view-head'), body = element('div', 'rm-view-body'), acts = element('div', 'rm-view-acts');
     el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', f.type + ': ' + f.name);
-    var close = button('Close', function () { closeViewer(); });
+    var close = previewExit(scope, f);
     acts.appendChild(button('Download', function () { fetchFile(scope, f).then(function (b) { saveBlob(b, f.name); }, failure); }));
     acts.appendChild(close);
     head.appendChild(element('h2', 'rm-view-label', f.name)); head.appendChild(acts); el.appendChild(head); el.appendChild(body);
@@ -642,7 +649,7 @@
     var had = viewer; closeViewer(false, true);
     var el = element('div', 'rm-view'), head = element('div', 'rm-view-head'), body = element('div', 'rm-view-body'), acts = element('div', 'rm-view-acts');
     el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', f.type + ': ' + f.name);
-    var close = button('Close', function () { closeViewer(); });
+    var close = previewExit(scope, f);
     var v = viewer = { el: el, body: body, scope: scope, opener: opener, findOpener: findOpener, close: close, url: '', generation: 0 };
     if (W.preview.parts(f).indexOf('raw') >= 0) acts.appendChild(button('Download', function () { saveRaw(scope, f, function (err) { if (viewer === v) { var st = element('p', 'rm-status', W.preview.failWords(err)); st.setAttribute('role', 'status'); body.appendChild(st); } }); }));
     acts.appendChild(close);
