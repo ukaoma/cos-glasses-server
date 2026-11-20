@@ -1,6 +1,8 @@
-## 7.0.64 - Adjustable chat reply areas
+## 7.0.64 - Adjustable chat reply areas and phone approval returns
 
 Drag or tap the horizontal handle above the reply box to make more room for a conversation. The pinned COS thread and individual Messages remember the height you choose on this device. Expand the composer for Model and Effort. The same gesture works in Today’s session sheet, Work chat, and Meeting Ask for live and saved meetings.
+
+After COS confirms that a passkey message was sent or queued, the phone approval page returns to the conversation it came from. If delivery is uncertain, the page lets you check the conversation before trying again. HTML designs opened from a session also have a **Return to chat** button in the viewer.
 
 ## 7.0.63 - Interactive checklists in Control Web Sessions
 
