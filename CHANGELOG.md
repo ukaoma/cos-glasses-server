@@ -1,3 +1,7 @@
+## 7.0.67 - Compare plan usage and forecasts
+
+Open **Sessions → Usage** to compare your plan readings. Select a provider to see its reported usage, reset time, and forecast when enough current data is available.
+
 ## 7.0.66 - Jump to the latest COS message from the phone header
 
 Tap the down arrow beside Messages to jump to the newest reply from anywhere in the pinned COS conversation, including when the reply box is collapsed.
