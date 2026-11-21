@@ -81,7 +81,22 @@ describe('the Today summary on the web', () => {
     const noKeys = JSON.stringify(body.sessions.map((s: any) => ({ ...s, key: undefined })))
     expect(noKeys, 'no ids or folders outside the lookup key').not.toMatch(/aaaaaaaa|bbbbbbbb|secret/)
     await s.flush()
-    expect(s.els['today-story']!.innerHTML).toBe(esc(FRESH.text) + '<span class="story-when">Updated 6 min ago.</span>')
+    expect(s.els['today-story']!.innerHTML).toBe('<p class="story-lead">You are shipping the Today summary.</p><ul class="story-points"><li>Release QA waits on you to approve a publish.</li></ul><span class="story-when">Updated 6 min ago.</span>')
+  })
+  it('keeps names, versions, times and escaped titles together in a cached brief', async () => {
+    const text = 'One thing needs you. Dr. Lee reviews version 7.0.69 at 2:15 AM. The <draft> needs 2 hours.'
+    const s = story({ sessions: [WORKING], answer: () => ({ ...FRESH, text }) })
+    s.render(); await s.flush()
+    const html = s.els['today-story']!.innerHTML
+    expect(html).toContain('<li>Dr. Lee reviews version 7.0.69 at <strong>2:15 AM</strong>.</li>')
+    expect(html).toContain('<li>The &lt;draft&gt; needs <strong>2 hours</strong>.</li>')
+    expect(s.fns.BRIEF.view.text).toBe(text)
+  })
+  it('renders a quiet one-sentence brief without an empty list', async () => {
+    const s = story({ answer: () => ({ ...FRESH, text: 'Your calendar is clear.' }) })
+    s.render(); await s.flush()
+    expect(s.els['today-story']!.innerHTML).toContain('<p class="story-lead">Your calendar is clear.</p>')
+    expect(s.els['today-story']!.innerHTML).not.toContain('<ul')
   })
   it('a stale one says things moved once it is five minutes old, never on a summary from just now', async () => {
     const old = story({ sessions: [WORKING], answer: () => ({ ...FRESH, state: 'stale' }) })
@@ -181,7 +196,7 @@ describe('the Today summary on the web', () => {
   it('resetBrief (Settings toggled it) forgets the summary: the counts line shows and the next paint asks at once', async () => {
     const s = story({ sessions: [WORKING], answer: () => FRESH })
     s.render(); await s.flush()
-    expect(s.els['today-story']!.innerHTML).toContain(esc(FRESH.text))
+    expect(s.els['today-story']!.innerHTML).toContain('<li>Release QA waits on you to approve a publish.</li>')
     s.fns.resetBrief()
     s.render(); await s.flush()
     expect(s.posts).toHaveLength(2)
@@ -291,7 +306,7 @@ describe('7.0.5: a reconnect asks at once, once; Summaries per day in Settings',
     ;(s.fns.BRIEF as any).reconnect = true
     s.render(); await s.flush(); await s.flush()
     expect(s.posts.map(p => p.body.reason)).toEqual(['reconnect', undefined])
-    expect(s.els['today-story']!.innerHTML).toContain(esc(FRESH.text))
+    expect(s.els['today-story']!.innerHTML).toContain('<li>Release QA waits on you to approve a publish.</li>')
   })
   it('switched off: a reconnect is not a reason to ask early', async () => {
     const s = story({ sessions: [WORKING], answer: () => ({ state: 'off', text: '', enabled: false }) })

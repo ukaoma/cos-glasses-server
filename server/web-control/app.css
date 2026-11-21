@@ -294,6 +294,12 @@ html[data-story-size='large'] { --story-k: 1; }
 html[data-story-size='medium'] { --story-k: 0.85; }
 html[data-story-size='small'] { --story-k: 0.72; }
 .story { font: 400 max(17px, calc(24px * var(--story-k)))/1.28 var(--display); letter-spacing: -0.005em; margin: 26px 2px; text-wrap: pretty; max-width: 62ch; }
+.story-lead { margin: 0; overflow-wrap: anywhere; }
+.story-points { margin: .5em 0 0; padding: 0; list-style-type: disc; font: 400 max(17px, .82em)/1.45 var(--body); letter-spacing: 0; }
+.story-points li { margin-inline-start: 1.1em; padding: .37em 0 .37em .12em; list-style-position: outside; overflow-wrap: anywhere; }
+.story-points li + li { border-top: 1px solid var(--row-border); }
+.story-points li::marker { color: var(--accent); font-size: .75em; }
+.story strong { font-weight: 650; }
 /* The Today summary's quiet age line (app.js briefWhen). */
 .story-when { display: block; margin-top: 10px; font: 400 14px/1.35 var(--body); letter-spacing: 0; color: var(--sub); }
 /* Today round 2: "Ask about this" under the summary, the COS chat composer (panes/cos-chat.css) laid flat in the page. */

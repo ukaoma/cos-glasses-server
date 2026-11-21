@@ -1,0 +1,88 @@
+// Render the real Today route with isolated responses. Set QA_OUTPUT to save screenshots.
+import assert from 'node:assert/strict';
+import { mkdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const { webkit, chromium, expect } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright/test');
+const assets = fileURLToPath(new URL('../server/web-control/', import.meta.url));
+const origin = 'http://127.0.0.1:18987';
+const summary = 'One thing needs you, and three more can wait until tomorrow. Dr. Lee is waiting for your reply on the 2:15 AM schedule. Two sessions finished review. The phone build is ready for you to test.';
+const mime = { '.css': 'text/css', '.js': 'text/javascript', '.html': 'text/html', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const fixtures = {
+  '/api/web-session/status': {authenticated: true, serverName: 'Test Mac'},
+  '/api/health': {status: 'ok', features: {durableQueryJobs: true}},
+  '/api/models': {options: [], capabilities: {durableQueryJobs: {enabled: true}}},
+  '/api/agent-sessions': {sessions: []}, '/api/work-board/your-move': {items: []},
+  '/api/web-bridge/memories': {details: {learningToReview: 0}},
+  '/api/welcome-context': {}, '/api/meetings/live-chunks': {sessions: []},
+  '/api/inbox/summary': {unread: 0, waiting: 0}
+};
+const output = process.env.QA_OUTPUT;
+if (output) await mkdir(output, {recursive: true});
+async function run(browser, name, width, height, touch) {
+  const ctx = await browser.newContext({viewport: {width,height}, screen: {width,height}, hasTouch: touch, isMobile: touch, serviceWorkers: 'block'});
+  try {
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', err => errors.push(err.message));
+    let brief = {text: summary, at: new Date(Date.now()-360000).toISOString(), state: 'stale'};
+    let briefReads = 0;
+    await ctx.route('**/*', async route => {
+      const u = new URL(route.request().url());
+      if (u.origin !== origin) return route.abort();
+      if (u.pathname === '/api/events') return route.fulfill({status: 204});
+      if (u.pathname === '/api/today/brief') { briefReads++; return route.fulfill({json: brief}); }
+      if (u.pathname.startsWith('/api/')) return route.fulfill({json: fixtures[u.pathname] || {}});
+      if (!u.pathname.startsWith('/control/')) return route.fulfill({status: 404});
+      const file = path.resolve(assets, u.pathname.slice(9) || 'index.html');
+      if (!file.startsWith(assets)) return route.fulfill({status: 404});
+      try { return await route.fulfill({body: await readFile(file), contentType: mime[path.extname(file)] || 'application/octet-stream'}); }
+      catch { return route.fulfill({status: 404}); }
+    });
+    await page.goto(origin + '/control/#/today');
+    const story = page.locator('#today-story');
+    await expect(story.locator('li')).toHaveCount(3);
+    await expect(story.locator('.story-when')).toContainText('Things have moved since');
+    await expect(story.locator('li').first()).toHaveText('Dr. Lee is waiting for your reply on the 2:15 AM schedule.');
+    assert.equal(await story.locator('p,li').allTextContents().then(rows=>rows.join(' ')), summary);
+    const draft = page.locator('#today-ask-input');
+    if (output) { await page.evaluate(()=>window.scrollTo(0,0)); await page.screenshot({path: path.join(output,name+'.png')}); }
+    await draft.fill('Keep my question');
+    for (const size of ['small','medium','large']) {
+      await page.locator('html').evaluate((el,v)=>el.dataset.storySize=v,size);
+      await expect(story.getByRole('list')).toBeVisible();
+      assert(await story.evaluate(el=>[el,...el.querySelectorAll('p,li')].every(node=>node.scrollWidth<=node.clientWidth+1)), name+' '+size);
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1), name+' page width');
+    }
+    if (name === 'open-duo') {
+      await page.setViewportSize({width:382,height:557});
+      await expect(draft).toHaveValue('Keep my question');
+      await expect(story.locator('li')).toHaveCount(3);
+      await page.setViewportSize({width,height});
+    }
+    await page.emulateMedia({colorScheme:'dark'});
+    brief = {...brief, text: 'The review for '+ 'ExtendedTitle'.repeat(18)+' is ready. The estimate is 3.5 hours.', state:'fresh'};
+    await page.locator('#today-refresh').click();
+    await expect(story.locator('li')).toHaveText(['The estimate is 3.5 hours.']);
+    assert(await story.evaluate(el=>el.scrollWidth<=el.clientWidth+1), name+' long title');
+    await expect(draft).toHaveValue('Keep my question');
+    await story.evaluate(el => el.style.fontSize = '200%');
+    assert(await story.evaluate(el=>el.scrollWidth<=el.clientWidth+1), name+' enlarged text');
+    brief = {...brief, text:'Your calendar is clear.'};
+    await page.reload();
+    await expect(story.locator('p')).toHaveText(brief.text);
+    await expect(story.locator('ul')).toHaveCount(0);
+    brief = {text:'',state:'off'};
+    await page.reload();
+    await expect(story).toContainText('No agents are running');
+    await expect(story.locator('ul')).toHaveCount(0);
+    assert(briefReads>=4);
+    assert.deepEqual(errors,[]);
+    console.log(name,width,height,'pass');
+  } finally { await ctx.close(); }
+}
+for (const [engine, rows] of [[webkit,[['folded-duo',382,557],['folded-narrow',274,557],['open-duo',951,669],['open-short',951,539],['slab-iphone',390,844]]],[chromium,[['desktop',1440,900]]]]) {
+  const browser = await engine.launch(engine === chromium ? {channel:'chrome'} : {});
+  try { for (const [name,w,h] of rows) await run(browser,name,w,h,engine===webkit); }
+  finally { await browser.close(); }
+}

@@ -2237,17 +2237,51 @@
     if (h > BRIEF.heldPx) BRIEF.heldPx = h;
     el.style.minHeight = BRIEF.heldPx ? BRIEF.heldPx + 'px' : '';
   }
+  // Keep the same plain text for Ask and for older cached briefs. Only the visual
+  // reading order changes. Quoted titles, version numbers and clock times stay intact.
+  function storyMarkup(text, when) {
+    var sentences = typeof Intl.Segmenter === 'function'
+      ? Array.from(new Intl.Segmenter('en', { granularity: 'sentence' }).segment(text), function (s) { return s.segment; })
+      : text.match(/[\s\S]+?(?:[.!?]+[”’"')]*(?=\s|$)|$)/g) || [text];
+    var parts = [];
+    sentences.forEach(function (part) {
+      part = part.trim();
+      if (!part) return;
+      var last = parts[parts.length - 1] || '';
+      if (/\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|e\.g|i\.e)\.$/i.test(last) ||
+          (/(?:^|\s)(?:[A-Z]\.)+$/.test(last) && !/\b[AP]\.M\.$/.test(last)) ||
+          (/\b[ap]\.m\.$/i.test(last) && /^[a-z]/.test(part))) {
+        parts[parts.length - 1] += ' ' + part;
+      } else parts.push(part);
+    });
+    function emphasis(line) {
+      // Emphasise a time, deadline or counted item in place, escaping every text fragment.
+      var facts = /\b(?:\d{1,2}:\d{2}(?:\s?[ap]\.?m)?|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|tomorrow|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2}\b|(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:sessions?|agents?|replies|items?|hours?|minutes?|days?|things?|tests?|meetings?|cards?)\b|\d+(?:\.\d+)?%)/gi;
+      var out = '', end = 0;
+      line.replace(facts, function (match, at) {
+        out += esc(line.slice(end, at)) + '<strong>' + esc(match) + '</strong>';
+        end = at + match.length;
+        return match;
+      });
+      return out + esc(line.slice(end));
+    }
+    var lead = '<p class="story-lead">' + emphasis(parts.shift() || '') + '</p>';
+    var list = parts.length ? '<ul class="story-points">' + parts.map(function (part) {
+      return '<li>' + emphasis(part) + '</li>';
+    }).join('') + '</ul>' : '';
+    return lead + list + '<span class="story-when">' + esc(when) + '</span>';
+  }
   // T1 spec 3: Today repaints on every session move; the same words are not written again (no reflow, no aria-live
   // re-announcement). Only the age line under a summary moves on.
   function storyWrite(el, kind, text, when) {
     if (BRIEF.shownEl !== el || BRIEF.shownKind !== kind || BRIEF.shownText !== text) {
-      if (kind === 'brief') el.innerHTML = esc(text) + '<span class="story-when">' + esc(when) + '</span>';
+      if (kind === 'brief') el.innerHTML = storyMarkup(text, when);
       else el.textContent = text;
       BRIEF.shownEl = el; BRIEF.shownKind = kind; BRIEF.shownText = text;
     } else if (kind === 'brief') {
       var w = typeof document !== 'undefined' && document.querySelector ? document.querySelector('#today-story .story-when') : null;
       if (w) { if (w.textContent !== when) w.textContent = when; }
-      else el.innerHTML = esc(text) + '<span class="story-when">' + esc(when) + '</span>';
+      else el.innerHTML = storyMarkup(text, when);
     }
     storyHold(el);
   }
