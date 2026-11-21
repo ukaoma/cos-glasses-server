@@ -86,7 +86,7 @@ describe('the closed row and the estimate', () => {
   })
   it('the estimate is labelled by the client and carries its arithmetic: 96% in 6 days 11.5 hours of 7 days', () => {
     expect(planLine(codexWeek(96), NOW, TZ).estimate).toMatchObject({
-      text: "At this week's average pace, Codex reaches its limit about 4:30 PM, before it resets tonight 10:31 PM.",
+      text: "At this week's average pace, Codex reaches its limit around Sat 4:32 PM, before it resets tonight 10:31 PM.",
       arithmetic: 'Worked out from 96% used in 6 days 11.5 hours of 7 days, about 0.6% an hour.' })
   })
   it('forecasts off the recorded observation, independently of the rounded elapsed value and of when the page opens', () => {
@@ -127,6 +127,11 @@ describe('the closed row and the estimate', () => {
     ] } })
     expect(planLine(entry, NOW, TZ, true)).toMatchObject({ usedPct: 12, estimate: { forecast: { elapsedPct: 30, projectedUsedPct: 40, limitAt: null } } })
     expect(planLine(entry, NOW, TZ, false)).toMatchObject({ usedPct: null, estimate: null })
+  })
+  it('uses daily pace for slow Cursor billing windows, including a positive rate below display precision', () => {
+    const day = 86_400_000, start = NOW - 2 * day, end = start + 30 * day
+    expect(estimateFor('Cursor', 1, start, end, NOW, TZ, 'billing period')!.arithmetic).toContain('about 0.5% per day')
+    expect(estimateFor('Cursor', 0.01, start, end, NOW, TZ, 'billing period')!.arithmetic).toContain('less than 0.1% per day')
   })
   it('no estimate in the first 12 hours, for a failed or ended reading, at the limit, or for Cursor; under pace it says so', () => {
     const start = Date.parse('2026-11-08T04:31:03Z'), reset = Date.parse('2026-11-15T04:31:03Z')

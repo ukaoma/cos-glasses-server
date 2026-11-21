@@ -305,6 +305,12 @@ describe('Compare plans tap-through and Sessions companion', () => {
       expect(detail).toContain('<svg')
       expect(detail).toContain('stroke-dasharray')
       expect(detail).toContain(explanation)
+      if (provider === 'codex') {
+        const label = pane.lines.find(l => l.provider === 'codex')!.estimate!.forecast!.limitLabel
+        expect(label).toBeTruthy()
+        expect(detail).toContain('Est. limit ' + label)
+        expect(detail).toContain('reaches its limit around ' + label)
+      }
       expect(detail).toContain('Worked out from')
       t.click('up-back')
       expect(t.el().innerHTML).not.toContain('<svg')

@@ -172,7 +172,7 @@
     if (left === 0) return 'Est. limit at reset';
     return left > 0 && left < 1 ? 'Under 1% left at reset' : 'About ' + Math.round(left) + '% left at reset';
   }
-  function forecastLabel(f) { return f.limitAt ? 'Est. limit ' + atTime(f.limitAt) : room(f); }
+  function forecastLabel(f) { return f.limitAt ? 'Est. limit ' + (f.limitLabel || atTime(f.limitAt)) : room(f); }
   function plot(line, f) {
     var start = Date.parse(line.windowStart), reset = Date.parse(line.resetsAt);
     if (!(reset > start)) return '';

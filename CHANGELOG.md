@@ -1,3 +1,7 @@
+## 7.0.68-preview.1 - Plan forecast labels
+
+The comparison and its forecast use the same estimated limit time. Cursor shows its average daily plan usage.
+
 ## 7.0.67 - Compare plan usage and forecasts
 
 Open **Sessions → Usage** to compare your plan readings. Select a provider to see its reported usage, reset time, and forecast when enough current data is available.
