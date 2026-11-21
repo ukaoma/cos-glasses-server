@@ -1,6 +1,8 @@
-## 7.0.69 - Queue a message with your phone passkey
+## 7.0.69 - Queue with passkey and full-screen COS chat on the open Duo
 
 While a session is working, open its message actions and choose **Queue with passkey**. Review the words and destination on your phone, confirm with your passkey, and return to the same session. The signed message takes its place alongside other queued messages. If its approval expires before delivery, the queue asks for a fresh approval.
+
+On the open Duo, tap **Full screen** in the COS thread to hide Recent messages and the navigation rail. **Jump to latest** stays in the header. **Exit full screen** brings back your list with your draft in place.
 
 ## 7.0.68 - Compare plans in Sessions
 

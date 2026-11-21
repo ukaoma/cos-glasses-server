@@ -10355,25 +10355,35 @@
   // The COS thread fills the screen: the top bar, the way-you-came line and the chat's own header go, the folded Duo's
   // strip keeps its width but holds only the round controls (leave, the newest line), and the composer folds Model and
   // Effort into one line. It is a class on <html>, never a route change: nothing reloads, the draft stays in its box,
-  // and the first card he can see stays where it was (cos-chat.js holdPlace). Below 600 px only in this piece (the open
-  // Duo's direction C is the next piece); folding past 600 px keeps the choice, and folding back shows it again. One tap
+  // and the first card he can see stays where it was (cos-chat.js holdPlace). On a split touch screen the navbar keeps Latest and the full-screen toggle within reach. One tap
   // leaves (the stack's first control, or Escape). Kept for this tab only.
   var FOCUS = { on: false };
   var FOCUS_MQ = '(max-width: 599px)';
+  var OPEN_CHAT_MQ = '(min-width: 860px) and (any-pointer: coarse)';
+  function openChatFits() { return !!(window.matchMedia && window.matchMedia(OPEN_CHAT_MQ).matches); }
   function focusWhere() {
     var r = parseRoute();
-    return r.pane === 'messages' && r.args[0] === 'cos' && !r.args[1];
+    return r.pane === 'messages' && ((r.args[0] === 'cos' && !r.args[1]) || (!r.args.length && openChatFits() && !!$('msg-right')));
   }
   function focusFits() { try { return !!(window.matchMedia && window.matchMedia(FOCUS_MQ).matches); } catch (_e) { return false; } }
   function focusSync() {
-    var here = focusWhere() && focusFits(), on = FOCUS.on && here;
+    var here = focusWhere(), folded = here && focusFits(), open = here && openChatFits();
+    var on = FOCUS.on && (folded || open);
     var de = document.documentElement;
     if (de.classList.contains('focus') !== on) de.classList.toggle('focus', on);
     var enter = $('focus-enter'), stack = $('focus-stack');
     var latest = $('topbar-latest');
-    if (latest) latest.classList.toggle('hidden', !here || on);
-    if (enter) enter.classList.toggle('hidden', !here || on);
-    if (stack) stack.hidden = !on;
+    if (latest) latest.classList.toggle('hidden', !folded || on);
+    if (enter) enter.classList.toggle('hidden', !folded || on);
+    if (stack) stack.hidden = !(folded && on);
+    var actions = $('nav-chat-actions'), toggle = $('nav-chat-focus');
+    if (actions) actions.hidden = !open;
+    if (toggle && open) {
+      var label = on ? 'Exit full screen' : 'Full screen';
+      toggle.setAttribute('aria-label', label);
+      toggle.querySelector('span').textContent = label;
+      toggle.querySelector('use').setAttribute('href', on ? '#i-collapse' : '#i-expand');
+    }
     return on;
   }
   function focusSet(on) {
@@ -10384,20 +10394,23 @@
     if (chat && typeof chat.holdPlace === 'function') chat.holdPlace(flip); else flip();
     try { if (on) sessionStorage.setItem('cos.focus', '1'); else sessionStorage.removeItem('cos.focus'); } catch (_e) { /* this tab only, best effort */ }
     // Focus follows the control he used: entering puts it on Leave, leaving puts it back on the enter control.
-    var to = $(on ? 'focus-leave' : 'focus-enter');
+    var to = $(openChatFits() ? 'nav-chat-focus' : on ? 'focus-leave' : 'focus-enter');
     if (to && to.focus && (!to.classList || !to.classList.contains('hidden'))) { try { to.focus({ preventScroll: true }); } catch (_e) { to.focus(); } }
   }
   try { FOCUS.on = sessionStorage.getItem('cos.focus') === '1'; } catch (_e) { FOCUS.on = false; }
   window.COSWeb.onRoute(function () { focusSync(); });
   // Fold and unfold: the class follows the width, and the first card he can see is held across that flip too.
   function focusResync() { var chat = window.COSWeb.cosChat; if (chat && typeof chat.holdPlace === 'function') chat.holdPlace(focusSync); else focusSync(); }
-  try { var focusMql = window.matchMedia(FOCUS_MQ); if (focusMql.addEventListener) focusMql.addEventListener('change', focusResync); } catch (_e) { /* no matchMedia: never shown */ }
+  try { [FOCUS_MQ, OPEN_CHAT_MQ].forEach(function (query) {
+    var mq = window.matchMedia(query); if (mq.addEventListener) mq.addEventListener('change', focusResync);
+  }); } catch (_e) { /* no matchMedia: never shown */ }
   document.addEventListener('click', function (e) {
     var t = e.target && e.target.closest ? e.target.closest('[data-focus]') : null;
     if (!t) return;
     var act = t.getAttribute('data-focus');
     if (act === 'enter') focusSet(true);
     else if (act === 'leave') focusSet(false);
+    else if (act === 'toggle') focusSet(!FOCUS.on);
     else if (act === 'newest') { var chat = window.COSWeb.cosChat; if (chat && typeof chat.latest === 'function') chat.latest(); }
   });
   document.addEventListener('keydown', function (e) {

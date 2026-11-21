@@ -272,6 +272,44 @@ async function run(engine, size, touch) {
       await input.fill('Keep my ' + route + ' draft');
       const draft = await input.inputValue();
       await input.blur();
+      if (pinned && touch && size.width >= 860) {
+        const navbar = page.locator('#navbar');
+        const full = navbar.getByRole('button', {name:'Full screen', exact:true});
+        const latest = navbar.getByRole('button', {name:'Jump to latest'});
+        const recent = page.locator('#msg-left'), divider = page.locator('#msg-handle');
+        const rail = page.locator('.rail');
+        await expect(recent).toBeVisible();
+        await expect(full).toBeVisible();
+        await expect(form.locator('[data-cos="latest"]')).toHaveCount(0);
+        await expect(page.locator('.cc-latest-row')).toBeHidden();
+        if (process.env.QA_OPEN_SCREENSHOT) await page.screenshot({path:process.env.QA_OPEN_SCREENSHOT.replace('.png','-split.png')});
+        const listWidth = (await recent.boundingBox()).width;
+        const oldWidth = (await anchor.boundingBox()).width;
+        const mark = await anchor.evaluate(feed => {
+          const card = [...feed.querySelectorAll('[data-hist]')].find(el => el.getBoundingClientRect().bottom > feed.getBoundingClientRect().top);
+          return card && {id:card.getAttribute('data-hist'), top:card.getBoundingClientRect().top};
+        });
+        await press(full);
+        await expect(recent).toBeHidden(); await expect(divider).toBeHidden(); await expect(rail).toBeHidden();
+        assert.ok((await anchor.boundingBox()).width > oldWidth + 200);
+        if (mark) {
+          const card = anchor.locator('[data-hist="'+mark.id+'"]');
+          assert.ok(Math.abs((await card.boundingBox()).y-mark.top)<3,'Full screen moved the reading anchor');
+        }
+        await expect(input).toHaveValue(draft);
+        const rect = await latest.evaluate(el => {
+          const r=el.getBoundingClientRect(), x=r.x+r.width/2, y=r.y+r.height/2;
+          return el.contains(document.elementFromPoint(x,y)) && y<70 ? {x,y}:null;
+        });
+        assert.ok(rect, 'Latest must be tappable in the header while reading history');
+        await page.touchscreen.tap(rect.x,rect.y);
+        await expect.poll(() => anchor.evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight)).toBeLessThan(3);
+        if (process.env.QA_OPEN_SCREENSHOT) await page.screenshot({path:process.env.QA_OPEN_SCREENSHOT});
+        await press(navbar.getByRole('button',{name:'Exit full screen'}));
+        await expect(rail).toBeVisible(); await expect(divider).toBeVisible(); await expect(recent).toBeVisible();
+        assert.equal((await recent.boundingBox()).width,listWidth);
+        await expect(input).toHaveValue(draft);
+      }
       const natural = await h();
       const naturalReader = await metrics();
       await press(handle);
@@ -489,6 +527,7 @@ await run(webkit, { width: 274, height: 557 }, true);
 await run(webkit, { width: 382, height: 557 }, true);
 await run(webkit, { width: 449, height: 797 }, true);
 await run(webkit, { width: 951, height: 539 }, true);
+await run(webkit, { width: 951, height: 669 }, true);
 await run(chromium, { width: 1057, height: 744 }, false);
 await run(chromium, { width: 1119, height: 787 }, false);
 await run(chromium, { width: 1440, height: 900 }, false);

@@ -439,6 +439,7 @@
       $('msg-left').innerHTML = html;
       var chatShown = current[0] === 'cos' || (current[0] !== 'all' && cos.wide());
       cos.mount($('msg-right'), chatShown);
+      if (W.focus) W.focus.sync();
       if (current[0] === 'cos') W.setCrumb('COS');
     } else pane.innerHTML = html;
     if (focus) { var input = $('msg-q'); if (input) { input.focus(); try { input.setSelectionRange(caret, caret); } catch (_e) {} } }

@@ -25,7 +25,7 @@ class Cls { set = new Set<string>(); contains = (c: string) => this.set.has(c); 
 class Node0 { classList = new Cls(); hidden = false; focused = 0; focus() { this.focused++; doc.activeElement = this } }
 let doc: any
 
-function controller(o: { route?: { pane: string; args: string[] }; narrow?: boolean; stored?: string | null; noChat?: boolean; sheetOpen?: boolean } = {}) {
+function controller(o: { route?: { pane: string; args: string[] }; narrow?: boolean; touch?: boolean; stored?: string | null; noChat?: boolean; sheetOpen?: boolean } = {}) {
   const de = new Node0(), enter = new Node0(), leave = new Node0(), stack = new Node0(), sheet = new Node0()
   enter.classList.add('hidden'); stack.hidden = true
   if (!o.sheetOpen) sheet.classList.add('hidden')
@@ -34,13 +34,14 @@ function controller(o: { route?: { pane: string; args: string[] }; narrow?: bool
   const ids: Record<string, Node0> = { 'focus-enter': enter, 'focus-leave': leave, 'focus-stack': stack, 'ask-sheet': sheet }
   let route = o.route ?? { pane: 'messages', args: ['cos'] }
   let narrow = o.narrow ?? true
-  const mqListeners: Array<() => void> = []
+  const mqListeners = new Map<string, () => void>()
+  const matches = (q: string) => q === '(max-width: 599px)' ? narrow : !narrow && !!o.touch
   const store = new Map<string, string>(); if (o.stored != null) store.set('cos.focus', o.stored)
   const routeHooks: Array<() => void> = []
   const holds: number[] = [], latest: number[] = []
   const chat = o.noChat ? undefined : { holdPlace: (flip: () => void) => { holds.push(1); flip() }, latest: () => { latest.push(1) } }
   const window: any = {
-    matchMedia: (q: string) => ({ get matches() { return q === '(max-width: 599px)' ? narrow : false }, addEventListener: (_t: string, fn: () => void) => { mqListeners.push(fn) } }),
+    matchMedia: (q: string) => ({ get matches() { return matches(q) }, addEventListener: (_t: string, fn: () => void) => { mqListeners.set(q, fn) } }),
     COSWeb: { cosChat: chat, onRoute: (fn: () => void) => { routeHooks.push(fn) } },
   }
   const sessionStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) }, removeItem: (k: string) => { store.delete(k) } }
@@ -49,7 +50,7 @@ function controller(o: { route?: { pane: string; args: string[] }; narrow?: bool
   const fire = (t: string, e: any) => (listeners[t] ?? []).forEach(fn => fn(e))
   const tap = (act: string) => fire('click', { target: { closest: (s: string) => (s === '[data-focus]' ? { getAttribute: () => act } : null) } })
   const go = (r: { pane: string; args: string[] }) => { route = r; routeHooks.forEach(fn => fn()) }
-  const fold = (n: boolean) => { narrow = n; mqListeners.forEach(fn => fn()) }
+  const fold = (n: boolean) => { const old = Array.from(mqListeners.keys()).map(matches); narrow = n; Array.from(mqListeners).forEach(([q, fn], i) => { if (old[i] !== matches(q)) fn() }) }
   routeHooks.forEach(fn => fn())   // the first route() at load
   return { de, enter, leave, stack, store, holds, latest, tap, go, fold, fire, api: window.COSWeb.focus, doc }
 }
@@ -62,7 +63,7 @@ describe('focus mode: where it is offered', () => {
     expect(h.stack.hidden).toBe(true)
     expect(on(h)).toBe(false)
   })
-  it('nowhere else, and not from 600 px (the open Duo is the next piece)', () => {
+  it('the phone controls stay out of other routes and desktop layouts', () => {
     for (const route of [{ pane: 'messages', args: [] }, { pane: 'messages', args: ['cos', 'fi_9'] }, { pane: 'sessions', args: [] }, { pane: 'today', args: [] }]) {
       expect(controller({ route }).enter.classList.contains('hidden'), JSON.stringify(route)).toBe(true)
     }
@@ -132,7 +133,17 @@ describe('focus mode: other panes and the fold', () => {
     h.go({ pane: 'messages', args: ['cos'] })
     expect(on(h)).toBe(true)
   })
-  it('folding open past 600 px drops the class, folding shut brings it back, each through the hold', () => {
+  it('keeps a focused thread open when unfolded on a touch device', () => {
+    const h = controller({ touch: true })
+    h.tap('enter'); h.fold(false)
+    expect(on(h)).toBe(true)
+    expect(h.stack.hidden).toBe(true)
+    h.tap('toggle')
+    expect(on(h)).toBe(false)
+    h.fold(true)
+    expect(h.enter.classList.contains('hidden')).toBe(false)
+  })
+  it('changing to a desktop viewport drops the class, folding shut brings it back, each through the hold', () => {
     const h = controller()
     h.tap('enter')
     h.fold(false)

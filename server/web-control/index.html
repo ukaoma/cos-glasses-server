@@ -201,6 +201,10 @@
         <button type="button" class="nav-btn" id="nav-back" title="Go back one step"><svg class="icon"><use href="#i-back"/></svg><span>Back</span></button>
         <ol class="crumbs" id="crumbs"></ol>
         <span class="grow"></span>
+        <div id="nav-chat-actions" class="nav-chat-actions" hidden>
+          <button type="button" class="nav-btn" data-focus="newest" aria-controls="msg-right" aria-label="Jump to latest"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><span>Jump to latest</span></button>
+          <button type="button" class="nav-btn" id="nav-chat-focus" aria-controls="msg-right" data-focus="toggle" aria-label="Full screen"><svg class="icon" aria-hidden="true"><use href="#i-expand"/></svg><span>Full screen</span></button>
+        </div>
       </nav>
       <header class="topbar" id="topbar">
         <div class="topbar-left">
