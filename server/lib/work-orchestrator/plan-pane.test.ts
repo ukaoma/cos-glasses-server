@@ -85,9 +85,48 @@ describe('the closed row and the estimate', () => {
     expect(planPane([claudeWeek(80, '2026-11-16T08:00:00Z'), codexWeek(30), blank('cursor')], NOW, TZ).closest).toBe('claude')
   })
   it('the estimate is labelled by the client and carries its arithmetic: 96% in 6 days 11.5 hours of 7 days', () => {
-    expect(planLine(codexWeek(96), NOW, TZ).estimate).toEqual({
+    expect(planLine(codexWeek(96), NOW, TZ).estimate).toMatchObject({
       text: "At this week's average pace, Codex reaches its limit about 4:30 PM, before it resets tonight 10:31 PM.",
       arithmetic: 'Worked out from 96% used in 6 days 11.5 hours of 7 days, about 0.6% an hour.' })
+  })
+  it('forecasts off the recorded observation, independently of the rounded elapsed value and of when the page opens', () => {
+    const start = Date.parse('2026-11-08T04:31:03Z'), end = Date.parse('2026-11-15T04:31:03Z')
+    const readAt = start + 4 * 24 * 3_600_000
+    const reading = codexWeek(69, { observedAt: readAt })
+    const atRead = planLine(reading, readAt, TZ), reopened = planLine(reading, readAt + 15 * 60_000, TZ)
+    const data = reopened.estimate!.forecast!
+    expect(data).toEqual(atRead.estimate!.forecast)
+    expect(data.elapsedPct).toBeCloseTo(4 / 7 * 100, 9)
+    expect(data.elapsedPct).not.toBe(reopened.gonePct)
+    expect(data.projectedUsedPct).toBeCloseTo(69 * 7 / 4, 9)
+    expect(Date.parse(data.limitAt!)).toBeCloseTo(start + (readAt - start) * 100 / 69, -1)
+    expect(Date.parse(data.limitAt!)).toBeLessThan(end)
+  })
+  it('retains the actual reading, withholds its forecast when stale, and distinguishes reaching the cap exactly at reset', () => {
+    const sample = codexWeek(23, { observedAt: NOW - 3 * 3_600_000 })
+    expect(planLine(sample, NOW, TZ)).toMatchObject({ state: 'older', usedPct: 23, estimate: null })
+    const hour = 3_600_000, start = NOW - 24 * hour, end = NOW + 24 * hour
+    expect(estimateFor('Codex', 50, start, end, NOW, TZ)!.forecast).toEqual({ elapsedPct: 50, projectedUsedPct: 100, limitAt: null })
+    expect(estimateFor('Codex', 0, start, end, NOW, TZ)).toBeNull()
+    expect(estimateFor('Codex', 50, start, end, NOW, TZ, 'week', NOW + hour)).toBeNull()
+    expect(estimateFor('Codex', 50, start, NOW, NOW, TZ)).toBeNull()
+    expect(estimateFor('Codex', NaN, start, end, NOW, TZ)).toBeNull()
+  })
+  it('preserves fractional provider use in the projected rate while keeping the rounded display percentage', () => {
+    const h = 3_600_000, reading = codexWeek(45.4)
+    reading.reading!.windows[0]!.resetsAt = new Date(NOW + 84 * h).toISOString()
+    expect(planLine(reading, NOW, TZ)).toMatchObject({ usedPct: 45, estimate: { forecast: {
+      elapsedPct: 50, projectedUsedPct: 90.8, limitAt: null,
+    } } })
+  })
+  it('uses Cursor’s actual billing window and higher bucket when projecting the capacity left at reset', () => {
+    const day = 86_400_000
+    const entry = blank('cursor', { observedAt: NOW, reading: { available: true, allowed: true, plan: 'pro', windows: [
+      { kind: 'auto', usedPct: 12, resetsAt: new Date(NOW + 21 * day).toISOString(), durationMins: 30 * 1440 },
+      { kind: 'api', usedPct: 5, resetsAt: new Date(NOW + 21 * day).toISOString(), durationMins: 30 * 1440 },
+    ] } })
+    expect(planLine(entry, NOW, TZ, true)).toMatchObject({ usedPct: 12, estimate: { forecast: { elapsedPct: 30, projectedUsedPct: 40, limitAt: null } } })
+    expect(planLine(entry, NOW, TZ, false)).toMatchObject({ usedPct: null, estimate: null })
   })
   it('no estimate in the first 12 hours, for a failed or ended reading, at the limit, or for Cursor; under pace it says so', () => {
     const start = Date.parse('2026-11-08T04:31:03Z'), reset = Date.parse('2026-11-15T04:31:03Z')

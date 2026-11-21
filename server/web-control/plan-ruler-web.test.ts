@@ -1,6 +1,6 @@
 /**
  * 7.0.41 (U1; Miles 2026-11-14 12:16, "Collapsed, tap to open"): the plan ruler at the top of Sessions > Usage. Runs the
- * REAL panes/plan-ruler.js in a vm with a small fake DOM. Pinned: closed by default; the closed row shows the tool closest
+ * REAL panes/plan-ruler.js in a vm with a small fake DOM. Pinned: Compare plans opens by default; a saved collapsed row shows the tool closest
  * to its limit with its ruler and the rest in quiet words; a failed, paused or missing reading draws no ruler (never 0%);
  * numbers are hidden while reading; the tap opens it and this device remembers; Refresh asks for a fresh read; a refresh
  * keeps the same rows (so the same height); the element is put back at the top of the Usage box after each repaint.
@@ -20,6 +20,7 @@ const SOURCE = readFileSync(join(HERE, 'panes', 'plan-ruler.js'), 'utf8')
 const flush = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise(r => setTimeout(r, 0)) }
 
 class FakeEl {
+  isConnected = false; style = { minHeight: '' }; getBoundingClientRect() { return { height: 200 } }
   className = ''; id = ''; innerHTML = ''; parentNode: FakeEl | null = null; children: FakeEl[] = []; attrs: Record<string, string> = {}
   listeners: Record<string, Function[]> = {}; focused = 0
   classList = { set: new Set<string>(), toggle: (c: string, on: boolean) => { if (on) this.classList.set.add(c); else this.classList.set.delete(c) }, contains: (c: string) => this.classList.set.has(c) }
@@ -29,23 +30,37 @@ class FakeEl {
   insertBefore(el: FakeEl, ref: FakeEl | null) { this.children = this.children.filter(c => c !== el); const i = ref ? this.children.indexOf(ref) : -1; this.children.splice(i < 0 ? 0 : i, 0, el); el.parentNode = this }
   removeChild(el: FakeEl) { this.children = this.children.filter(c => c !== el); el.parentNode = null }
   contains(x: any) { return x && x.__inside === this }
+  querySelectorAll(selector: string) {
+    if (selector !== '[data-plan-provider]') return []
+    return [...this.innerHTML.matchAll(/data-plan-provider="([^"]+)"/g)].map(m => ({
+      getAttribute: () => m[1], focus: () => { this.focused++ },
+    }))
+  }
   querySelector(sel: string) { const self = this; return { focus() { self.focused++ }, sel } }
 }
 
-function load(stored: Record<string, string> = {}) {
+function load(stored: Record<string, string> = {}, now: () => number = Date.now) {
   const calls: string[] = []
   let answer: (v: unknown) => void = () => {}
   const store = { ...stored }
-  const doc = { createElement: () => new FakeEl(), activeElement: null as any }
+  const companion = { hidden: false, textContent: '' }
+  const doc = { getElementById: (id: string) => id === 'sessions-plan-companion' ? companion : null, createElement: () => new FakeEl(), activeElement: null as any }
   const panes: Record<string, any> = {}
   const W = { esc: (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
     api: (url: string) => { calls.push(url); return new Promise(r => { answer = r }) }, registerPane: (n: string, d: any) => { panes[n] = d } }
   const localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v }, removeItem: (k: string) => { delete store[k] } }
-  vm.runInNewContext(SOURCE, { window: { COSWeb: W }, document: doc, localStorage })
+  class TestDate extends Date { static now() { return now() } }
+  let timer: { dueAt: number; run: () => void } | undefined
+  const clock = {
+    setTimeout(run: () => void, delay: number) { timer = { dueAt: now() + delay, run }; return 1 },
+    clearTimeout() { timer = undefined },
+  }
+  const tick = () => { if (timer && timer.dueAt <= now()) timer.run() }
+  vm.runInNewContext(SOURCE, { window: { COSWeb: W, ...clock }, document: doc, localStorage, Date: TestDate })
   const p = panes.planRuler
   const el = () => p._state.el as FakeEl
-  const click = (cls: string) => { const t = { __inside: el(), classList: { contains: (c: string) => c === cls }, closest() { return t } }; el().listeners.click!.forEach(fn => fn({ target: t })) }
-  return { p, calls, store, el, click, answer: (v: unknown) => answer(v) }
+  const click = (cls: string, provider?: string) => { const t = { __inside: el(), getAttribute: (key: string) => key === 'data-plan-provider' ? provider : null, classList: { contains: (c: string) => c === cls }, closest() { return t } }; el().listeners.click!.forEach(fn => fn({ target: t })) }
+  return { p, calls, store, el, click, companion, tick, pending: () => answer, answer: (v: unknown) => answer(v) }
 }
 
 const line = (provider: string, name: string, over: Record<string, unknown>) => ({ provider, name, state: 'fresh', usedPct: null, gonePct: null, windowStart: null, resetsAt: null,
@@ -92,7 +107,7 @@ describe('7.0.54: two Claude rows, and a pane kept past its pause (Control at 6:
       line('claude', 'Claude CLI', { state: 'limit', usedPct: 100, short: 'Limit reached, back tonight 11:50 PM', shortLong: 'Limit reached, back tonight 11:50 PM',
         long: 'Limit reached. Claude CLI says new work waits until tonight 11:50 PM.', quiet: 'Claude CLI at its limit', until: iso(now - 3_600_000) }),
       line('codex', 'Codex', { usedPct: 30, short: '30% used', shortLong: '30% used', long: '30% used.', quiet: 'Codex 30% used', until: null })] }
-    const t = load()
+    const t = load({ 'cos.usage.planOpen': '0' })
     void t.p.open(false); t.answer(pane); await flush()
     const head = t.el().innerHTML
     expect(head).not.toContain('Limit reached')
@@ -112,9 +127,9 @@ describe('7.0.54: two Claude rows, and a pane kept past its pause (Control at 6:
   })
 })
 
-describe('the plan ruler on Control Web (Miles: "Collapsed, tap to open")', () => {
-  it('is closed by default: one row with the tool closest to its limit, its ruler, and the rest in quiet words', async () => {
-    const t = load()
+describe('Compare plans on Control Web', () => {
+  it('honors a saved collapsed view with the closest plan, its ruler and the other provider statuses', async () => {
+    const t = load({ 'cos.usage.planOpen': '0' }, () => Date.parse(PANE.now))
     void t.p.open(false); t.answer(PANE); await flush()
     const html = t.el().innerHTML
     expect(t.calls).toEqual(['/api/usage/plan'])
@@ -146,17 +161,19 @@ describe('the plan ruler on Control Web (Miles: "Collapsed, tap to open")', () =
     t.answer(PANE); await flush()
     expect([t.el().innerHTML.match(/class="up-lane"/g)?.length, t.el().innerHTML.match(/class="up-est"/g)?.length]).toEqual([3, 1])
   })
-  it('opens on a tap, shows each tool and the labelled estimate with its arithmetic, and this device remembers', async () => {
-    const t = load()
+  it('opens on tap, shows the selected provider’s estimate and arithmetic, and remembers both settings', async () => {
+    const t = load({ 'cos.usage.planOpen': '0' }, () => Date.parse(PANE.now))
     void t.p.open(false); t.answer(PANE); await flush()
     t.click('up-toggle')
     const html = t.el().innerHTML
     expect(html).toContain('aria-expanded="true"')
-    expect(html).toContain('<b>Estimate:</b> At this week&#39;s average pace'.replace('&#39;', "'"))
-    expect(html).toContain('Worked out from 96% used in 6 days 11.5 hours of 7 days, about 0.6% an hour.')
+    expect(html).toContain('data-plan-provider="codex"')
+    t.click('up-choice', 'codex')
+    expect(t.el().innerHTML).toContain("<b>Estimate:</b> At this week's average pace")
+    expect(t.el().innerHTML).toContain('Worked out from 96% used in 6 days 11.5 hours of 7 days, about 0.6% an hour.')
     expect(t.store['cos.usage.planOpen']).toBe('1')
     t.click('up-toggle')
-    expect(t.store['cos.usage.planOpen']).toBeUndefined()
+    expect(t.store['cos.usage.planOpen']).toBe('0')
     expect(t.el().innerHTML).not.toContain('id="usage-plan-rows"')
   })
   it('a read that fails shows no numbers and says so', async () => {
@@ -201,30 +218,33 @@ describe('the plan ruler on Control Web (Miles: "Collapsed, tap to open")', () =
   })
   it('Q1 e3c3bb9e: every server word is escaped, open and closed', async () => {
     const bad = '<img src=x onerror=alert(1)>'
-    const evil = { ...PANE, others: bad, lines: PANE.lines.map(l => ({ ...l, name: bad, windowWords: l.windowWords && bad, short: bad, shortLong: bad, long: bad,
+    const evil = { ...PANE, others: bad, lines: PANE.lines.map(l => ({ ...l, name: bad, windowWords: bad, short: bad, shortLong: bad, long: bad,
       estimate: l.estimate && { text: bad, arithmetic: bad } })) }
-    const t = load()
+    const t = load({ 'cos.usage.planOpen': '0' }, () => Date.parse(PANE.now))
     void t.p.open(false); t.answer(evil); await flush()
-    expect(t.el().innerHTML).not.toContain('<img')
-    t.click('up-toggle')
-    const html = t.el().innerHTML
-    expect(html).not.toContain('<img')
-    expect(html.match(/&lt;img src=x onerror=alert\(1\)&gt;/g)!.length).toBeGreaterThanOrEqual(9)
+    for (const act of [() => {}, () => t.click('up-toggle'), () => t.click('up-choice', 'codex')]) {
+      act()
+      expect(t.el().innerHTML).not.toContain(bad)
+      expect(t.el().innerHTML).toContain('&lt;img src=x onerror=alert(1)&gt;')
+    }
+    expect(t.el().innerHTML).toContain('<b>Estimate:</b> &lt;img')
   })
   it('Q1 e3c3bb9e: the ruler holds its fill to 0 to 100, a reached limit fills in the warning colour, and no estimate says why', async () => {
-    const t = load({ 'cos.usage.planOpen': '1' })
+    const t = load({ 'cos.usage.planOpen': '1' }, () => Date.parse(PANE.now))
     const lines = [PANE.lines[0], { ...PANE.lines[1], usedPct: 130, estimate: null }, { ...PANE.lines[2], usedPct: -5, state: 'limit', provider: 'cursor' }]
     void t.p.open(false); t.answer({ ...PANE, lines }); await flush()
     const html = t.el().innerHTML
     expect(html).toContain('width:100%;background:var(--u-codex)')
     expect(html).toContain('width:0%;background:var(--up-warn)')
-    expect(html).toContain('No estimate: no plan is far enough into its week to project.')
+    t.click('up-choice', 'codex')
+    expect(t.el().innerHTML).not.toContain('<svg')
+    expect(t.el().innerHTML).toMatch(/no (forecast|estimate)|forecast (unavailable|needs)|too early/i)
   })
-  it('Q1 e3c3bb9e: mounting paints the closed row at once, and the toggle keeps focus after a tap', () => {
+  it('Q1 e3c3bb9e: mounting paints the default expanded comparison at once, and the toggle keeps focus after a tap', () => {
     const t = load()
     const box = new FakeEl()
     t.p.mount(box, true)
-    expect(t.el().innerHTML).toContain('aria-expanded="false"')
+    expect(t.el().innerHTML).toContain('aria-expanded="true"')
     expect(t.el().innerHTML).toContain('Plan use was not read.')
     t.click('up-toggle')
     expect(t.el().focused).toBe(1)
@@ -260,6 +280,81 @@ describe('the plan ruler on Control Web (Miles: "Collapsed, tap to open")', () =
     expect(await run('usage', true)).toEqual({ opens: [true], mounts: 1 })
     expect(await run('usage', 'yes')).toEqual({ opens: [false], mounts: 1 })
     expect(await run('cost', true)).toEqual({ opens: [], mounts: 0 })
+  })
+})
+
+describe('Compare plans tap-through and Sessions companion', () => {
+  const readAt = Date.parse('2026-10-25T22:00:00Z')
+  async function observedPlans() {
+    const fixture = (name: string) => JSON.parse(readFileSync(join(HERE, '..', 'lib', 'work-orchestrator', '__fixtures__', name), 'utf8'))
+    const monitor = new UsageMonitor({ now: () => readAt, cursorPlan: false, probes: {
+      claude: async () => parseClaudeUsage(fixture('claude-get-usage-2026-10-20.json'))!,
+      codex: async () => parseCodexUsage(fixture('codex-rate-limits-2026-10-20.json'))!,
+    } })
+    return readPlan(false, monitor, () => readAt, () => ({}))
+  }
+
+  it('compares provider readings and draws matching early-limit and headroom forecasts from a tap, with no extra read', async () => {
+    const t = load({}, () => readAt), pane = await observedPlans()
+    void t.p.open(false); t.answer(pane); await flush()
+    expect(t.el().innerHTML.match(/class="up-projected"/g)).toHaveLength(2)
+    expect(t.el().innerHTML).not.toContain('<svg')
+    for (const [provider, explanation] of [['codex', 'time at the limit before reset'], ['claude', 'estimated room at reset']]) {
+      t.click('up-choice', provider)
+      const detail = t.el().innerHTML.split('<section class="up-detail"')[1]!
+      expect(detail).toContain('<svg')
+      expect(detail).toContain('stroke-dasharray')
+      expect(detail).toContain(explanation)
+      expect(detail).toContain('Worked out from')
+      t.click('up-back')
+      expect(t.el().innerHTML).not.toContain('<svg')
+      expect(t.el().innerHTML).toContain('data-plan-provider="' + provider + '"')
+    }
+    t.click('up-choice', 'cursor')
+    expect(t.el().innerHTML).not.toContain('<svg')
+    expect(t.el().innerHTML).toContain('Cursor does not report its plan')
+    expect(t.calls).toEqual(['/api/usage/plan'])
+  })
+
+  it('hides numbers even during a provider detail refresh and drops forecasts that age out or pass the reset', async () => {
+    let now = readAt
+    const t = load({}, () => now), pane = await observedPlans()
+    void t.p.open(false); t.answer(pane); await flush()
+    t.el().isConnected = true
+    t.click('up-choice', 'codex'); expect(t.el().innerHTML).toContain('<svg')
+    t.click('up-refresh')
+    expect(t.el().innerHTML).not.toMatch(/\d+%|<svg|class="up-projected"/)
+    t.answer(pane); await flush()
+    now += 26 * 60_000
+    t.tick()
+    expect(t.el().innerHTML).not.toMatch(/<svg|class="up-projected"/)
+    expect(t.el().innerHTML).toContain('92% used')
+    now = Date.parse(pane.lines.find(l => l.provider === 'codex')!.resetsAt!)
+    t.tick()
+    expect(t.el().innerHTML).not.toContain('92% used')
+    expect(t.el().innerHTML).toContain('Window ended')
+  })
+
+  it('keeps Sessions passive, deduplicates concurrent reads, honors the saved preference, and preserves a newer Usage response', async () => {
+    const pane = await observedPlans()
+    let now = readAt
+    const hidden = load({ 'cos.usage.showInSessions': '0' }, () => now)
+    hidden.p.companion(); expect(hidden.calls).toEqual([]); expect(hidden.companion.hidden).toBe(true)
+    const t = load({}, () => now)
+    t.p.companion(); t.p.companion()
+    expect(t.calls).toEqual(['/api/usage/plan?cached=1'])
+    t.answer(pane); await flush()
+    expect(t.companion.textContent).toContain('Codex')
+    now += 599999
+    t.p.companion(); expect(t.calls.length).toBe(1)
+    now++
+    t.p.companion()
+    const replyPassive = t.pending()
+    const reading = t.p.open(true)
+    t.answer({ ...pane, closest: 'claude' }); await reading
+    replyPassive(pane); await flush()
+    expect(t.companion.textContent).toContain('Claude')
+    expect(t.calls).toEqual(['/api/usage/plan?cached=1', '/api/usage/plan?cached=1', '/api/usage/plan?refresh=1'])
   })
 })
 

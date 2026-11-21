@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { type Server } from 'node:http'
-import { createWorkOrchestratorRouter, readUsage, readPlan } from './work-orchestrator.js'
+import { createWorkOrchestratorRouter, readUsage, readPlan, cachedPlan } from './work-orchestrator.js'
 import { UsageMonitor, parseClaudeUsage, parseCodexUsage } from '../lib/work-orchestrator/usage.js'
 import { orchestratorInputFor } from '../lib/work-orchestrator/runtime.js'
 import { createWorkChatRouter, planLogRow } from './work-chat.js'
@@ -296,6 +296,34 @@ describe('7.0.41: GET /api/usage/plan, the plan ruler (Miles 2026-11-14 "Collaps
       await fetch(s.url + '/usage/plan?refresh=1')
       const c = await fetch(s.url + '/usage/plan'); expect(c.status).toBe(503); expect(await c.json()).toEqual({ error: 'usage_plan_unavailable' })
       expect(asked).toEqual([false, true, false])
+    } finally { s.server.close() }
+  })
+  it('the Sessions companion reads only cached observations, including when both query flags are set', async () => {
+    const now = () => Date.parse('2026-10-21T03:10:00Z')
+    const codex = vi.fn(async () => parseCodexUsage(JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)),
+      '..', 'lib', 'work-orchestrator', '__fixtures__', 'codex-rate-limits-2026-10-20.json'), 'utf8')))!)
+    const claude = vi.fn(async () => parseClaudeUsage(JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)),
+      '..', 'lib', 'work-orchestrator', '__fixtures__', 'claude-get-usage-2026-10-20.json'), 'utf8')))!)
+    const monitor = new UsageMonitor({ now, cursorPlan: false, probes: { claude, codex } })
+    const onDemand = vi.spyOn(monitor, 'onDemand')
+    const localFeeds = () => ({})
+    const app = express()
+    app.use('/api', createWorkOrchestratorRouter({
+      plan: refresh => readPlan(refresh, monitor, now, localFeeds),
+      cachedPlan: () => cachedPlan(monitor, now, localFeeds),
+    }))
+    const s = await listen(app)
+    try {
+      const empty = await fetch(s.url + '/usage/plan?cached=1')
+      expect(empty.headers.get('cache-control')).toBe('private, no-store')
+      expect((await empty.json()).lines.every((l: any) => l.usedPct === null)).toBe(true)
+      expect(onDemand).not.toHaveBeenCalled()
+      const live = await (await fetch(s.url + '/usage/plan')).json()
+      expect(live.lines.find((l: any) => l.provider === 'codex').usedPct).toEqual(expect.any(Number))
+      const cached = await (await fetch(s.url + '/usage/plan?cached=1&refresh=1')).json()
+      expect(cached).toEqual(live)
+      expect(onDemand).toHaveBeenCalledTimes(1)
+      expect(codex).toHaveBeenCalledTimes(1)
     } finally { s.server.close() }
   })
   it('opening the view reads only a reading older than 10 minutes; Refresh one older than 2; the pane is built from what was read', async () => {

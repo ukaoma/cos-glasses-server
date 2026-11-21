@@ -12,7 +12,12 @@ import { USAGE_STALE_MS, windowLive, type UsageEntry, type UsageFailureCode, typ
 import { feedEntry, type FeedRead } from './usage-feed.js'
 
 export type PlanState = 'fresh' | 'older' | 'limit' | 'paused' | 'failed' | 'not_read' | 'no_plan'
-export interface PlanEstimate { text: string; arithmetic: string }
+export interface PlanEstimate {
+  text: string
+  arithmetic: string
+  /** Calculated from the provider's observed use and its actual window. Older servers supply only the prose. */
+  forecast?: { elapsedPct: number; projectedUsedPct: number; limitAt: string | null }
+}
 /** 7.0.54: the pane's rows. `claude` is the Claude CLI (the probe, or the terminal status line's reading when newer);
  *  `claude_desktop` is the Claude Desktop app's plan, from the reading a desktop session records (usage-feed.ts). */
 export type PlanProvider = UsageProvider | 'claude_desktop'
@@ -124,11 +129,12 @@ const span = (ms: number) => {
 }
 
 /** The labelled estimate: only for a live reading, past 12 hours into its window, under 100%. */
-export function estimateFor(name: string, usedPct: number, startMs: number, resetMs: number, now: number, tz?: string, unit = 'week'): PlanEstimate | null {
-  const elapsed = now - startMs, total = resetMs - startMs
-  if (elapsed < PLAN_ESTIMATE_MIN_ELAPSED_MS || usedPct <= 0 || usedPct >= 100 || total <= 0 || now >= resetMs) return null
+export function estimateFor(name: string, usedPct: number, startMs: number, resetMs: number, now: number, tz?: string, unit = 'week', observedAt = now): PlanEstimate | null {
+  const elapsed = observedAt - startMs, total = resetMs - startMs
+  if (![usedPct, elapsed, total, now].every(Number.isFinite) || observedAt > now || now - observedAt > USAGE_STALE_MS ||
+      elapsed < PLAN_ESTIMATE_MIN_ELAPSED_MS || usedPct <= 0 || usedPct >= 100 || total <= 0 || now >= resetMs) return null
   const perHour = usedPct / (elapsed / 3_600_000)
-  const fullAt = now + ((100 - usedPct) / perHour) * 3_600_000
+  const fullAt = startMs + elapsed * 100 / usedPct
   const reset = whenWords(new Date(resetMs).toISOString(), now, tz).long
   const rounded = new Date(Math.round(fullAt / 900_000) * 900_000), at = whenWords(rounded.toISOString(), now, tz)
   // Today: "about 4:30 PM"; another day: "about tomorrow 9:00 AM".
@@ -137,7 +143,10 @@ export function estimateFor(name: string, usedPct: number, startMs: number, rese
     ? `At this ${unit}'s average pace, ${name} reaches its limit about ${atWords}, before it resets ${reset}.`
     : `At this ${unit}'s average pace, ${name} stays under its limit until it resets ${reset}.`
   const arithmetic = `Worked out from ${Math.round(usedPct)}% used in ${span(elapsed)} of ${span(total)}, about ${perHour < 1 ? perHour.toFixed(1) : Math.round(perHour)}% an hour.`
-  return { text, arithmetic }
+  return { text, arithmetic, forecast: {
+    elapsedPct: 100 * elapsed / total, projectedUsedPct: usedPct * total / elapsed,
+    limitAt: fullAt < resetMs ? new Date(fullAt).toISOString() : null,
+  } }
 }
 
 export function planLine(e: UsageEntry, now: number, tz?: string, cursorOn = false, nameOverride?: string): PlanLine {
@@ -201,7 +210,8 @@ export function planLine(e: UsageEntry, now: number, tz?: string, cursorOn = fal
         : e.provider === 'cursor' ? CURSOR_FIRST_READ_WORDS : 'Not read yet. Refresh to read it.',
       quiet: `${name} not read` }
   }
-  const used = Math.max(0, Math.min(100, Math.round(live.w.usedPct)))
+  const measuredPct = Math.max(0, Math.min(100, live.w.usedPct))
+  const used = Math.round(measuredPct)
   const cursorNote = e.provider === 'cursor' ? cursorWords(e.reading!.windows, live.w) : ''
   // Cursor without the period's start: the share used and the reset are real; there is no "now" line and no pace.
   if (live.mins === 0) {
@@ -225,7 +235,7 @@ export function planLine(e: UsageEntry, now: number, tz?: string, cursorOn = fal
     short: older ? `${used}% used, read ${e.observedAt ? ageWords(new Date(e.observedAt).toISOString(), now, tz) : 'earlier'}` : `${used}% used, resets ${when.short}`,
     shortLong: older ? `${used}% used, read ${e.observedAt ? ageWords(new Date(e.observedAt).toISOString(), now, tz) : 'earlier'}` : `${used}% used, resets ${when.long}`,
     long: `${used}% used.${cursorNote} ${Math.round(gone)}% of the ${unit} gone.${older ? ` Read ${e.observedAt ? ageWords(new Date(e.observedAt).toISOString(), now, tz) : 'earlier'}; it may have moved.` : ''}`,
-    quiet: `${name} ${used}% used`, estimate: estimateFor(name, used, start, reset, now, tz, unit) }
+    quiet: `${name} ${used}% used`, estimate: e.observedAt ? estimateFor(name, measuredPct, start, reset, now, tz, unit, e.observedAt) : null }
 }
 
 /** Cursor's open-row words: which bucket the bar is, and the other numbers as a note. Never Cursor's own displayMessage. */
