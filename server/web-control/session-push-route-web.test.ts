@@ -41,6 +41,18 @@ describe('a session notification opens the existing explicit Sessions tab route'
       expect(h.saved.view).toBe(view); expect(h.writes).toEqual([])
     })
   }
+  it('stops the previous reader when a notification opens the Sessions list in the same tab', () => {
+    const cleared: number[] = []
+    let closed = false
+    const state = { turnPoll: 7, reading: { heldTimer: 8 }, stream: { close: () => { closed = true } } }
+    const ctx = vm.createContext({ state, r: { pane: 'sessions', args: ['t', 'sessions'] },
+      $: () => null, readerImagesStop() {}, clearInterval: (id: number) => cleared.push(id) })
+    vm.runInContext(cut('  function isTabRoute(args) {', '\n') +
+      cut('    var sessionReader =', "    if (r.pane !== 'meetings'"), ctx)
+    expect(closed).toBe(true)
+    expect(cleared).toEqual([7, 8])
+    expect(state.reading).toBeNull()
+  })
   it('an explicit session reader still selects Sessions and stays a reader', () => {
     const h = open('#/sessions/codex/fixture', 'cost')
     expect(h.panes).toEqual([]); expect(h.view).toBe('sessions'); expect(h.reading).toBe(true)
