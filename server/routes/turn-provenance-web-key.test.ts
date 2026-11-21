@@ -28,7 +28,7 @@ import { mintWebSessionCookieValue, setWebSessionEpochFile, isWebSessionAuthoriz
 import { describeG2Turn, DESK_RULE_SCOPE_MEANING, G2_TURN_VOUCH_MAX_MS, G2TurnLedger, G2TurnProvenance, turnFooter, WEB_UNVOUCHED_REASON, type OriginRequest } from '../lib/g2-turn-provenance.js'
 import { MESSAGE_SCOPE_MEANING, notAuthorizedFor, WEB_KEY_NEVER_AUTHORIZED } from '../../shared/web-turn-envelope.js'
 import { createAgentSessionBindingsRouter, type AgentSessionBindingsDeps, type BindingRegistry } from './agent-session-bindings.js'
-import { createThreadTurnQueueRouter, type ThreadTurnQueueDeps } from './thread-turn-queue.js'
+import { createThreadTurnQueueRouter, drainThread, type ThreadTurnQueueDeps } from './thread-turn-queue.js'
 import { createG2TurnsRouter } from './g2-turns.js'
 import { createWebKeyRouter } from './web-key.js'
 import { AgentSessionBindingRegistry } from '../lib/agent-session-binding-registry.js'
@@ -537,6 +537,25 @@ describe.skipIf(!LAN)('flag on: a turn signed by the enrolled phone key', () => 
 })
 
 describe.skipIf(!LAN)('flag on: a parked signed turn is re-checked at its drain', () => {
+  it('delivers a verified follow-up behind the plain message already in line', async () => {
+    process.env.COS_WEB_KEY_AUTHORITY = '1'
+    const s = stack(), r = await rig(s), base = `/api/agent-sessions/claude/${SID}/`
+    const first = { clientTurnId: 'fifoOrdinary001', cosSessionId: 'cos-test', prompt: 'Please list the tasks.' }
+    const next = { ...first, clientTurnId: 'fifoVerified002', prompt: 'Please summarize the next step.' }
+    expect((await call(r.lan, 'POST', base + 'queued-turns', first, webHeaders(r.lan))).status).toBe(202)
+    const parked = await call(r.lan, 'POST', base + 'passkey-queued-turns', next, { ...webHeaders(r.lan), ...signed(s, next.clientTurnId, { words: next.prompt }) })
+    expect(parked.body).toMatchObject({ queued: true, position: 1 })
+    const order: string[] = []
+    const deps: ThreadTurnQueueDeps = {
+      occupancy: () => ({ attachable: true, reason: null }), turnEnded: () => true, activity: () => 'idle', now: () => 11_000,
+      provenance: s.p, deliver: async row => { order.push(row.clientTurnId); return { ok: true } },
+    }
+    expect((await drainThread('claude', SID, deps)).delivered).toBe(2)
+    expect((await drainThread('claude', SID, deps)).delivered).toBe(0)
+    expect(order).toEqual([first.clientTurnId, next.clientTurnId])
+    writeQueue('claude', SID, [])
+  })
+
   it.each(['fresh', 'expired', 'restarted', 'cancelled'])('passkey-only queue preserves the requested delivery mode (%s)', async mode => {
     process.env.COS_WEB_KEY_AUTHORITY = '1'
     const s = stack(), live = await liveSession(), r = await rig(s, { deliverLiveTurn: live.deliverLiveTurn })
