@@ -1,3 +1,7 @@
+## 7.0.69 - Queue a message with your phone passkey
+
+While a session is working, open its message actions and choose **Queue with passkey**. Review the words and destination on your phone, confirm with your passkey, and return to the same session. The signed message takes its place alongside other queued messages. If its approval expires before delivery, the queue asks for a fresh approval.
+
 ## 7.0.68 - Compare plans in Sessions
 
 Open **Sessions → Usage → Compare plans** to see each provider’s reported plan use and reset time. Tap a provider for its forecast. On the open Duo the comparison stays beside the chart. On smaller screens you can return to the list with one tap. The optional plan-use line in Sessions opens the comparison.
