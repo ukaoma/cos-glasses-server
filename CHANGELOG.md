@@ -1,10 +1,8 @@
-## 7.0.68-preview.1 - Plan forecast labels
+## 7.0.68 - Compare plans in Sessions
 
-The comparison and its forecast use the same estimated limit time. Cursor shows its average daily plan usage.
+Open **Sessions → Usage → Compare plans** to see each provider’s reported plan use and reset time. Tap a provider for its forecast. On the open Duo the comparison stays beside the chart. On smaller screens you can return to the list with one tap. The optional plan-use line in Sessions opens the comparison.
 
-## 7.0.67 - Compare plan usage and forecasts
-
-Open **Sessions → Usage** to compare your plan readings. Select a provider to see its reported usage, reset time, and forecast when enough current data is available.
+Solid bars show reported use. Hatching shows projected use, and the forecast explains when a plan may run out or how much room may remain at reset. The Codex summary and detail share one estimated limit time. Cursor shows its pace per day. A stale or unavailable reading is labeled and has no forecast.
 
 ## 7.0.66 - Jump to the latest COS message from the phone header
 
