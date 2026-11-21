@@ -4,6 +4,8 @@ While a session is working, open its message actions and choose **Queue with pas
 
 On the open Duo, tap **Full screen** in the COS thread to hide Recent messages and the navigation rail. **Jump to latest** stays in the header. **Exit full screen** brings back your list with your draft in place.
 
+Today on Control Web opens its summary with one lead sentence. Short bullet points highlight counts, times, and deadlines on phones and desktop. You can ask COS about the full summary below it.
+
 ## 7.0.68 - Compare plans in Sessions
 
 Open **Sessions → Usage → Compare plans** to see each provider’s reported plan use and reset time. Tap a provider for its forecast. On the open Duo the comparison stays beside the chart. On smaller screens you can return to the list with one tap. The optional plan-use line in Sessions opens the comparison.
