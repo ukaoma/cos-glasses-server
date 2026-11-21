@@ -3982,8 +3982,8 @@
     else if (r.pane === 'sessions') window.COSWeb.setCrumb(SX.view === 'sessions' ? '' : SX_VIEWS[SX.view]);
     paintSessionsHero();
     if (SX.view !== 'sessions') { renderUsageView(force === true); return Promise.resolve(); }
-    if (!reading && $('sessions-plan-companion')) ensurePane('planRuler').then(function (p) {
-      if (p && p.companion && SX.view === 'sessions' && state.pane === 'sessions') p.companion();
+    if ((!reading || isTabRoute(r.args)) && $('sessions-plan-companion')) ensurePane('planRuler').then(function (p) {
+      if (p && p.companion && SX.view === 'sessions' && state.pane === 'sessions' && !state.reading) p.companion();
     }, function () { /* The existing Usage tab also opens the plan comparison. */ });
     loadSessionHooks();
     if (force !== true && SX.rows && Date.now() - SX.loadedAt < 15000) { renderSessionGroups(); return Promise.resolve(); }
