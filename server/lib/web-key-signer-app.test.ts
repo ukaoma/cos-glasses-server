@@ -226,6 +226,13 @@ describe('the /api allowlist', () => {
     expect((await get('/api/agent-sessions/bindings/b-1/turns/turn-web-key-0001')).status).toBe(200)
     expect(apiCalls).toEqual(['GET /api/web-key/status', 'POST /api/web-key/nonce', 'POST /api/web-key/handoff/claim', 'POST /api/agent-sessions/bindings/b-1/turns', 'GET /api/agent-sessions/bindings/b-1/turns/turn-web-key-0001'])
   })
+  it('forwards only the signed queue admission for the exact session', async () => {
+    const path = '/api/agent-sessions/claude/a4b2b4dd-e40c-4b08-8a11-c89a018c197d/passkey-queued-turns'
+    expect((await get(path, { Origin: ORIGIN }, 'POST')).status).toBe(200)
+    expect((await get(path, { Origin: ORIGIN }, 'GET')).status).toBe(404)
+    expect((await get(path.replace('passkey-', ''), { Origin: ORIGIN }, 'POST')).status).toBe(404)
+    expect(apiCalls).toEqual(['POST ' + path])
+  })
   it('every other app route is 404 on this origin and never reaches the app', async () => {
     for (const [p, m] of [['/api/agent-sessions/claude/abc', 'GET'], ['/api/archive', 'GET'], ['/api/health', 'GET'], ['/api/web-key/handoff', 'POST'],
       ['/api/web-key/enroll/pending', 'GET'], ['/api/web-key/enroll/approve', 'POST'], ['/api/web-key/anchor', 'POST'], ['/api/web-key/revoke-all', 'POST'], ['/api/web-key/nonce', 'PUT'],

@@ -132,6 +132,17 @@ describe('routes: handoff create and claim, signer-only key steps', () => {
     const claimed = await (await post('/api/web-key/handoff/claim', { handoffId: b.handoffId }, signer)).json() as { handoff: Record<string, unknown> }
     expect(claimed.handoff).toMatchObject({ provider: 'claude', sessionId: SID, words: 'Yes, go ahead.', returnTag: b.returnTag })
   })
+  it('creates a message-only handoff for a busy chat with no binding', async () => {
+    await start()
+    binding = null
+    const draft = { delivery: 'queue', cosSessionId: 'cos-test', provider: 'claude', sessionId: SID, prompt: 'Please summarize this.', clientTurnId: BODY.clientTurnId }
+    const res = await post('/api/web-key/handoff', draft)
+    expect(res.status).toBe(201)
+    const { handoffId } = await res.json() as { handoffId: string }
+    const claimed = await (await post('/api/web-key/handoff/claim', { handoffId }, signer)).json()
+    expect(claimed).toMatchObject({ handoff: { bindingId: null, provider: draft.provider, sessionId: SID, words: draft.prompt, scope: { kind: 'message' }, turn: { delivery: 'queue', clientTurnId: draft.clientTurnId } } })
+    expect((await post('/api/web-key/handoff', { ...draft, packetSha256: 'a'.repeat(64) })).status).toBe(400)
+  })
   it('create: no enrolled phone key, unknown binding, a binding that moved, files', async () => {
     await start(false)
     expect(await (await post('/api/web-key/handoff', BODY)).json()).toEqual({ ok: false, error: 'no_phone_key' })

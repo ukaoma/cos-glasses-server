@@ -131,7 +131,7 @@ import { isValidNativeThreadId } from '../lib/native-thread-id.js'
 import { FORK_PROVIDER_FAILURES, type ForkProviderFailure } from '../lib/fork-thread.js'
 import { CLIENT_FORK_ID_RE, ForkJobLedger, type ForkJobRow } from '../lib/fork-job-ledger.js'
 import { PEER_VERIFY_TIMEOUT_MS } from '../lib/session-peer-inbox.js'
-import { attachmentsDigest, FOOTER_LINE_REFUSED_COPY, hasFooterShapedLine, QUEUED_TURN_TAMPERED_COPY, sealMatches, TURN_CARRY_HEADER, TURN_ID_IN_USE_COPY, unvouched, type G2TurnProvenance, type OriginVerdict, type QueueSeal } from '../lib/g2-turn-provenance.js'
+import { attachmentsDigest, FOOTER_LINE_REFUSED_COPY, hasFooterShapedLine, isWebKeyVerdict, QUEUED_TURN_TAMPERED_COPY, sealMatches, TURN_CARRY_HEADER, TURN_ID_IN_USE_COPY, unvouched, type G2TurnProvenance, type OriginVerdict, type QueueSeal } from '../lib/g2-turn-provenance.js'
 import { KEYED_SESSION_REFUSAL } from '../lib/keyed-sessions.js'
 import { TURN_END_ASK_ID_RE, turnEndAskId } from '../lib/session-state-derive.js'
 import { isTurnEndAnswerPrompt, turnAskAnswerSurface, type VisibleTurnAsk } from '../lib/turn-end-ask.js'
@@ -3551,6 +3551,7 @@ export function createAgentSessionBindingsRouter(deps: AgentSessionBindingsDeps)
       if (provenance && turnVerdict && provenance.reusesTurnId(clientTurnId, { prompt, verdict: turnVerdict, provider: binding.provider, sessionId: binding.nativeThreadId }, { continues: turnCarried })) {
         return refuseTurn('invalid_request', { retryable: false, error: 'turn_id_in_use', reasonCopy: TURN_ID_IN_USE_COPY })
       }
+      if (body.requirePasskey === true && (!turnCarried || !isWebKeyVerdict(turnVerdict))) return refuseTurn('invalid_request', { retryable: false, error: 'passkey_required' })
       // Footed HERE, once the binding names the harness the text goes into: the footer's verify
       // command carries that provider (Codex re-audit of 910eb90). Every delivery below uses this text.
       const deliveredPrompt = provenance && turnVerdict ? provenance.footed(prompt, clientTurnId, turnVerdict, binding.provider) : prompt

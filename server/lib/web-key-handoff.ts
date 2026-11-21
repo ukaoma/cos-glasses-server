@@ -35,6 +35,13 @@ export interface SignHandoffTurn {
   boundTo?: string
 }
 
+export interface QueueHandoffTurn {
+  delivery: 'queue'
+  bindingId: null
+  clientTurnId: string
+  cosSessionId: string
+}
+
 export interface SignHandoffRequest {
   words: string
   turn: SignHandoffTurn
@@ -49,8 +56,8 @@ export interface SignHandoffView {
   words: string
   provider: string
   sessionId: string
-  bindingId: string
-  turn: SignHandoffTurn
+  bindingId: string | null
+  turn: SignHandoffTurn | QueueHandoffTurn
   scope: WebTurnScope
   /** Full canonical preimage of an approval packet, so the phone can verify and display it. */
   packet: WebApprovalPacket | null
@@ -96,10 +103,11 @@ export class WebKeySignHandoffs {
   }
 
   /** Keep one handoff for the resolved destination. The scope is checked here as the envelope parser checks it. */
-  create(request: SignHandoffRequest, target: { provider: string; sessionId: string }, scope: WebTurnScope = { kind: 'message' }, packet: WebApprovalPacket | null = null): { ok: true; handoffId: string; returnTag: string; exp: number } | { ok: false; reason: 'handoff_cap_reached' | 'scope_not_allowed' | 'packet_mismatch' } {
+  create(request: SignHandoffRequest | { words: string; turn: QueueHandoffTurn }, target: { provider: string; sessionId: string }, scope: WebTurnScope = { kind: 'message' }, packet: WebApprovalPacket | null = null): { ok: true; handoffId: string; returnTag: string; exp: number } | { ok: false; reason: 'handoff_cap_reached' | 'scope_not_allowed' | 'packet_mismatch' } {
     const at = this.now()
     this.prune(at)
     if (parseWebTurnScope(scope) === null) return { ok: false, reason: 'scope_not_allowed' }
+    if (request.turn.bindingId === null && scope.kind !== 'message') return { ok: false, reason: 'scope_not_allowed' }
     if (scope.kind === 'approve') {
       const parsed = parseWebApprovalPacket(packet), encoded = parsed && canonicalBytes(parsed)
       if (!parsed || !encoded || sha256Hex(encoded) !== scope.packetSha256 || at > parsed.exp || at < parsed.createdAt

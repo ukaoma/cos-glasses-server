@@ -141,6 +141,12 @@ describe(`POST ${CURSOR_STOP_FOLLOWUP_PATH}`, () => {
     return { status: res.status, body: await res.json() as Record<string, unknown> }
   }
 
+  it('leaves passkey-only words unsent when the parked approval is gone', async () => {
+    writeQueue('cursor', CONV, [{ ...turn('one'), requirePasskey: true }, turn('two')])
+    expect(await post(envelope())).toEqual({ status: 200, body: {} })
+    expect(readQueue('cursor', CONV, 9_000)[0]).toMatchObject({ status: 'refused', reason: 'passkey_required' })
+    expect(await post(envelope())).toEqual({ status: 200, body: { followup_message: 'prompt two' } })
+  })
   it('hands over queued turns one Stop at a time, oldest first, writing the claim first', async () => {
     writeQueue('cursor', CONV, [turn('one'), turn('two')])
     expect(await post(envelope())).toEqual({ status: 200, body: { followup_message: 'prompt one' } })

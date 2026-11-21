@@ -14,7 +14,7 @@ import express, { Router, type NextFunction, type Request, type Response } from 
 import { timingSafeTokenEqual } from '../lib/token-auth.js'
 import { claimNextCursorTurn, cursorStopAcceptsFollowup, cursorStopIsFresh, parseCursorStopEnvelope } from '../lib/cursor-stop-followup.js'
 import { MAX_QUEUED_PER_THREAD, type QueuedThreadTurn } from '../lib/thread-turn-queue.js'
-import { hasFooterShapedLine, type G2TurnProvenance } from '../lib/g2-turn-provenance.js'
+import { hasFooterShapedLine, isWebKeyVerdict, type OriginVerdict, type G2TurnProvenance } from '../lib/g2-turn-provenance.js'
 
 export interface CursorStopFollowupDeps {
   /** The per-install hook token, or null when none has been minted (then nothing is answered). */
@@ -54,6 +54,7 @@ export function createCursorStopFollowupRouter(deps: CursorStopFollowupDeps): Ro
       console.warn('[cursor-stop-followup] the hook hung up before the claim; nothing claimed')
       return undefined
     }
+    let parkedVerdict: OriginVerdict | null = null
     let claimed: ReturnType<typeof claimNextCursorTurn> = null
     try {
       const now = deps.now()
@@ -77,6 +78,14 @@ export function createCursorStopFollowupRouter(deps: CursorStopFollowupDeps): Ro
         console.warn(`[cursor-stop-followup] refused a queued turn with a footer-shaped line clientTurnId=${refusedTurn.clientTurnId}`)
         return res.json({})
       }
+      const turn = claimed.turn
+      parkedVerdict = deps.provenance?.queuedVerdict('cursor', facts.conversationId, turn.clientTurnId, turn.prompt) ?? null
+      if (turn.requirePasskey && !isWebKeyVerdict(parkedVerdict)) {
+        deps.writeQueue('cursor', facts.conversationId, claimed.queue.map(row => row.clientTurnId === turn.clientTurnId
+          ? { ...row, status: 'refused', reason: 'passkey_required', settledAt: now } : row))
+        deps.provenance?.forgetQueued('cursor', facts.conversationId, turn.clientTurnId)
+        return res.json({})
+      }
       // Written BEFORE the text leaves: the row must never read `waiting` after the
       // composer has been handed it, or a later Stop would hand it over again.
       deps.writeQueue('cursor', facts.conversationId, claimed.queue)
@@ -90,7 +99,7 @@ export function createCursorStopFollowupRouter(deps: CursorStopFollowupDeps): Ro
       // The hook's own socket is local; the origin is the one captured when the turn was
       // parked, and only while the queued text is still the text it vouched for.
       const turn = claimed.turn
-      const verdict = deps.provenance.queuedVerdict('cursor', facts.conversationId, turn.clientTurnId, turn.prompt) ?? deps.provenance.originOf(req)
+      const verdict = parkedVerdict ?? deps.provenance.originOf(req)
       followup = deps.provenance.footed(turn.prompt, turn.clientTurnId, verdict, 'cursor')
       // The queue's own hand-off of its parked turn: it continues the record parked under this id.
       deps.provenance.record({ turnId: turn.clientTurnId, prompt: turn.prompt, verdict, provider: 'cursor', sessionId: facts.conversationId, via: 'cursor-stop-followup', continues: true })

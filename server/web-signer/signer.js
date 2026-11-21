@@ -174,7 +174,9 @@
     setText('sign-words', words)
     setText('sign-provider', providerName(h.provider))
     setText('sign-session', h.sessionId)
-    setText('sign-scope', scopeLine(h.scope))
+    var queued = h.turn && h.turn.delivery === 'queue'
+    setText('sign-scope', scopeLine(h.scope) + (queued ? ' This message waits in this session’s queue and needs a current approval when it is delivered.' : ''))
+    setText('sign-approve', queued ? 'Queue with phone passkey' : 'Approve with phone passkey')
     state.shownPacket = h.packet ? P.canonicalJson(h.packet) + '\nPacket SHA-256: ' + h.scope.packetSha256 + '\nExpires: ' + new Date(h.packet.exp).toISOString() + deploymentMeaning(h.scope) : ''
     setText('sign-packet', state.shownPacket)
     var packetBox = $('sign-packet'); if (packetBox) packetBox.hidden = !state.shownPacket
@@ -207,11 +209,29 @@
       })
     }).then(function (proof) {
       if (proof.words !== shown) throw refusal('words_changed')
+      if (h.turn.delivery === 'queue') {
+        if (h.bindingId !== null || h.scope.kind !== 'message') throw refusal('destination_mismatch')
+        setText('sign-status', 'Queuing.')
+        submitted = true
+        return api('/api/agent-sessions/' + encodeURIComponent(h.provider) + '/' + encodeURIComponent(h.sessionId) + '/passkey-queued-turns', {
+          method: 'POST', headers: proof.headers, body: { clientTurnId: h.turn.clientTurnId, cosSessionId: h.turn.cosSessionId, prompt: proof.words },
+        })
+      }
       setText('sign-status', 'Sending.')
       submitted = true
       return api('/api/agent-sessions/bindings/' + encodeURIComponent(h.bindingId) + '/turns', { method: 'POST', headers: proof.headers, body: proof.body })
     }).then(function (t) {
       var b = t.body || {}
+      if (h.turn.delivery === 'queue') {
+        if (t.status === 202 && b.queued === true && b.clientTurnId === h.turn.clientTurnId) b.outcome = 'queued'
+        else if (t.status === 409 && b.error === 'duplicate_turn') {
+          problem('This message already has a queue entry. Return to chat to check its status.')
+          return undefined
+        } else if (t.status >= 200 && t.status < 300) {
+          problem('Queue status is unconfirmed. Return to chat to check this turn.')
+          return undefined
+        }
+      }
       if (t.status >= 200 && t.status < 300 && (b.outcome === 'queued' || b.outcome === 'completed')) {
         setText('done-text', b.outcome === 'queued' ? 'Queued for the ' + providerName(h.provider) + ' session.' : b.replayed ? 'This message was already sent.' : 'Sent to the ' + providerName(h.provider) + ' session with your approval.')
         show('done')

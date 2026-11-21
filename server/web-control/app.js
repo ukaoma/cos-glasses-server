@@ -5893,7 +5893,7 @@
   }
   function sxWorkNote(r, passkey, hasFiles) {
     var line = sxParkLine(r, hasFiles), mid = line === SX_PARK_MIDTURN ? 'Queue message lands at its next step.' : line.replace(/^Working right now\. /, '');
-    return phoneEngine(r) + ' is working. ' + mid + (passkey ? ' Send with passkey opens when it stops.' : '');
+    return phoneEngine(r) + ' is working. ' + mid + (passkey ? ' You can also queue with your passkey.' : '');
   }
   // `hasFiles`: a view (Today's sheet) says whether its own box holds files; the reader's box is read here.
   function sxParkLine(r, hasFiles) {
@@ -6460,8 +6460,19 @@
   };
   function phoneLanded(r, trip) {
     var say = trip.view.status;
-    return apiAnswer('/api/agent-sessions/bindings/' + encodeURIComponent(trip.bindingId) + '/turns/' + encodeURIComponent(trip.key), { timeoutMs: 15000 }).then(function (a) {
+    var queuedTrip = trip.bindingId === null;
+    var path = queuedTrip ? sessionPath(r.provider, r.id, '/queued-turns') : '/api/agent-sessions/bindings/' + encodeURIComponent(trip.bindingId) + '/turns/' + encodeURIComponent(trip.key);
+    return apiAnswer(path, { timeoutMs: 15000 }).then(function (a) {
       var out = a.body && a.body.outcome;
+      if (queuedTrip && a.status === 200) {
+        var row = (a.body.turns || []).find(function (t) { return t.requirePasskey && t.clientTurnId === trip.key && t.prompt === trip.text; });
+        if (!row) { say(PHONE_LANDED.unknown); return 'unknown'; }
+        if (row.deliveryState === 'unknown') out = 'ambiguous';
+        else if (row.status === 'delivered') out = 'completed';
+        else if (row.status === 'waiting' || row.status === 'delivering') { out = 'queued'; rememberParked(r, trip.key); }
+        else if (row.status === 'cancelled' || row.status === 'expired' || row.status === 'refused') out = 'refused';
+        else out = 'pending';
+      }
       if (a.status === 200 && (out === 'queued' || out === 'completed')) {
         if (trip.view.prefix === 'session') clearBoxOf(trip.text, r);
         else {
@@ -6476,7 +6487,7 @@
       if (a.status === 200 && out === 'pending') { say(PHONE_LANDED.pending); return 'pending'; }
       if (a.status === 200 && out === 'refused') {
         if (r.draft && r.draft.key === trip.key) r.draft = null;   // the next Send keys these words afresh (draftFor)
-        say(PHONE_LANDED.refused, 'error'); return 'refused';
+        say(row && row.reason === 'passkey_required' ? 'Your approval ended before delivery. Confirm with your phone again to send this message.' : PHONE_LANDED.refused, 'error'); return 'refused';
       }
       if (a.status === 200 && out === 'ambiguous') { say(PHONE_LANDED.ambiguous, 'error'); return 'ambiguous'; }
       say(PHONE_LANDED.unread, 'error'); return 'unread';
@@ -6557,7 +6568,7 @@
     if (raw == null) return null;
     try { t = JSON.parse(raw); } catch (_e) { t = null; }
     var age = t && typeof t.at === 'number' ? Date.now() - t.at : -1;
-    if (!t || t.v !== 1 || typeof t.provider !== 'string' || typeof t.id !== 'string' || typeof t.key !== 'string' || typeof t.bindingId !== 'string'
+    if (!t || t.v !== 1 || typeof t.provider !== 'string' || typeof t.id !== 'string' || typeof t.key !== 'string' || (t.bindingId !== null && typeof t.bindingId !== 'string')
       || typeof t.text !== 'string' || !t.text || !(age >= 0 && age <= PHONE_TRIP_MAX_MS)
       // 7.0.53: a thread record names its row's item; anything else under `from` is not a record this page wrote.
       || (t.from !== undefined && (t.from !== 'thread' || typeof t.item !== 'string' || !/^[A-Za-z0-9_.:-]{1,160}$/.test(t.item) || !(t.top === null || (typeof t.top === 'number' && isFinite(t.top)))))) { phoneTripDrop(); return null; }
@@ -6607,23 +6618,24 @@
   function phoneChannelEffect(c) { return typeof c === 'string' && Object.prototype.hasOwnProperty.call(PHONE_CHANNEL_EFFECT, c) ? PHONE_CHANNEL_EFFECT[c] : ''; }
   function phoneStandardWords(p) { return 'Approve ' + p.action + ' ' + p.artifact + ' ' + p.version + ' on ' + p.channel + '.'; }
   function phoneEngine(r) { return r.provider === 'codex' ? 'Codex' : r.provider === 'cursor' ? 'Cursor' : 'Claude'; }
-  // 7.0.51 item 3 (W1; lead 06:5x and 07:3x, option A in F1's 2b picture): what the plain Send would park or hold, the
-  // phone path cannot carry yet, so it is decided HERE, before he leaves for the approval page: the primary waits and
-  // says why, and the quiet Send (7.0.50's path) does what it always did. An open end-of-turn question with the
-  // session idle does NOT hold it (lead 07:3x): that is this feature's main use ("install this?"), and a plain turn
-  // to that session is delivered (server/routes/turn-verified-key-route.test.ts, test B). It goes as his exact words,
-  // with no question id and no contract words; the card closes as it does today when the session moves on.
+  // Freeform words can wait in the server queue. A request card or revision acknowledgment belongs to the current session state.
   function phoneBusyWhy(r, view) {
     var req = !!view.form.__paCard, what = req ? 'Approve' : 'Send with passkey';
-    // 7.0.56: with a request card up, today's words and weight exactly (the lead 18:5x); otherwise the one note.
-    if ((r.live && r.live.working) || (r.gate && r.gate.busy)) return { copy: req ? phoneEngine(r) + ' is working. Approve opens when it stops, so your passkey is not spent on a refusal.' : (typeof sxWorkNote === 'function' ? sxWorkNote(r, true) : phoneEngine(r) + ' is working. Send with passkey opens when it stops.'), queue: true };
-    if (r.held && r.held.some(function (h) { return h && !h.cancelled; })) return { copy: 'A message is waiting to go after this reply. ' + what + ' opens once it has gone.', queue: false };
+    var localWait = r.held && r.held.some(function (h) { return h && !h.cancelled; });
+    var busy = !!((r.live && r.live.working) || (r.gate && r.gate.busy));
+    if (localWait) return { copy: 'A message is waiting to go after this reply. ' + what + ' opens once it has gone.', queue: busy };
+    if (busy) {
+      if (req || r.sendAnyway) return { copy: phoneEngine(r) + ' is working. ' + what + ' opens when it stops, so your passkey is not spent on a refusal.', queue: true };
+      if (view.files && view.files() !== 'none') return { copy: WEB_KEY_COPY.attachments_not_signable, queue: true };
+      return { copy: typeof sxWorkNote === 'function' ? sxWorkNote(r, true) : phoneEngine(r) + ' is working. You can queue with your passkey.', queue: true, signQueue: true };
+    }
     return null;
   }
   function phoneBusyApply(r, view) {
     var go = view.form.querySelector('[data-phone-offer]'); if (!go || !go.classList || !go.classList.contains('pa-go')) return;
     var why = phoneBusyWhy(r, view), note = view.form.querySelector('[data-phone-busy]');
-    go.disabled = !!why;
+    go.disabled = !!why && !why.signQueue;
+    phoneGoLabel(go, !!view.form.__paCard, why && why.signQueue);
     if (why) {
       if (!note) {
         note = document.createElement('p'); note.className = 'pa-note'; note.id = view.prefix + '-phone-busy';
@@ -6676,9 +6688,10 @@
   function phoneBusyPaint(r) {
     WEB_KEY.views.forEach(function (e) { if (e.r === r && phoneApprovalViewLive(e.view) && e.view.form.classList && e.view.form.classList.contains('pa-on')) phoneBusyApply(r, e.view); });
   }
-  function phoneGoLabel(go, withReq) {
-    go.innerHTML = PHONE_KEY_SVG + (withReq ? '<span class="pa-short">Approve</span><span class="pa-long">Approve and send</span>' : '<span>Send with passkey</span>');
-    go.setAttribute('aria-label', withReq ? 'Approve the request and send, confirmed with this phone' : 'Send with passkey, confirmed with this phone');
+  function phoneGoLabel(go, withReq, queued) {
+    var label = queued ? 'Queue with passkey' : 'Send with passkey';
+    go.innerHTML = PHONE_KEY_SVG + (withReq ? '<span class="pa-short">Approve</span><span class="pa-long">Approve and send</span>' : '<span>' + label + '</span>');
+    go.setAttribute('aria-label', withReq ? 'Approve the request and send, confirmed with this phone' : label + ', confirmed with this phone');
   }
   function phoneComposerOn(r, view, opts) {
     var form = view.form;
@@ -6803,7 +6816,8 @@
     if (view.files() !== 'none') { say(WEB_KEY_COPY.attachments_not_signable, 'error'); return Promise.resolve('files'); }
     // 7.0.51 item 3: decided before he leaves; nothing is attached, opened or spent.
     var why = view.form ? phoneBusyWhy(r, view) : null;
-    if (why) { say(why.copy, 'error'); if (view.form.querySelector) phoneBusyApply(r, view); return Promise.resolve('waits'); }
+    var queueWithPhone = why && why.signQueue && !packetSha;
+    if (why && !queueWithPhone) { say(why.copy, 'error'); if (view.form.querySelector) phoneBusyApply(r, view); return Promise.resolve('waits'); }
     // The caution (another app holds this session and looks idle) is ASKED first, exactly as Send asks it; its own
     // Send anyway then continues here (cautionVia), and Cancel sends nothing.
     if (r.verdict && r.verdict.caution && !r.cautionAck) {
@@ -6827,7 +6841,7 @@
     var ownsSending = function () { return r.sending === operation && r.phoneNavigation === operation; };
     var releaseSending = function () { if (ownsSending()) { r.sending = false; r.phoneNavigation = null; } };
     say('Opening the approval page.');
-    var attach = bound ? Promise.resolve(bound) : apiAnswer(sessionPath(provider, id, '/attach'), { method: 'POST', body: { cosSessionId: cosSessionId() }, timeoutMs: 20000 }).then(function (a) {
+    var attach = queueWithPhone ? Promise.resolve(null) : bound ? Promise.resolve(bound) : apiAnswer(sessionPath(provider, id, '/attach'), { method: 'POST', body: { cosSessionId: cosSessionId() }, timeoutMs: 20000 }).then(function (a) {
       if (a.status >= 200 && a.status < 300 && a.body.attached === true && a.body.bindingId && typeof a.body.epoch === 'number') {
         var b = { bindingId: a.body.bindingId, epoch: a.body.epoch, at: Date.now() };
         rememberBinding(provider, id, b);
@@ -6837,8 +6851,10 @@
     });
     return attach.then(function (b) {
       if (!ownsSending() || !phoneApprovalViewLive(view)) return 'stale';
-      if (!b) { say('COS cannot write to this session right now.', 'error'); return 'refused'; }
-      var request = { bindingId: b.bindingId, epoch: b.epoch, targetKey: targetKey(provider, id), clientTurnId: draft.key, prompt: draft.text };
+      if (!b && !queueWithPhone) { say('COS cannot write to this session right now.', 'error'); return 'refused'; }
+      var request = queueWithPhone
+        ? { delivery: 'queue', provider: provider, sessionId: id, cosSessionId: cosSessionId(), clientTurnId: draft.key, prompt: draft.text }
+        : { bindingId: b.bindingId, epoch: b.epoch, targetKey: targetKey(provider, id), clientTurnId: draft.key, prompt: draft.text };
       if (packetSha) request.packetSha256 = packetSha;
       // A changed session's box is up: approving now is his Send anyway, so its revision goes with it (lead 07:3x).
       if (r.sendAnyway) request.acknowledgedRevision = r.sendAnyway;
@@ -6851,9 +6867,9 @@
           // After the call: a navigation that throws keeps no record. Script runs on after assign, so this lands first.
           // 7.0.53 (X1): from the COS thread's Answer box, the record says so, with the row's newest item and its height on
           // screen, so the way back is that row at that height with this box (phoneTripThread). Others are as before.
-          phoneTripSave(Object.assign({ v: 1, provider: provider, id: id, key: draft.key, bindingId: b.bindingId, text: draft.text, at: Date.now(), returnTag: body.returnTag }, phoneTripThread(opts)));
+          phoneTripSave(Object.assign({ v: 1, provider: provider, id: id, key: draft.key, bindingId: b ? b.bindingId : null, text: draft.text, at: Date.now(), returnTag: body.returnTag }, phoneTripThread(opts)));
           operation.completed = true;
-          WEB_KEY.navigation = { r: r, token: operation, at: Date.now(), trip: { key: draft.key, bindingId: b.bindingId, text: draft.text, view: view } };
+          WEB_KEY.navigation = { r: r, token: operation, at: Date.now(), trip: { key: draft.key, bindingId: b ? b.bindingId : null, text: draft.text, view: view } };
           phoneTripWatch(WEB_KEY.navigation);
           return 'opened';
         }

@@ -224,8 +224,8 @@ export function footerApplies(verdict: OriginVerdict): boolean {
 }
 
 /** Whether a verdict is a vouched web-key turn (the only vouched web turn there is). */
-function isWebKeyVerdict(verdict: OriginVerdict): boolean {
-  return verdict.verifiedOrigin === true && verdict.authority === 'web-key' && verdict.webKey !== undefined
+export function isWebKeyVerdict(verdict: OriginVerdict | null | undefined): boolean {
+  return verdict?.verifiedOrigin === true && verdict.authority === 'web-key' && verdict.webKey !== undefined
 }
 
 /**

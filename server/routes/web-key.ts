@@ -32,7 +32,10 @@ import { timingSafeTokenEqual } from '../lib/token-auth.js'
 import { hasProxyForwardedHeaders, isLoopbackAddress, normalizeRemoteIp } from '../lib/network-policy.js'
 import { WEB_KEY_ENABLED_APPROVE_ACTIONS, type WebKeyAuthority } from '../lib/web-key-authority.js'
 import { WEB_ANCHOR_MATURITY_MS, type WebKeyEnrollments } from '../lib/web-key-registry.js'
-import { parseHandoffRequest, type WebKeySignHandoffs } from '../lib/web-key-handoff.js'
+import { isValidNativeThreadId } from '../lib/native-thread-id.js'
+import { isBindableProvider } from '../lib/agent-session-binding-store.js'
+import { COS_SESSION_ID_RE, CLIENT_TURN_ID_RE } from './agent-session-bindings.js'
+import { WEB_KEY_HANDOFF_MAX_WORDS, parseHandoffRequest, type WebKeySignHandoffs } from '../lib/web-key-handoff.js'
 import type { WebApprovalPacket, WebTurnScope } from '../../shared/web-turn-envelope.js'
 
 export const ANCHOR_REGISTRATION_LOOPBACK_COPY = 'The COS Control anchor key can only be registered by COS Control on this Mac.'
@@ -335,6 +338,19 @@ export function createWebKeyRouter(deps: WebKeyRouterDeps): Router {
     const signerOrigin = deps.expectedOrigin()
     if (!signerOrigin) return refuse(res, 503, 'origin_unavailable')
     if (deps.authority.registry.activeCount(deps.selfDnsName()) < 1) return refuse(res, 409, 'no_phone_key')
+    // A busy session cannot mint an idle binding. The signer displays and signs
+    // its native destination, which the queue checks again when accepting the turn.
+    const draft = body(req)
+    if (draft.delivery === 'queue') {
+      const { provider, sessionId, prompt, clientTurnId, cosSessionId } = draft
+      if (!isBindableProvider(provider) || !isValidNativeThreadId(sessionId) || typeof prompt !== 'string' || !prompt.trim()
+        || prompt.length > WEB_KEY_HANDOFF_MAX_WORDS || typeof clientTurnId !== 'string' || !CLIENT_TURN_ID_RE.test(clientTurnId)
+        || typeof cosSessionId !== 'string' || !COS_SESSION_ID_RE.test(cosSessionId)
+        || draft.packetSha256 != null || draft.attachmentIds != null || draft.acknowledgedRevision != null || draft.boundTo != null || draft.bindingId != null) return refuse(res, 400, 'invalid_request')
+      const created = deps.handoffs.create({ words: prompt, turn: { delivery: 'queue', bindingId: null, clientTurnId, cosSessionId } }, { provider, sessionId })
+      if (!created.ok) return refuse(res, created.reason === 'handoff_cap_reached' ? 409 : 400, created.reason)
+      return res.status(201).json({ ok: true, handoffId: created.handoffId, returnTag: created.returnTag, exp: created.exp, signerUrl: `${signerOrigin}/#h=${created.handoffId}` })
+    }
     const parsed = parseHandoffRequest(req.body)
     if (!parsed.ok) return refuse(res, 400, parsed.reason)
     const { request } = parsed

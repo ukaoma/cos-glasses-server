@@ -91,6 +91,7 @@ function harness(opts: { signer: number; activeKeys?: number; files?: string; ha
     requests.push({ path, body: o.body })
     if (path === '/api/web-key/status') { statusTimeouts.push(o.timeoutMs); return actualStatus ? actualStatus(path, o) : opts.statusRead ? opts.statusRead() : Promise.resolve({ status: 200, body: { ok: true, activeKeys: opts.activeKeys ?? 1 } }) }
     if (path.startsWith('/api/web-key/packets?')) return opts.packetRead ?? Promise.resolve({ status: 200, body: { ok: true, packets: opts.packets ?? [] } })
+    if (path.endsWith('/queued-turns') && opts.turnStatus) return Promise.resolve(opts.turnStatus(path))
     if (path.endsWith('/attach')) return Promise.resolve({ status: 201, body: { attached: true, bindingId: 'b-1', epoch: 2 } })
     if (/^\/api\/agent-sessions\/bindings\/[^/]+\/turns\/[^/]+$/.test(path)) return Promise.resolve(opts.turnStatus ? opts.turnStatus(path) : { status: 404, body: { outcome: 'unknown' } })
     if (path === '/api/web-key/handoff') return Promise.resolve(opts.handoff ? opts.handoff(o.body) : { status: 201, body: { ok: true, handoffId: 'h'.repeat(24), returnTag: 'a'.repeat(24), signerUrl: `https://${HOST}:3144/#h=${'h'.repeat(24)}` } })
@@ -100,7 +101,7 @@ function harness(opts: { signer: number; activeKeys?: number; files?: string; ha
   // app.js clearBoxOf: only the very words that were sent leave the box.
   const clearBoxOf = (text: string, rr: any) => { if (rr === state.reading && input.value.trim() === String(text).trim()) input.value = ''; if (state.reading && state.reading.draft && state.reading.draft.text === text) state.reading.draft = null }
   const fns = new Function(
-    'readerKit', 'apiAnswer', 'state', '$', 'document', 'sessionStatus', 'readerFilesOn', 'readerBox', 'readerFilesState', 'draftFor', 'bindingFor', 'rememberBinding', 'sessionPath', 'cosSessionId', 'targetKey', 'location', 'URL', 'newTurnKey', 'window', 'Date', 'clearBoxOf', 'setTimeout', 'layoutCrumb', 'navigator', 'sessionStorage', 'history', 'turnEndOf', 'readerRowOf',
+    'readerKit', 'apiAnswer', 'state', '$', 'document', 'sessionStatus', 'readerFilesOn', 'readerBox', 'readerFilesState', 'draftFor', 'bindingFor', 'rememberBinding', 'sessionPath', 'cosSessionId', 'targetKey', 'location', 'URL', 'newTurnKey', 'window', 'Date', 'clearBoxOf', 'setTimeout', 'layoutCrumb', 'navigator', 'sessionStorage', 'history', 'turnEndOf', 'readerRowOf', 'rememberParked',
     BLOCK + '\nreturn { paintWebKeyOffer: paintWebKeyOffer, approveOnPhone: approveOnPhone, webKeySignerUrlOk: webKeySignerUrlOk, phoneBusyPaint: phoneBusyPaint, phoneBoxPlaceholder: phoneBoxPlaceholder, CHANNEL: PHONE_CHANNEL_EFFECT, draftForPlain: function (t, rr) { return draftFor(t, rr).key; } };',
   )(
     () => ({ webKeySigner: () => opts.signer }), apiAnswer, state, (id: string) => ids[id] ?? null, doc,
@@ -109,7 +110,7 @@ function harness(opts: { signer: number; activeKeys?: number; files?: string; ha
     () => (opts.bound === false ? null : { bindingId: 'b-1', epoch: 2 }), () => {}, (p: string, i: string, t: string) => `/api/agent-sessions/${p}/${i}${t}`, () => 'cos-1',
     (p: string, i: string) => `${p.length}:${p}:${i.length}:${i}`, { hostname: opts.hostname ?? HOST, hash: opts.hash ?? '', pathname: '/control/', search: '', assign: (u: string) => { if (opts.navigate) opts.navigate(u); assigned.push(u) }, replace: (u: string) => { replaced.push(u) } }, URL, nextKey, window, Clock, clearBoxOf,
     (fn: () => void, ms: number) => { tripTimers.push({ fn, ms, done: false }); return tripTimers.length }, (what: string, data: Record<string, unknown>) => { crumbs.push([what, data]); return true }, { standalone: !!opts.standalone }, sessionStorage, { state: { keep: 1 }, replaceState: (st: unknown, _t: string, u: string) => { expect(st).toEqual({ keep: 1 }); replaced.push(u) } },
-    (row: any) => (row && row.ask ? row.ask : null), (rr: any) => (rr && rr.row ? rr.row : null),
+    (row: any) => (row && row.ask ? row.ask : null), (rr: any) => (rr && rr.row ? rr.row : null), (rr: any, key: string) => { rr.parked = key },
   ) as { paintWebKeyOffer: (r: unknown, o?: unknown) => void; approveOnPhone: (o?: unknown) => Promise<string>; webKeySignerUrlOk: (u: string) => boolean; draftForPlain: (t: string, r: unknown) => string; phoneBusyPaint: (r: unknown) => void; phoneBoxPlaceholder: () => string; CHANNEL: Record<string, string> }
   const liveView = { active: true }
   const viewOpts = { r, prefix, live: () => liveView.active, status: (t: string, k?: string) => statuses.push([t, k]), files: () => opts.files ?? 'none' }
@@ -1202,30 +1203,33 @@ describe('7.0.51 item 3: what the plain Send parks, holds, wraps or asks about i
       expect(h.send.textContent).toBe('Send as message only')   // the request card is still up: today's words (lead 18:5x)
       expect(await h.approveOnPhone(h.viewOpts)).toBe('opened')
     })
-    // 7.0.56: with no request it is Send with passkey that waits, in the one note (its middle sentence, sxParkLine's own
-    // form, comes from outside this block: sessions-dock-web.test.ts pins all five); the plain send queues.
-    it(`${prefix}: with no request it is Send with passkey that waits, Codex is named as Codex, and the plain send says Queue message`, async () => {
+    it(`${prefix}: either send can queue a message while Codex works`, async () => {
       const h = harness({ signer: 1, prefix })
       h.r.provider = 'codex'; h.r.live = { working: true }
       h.paintWebKeyOffer(h.r, h.viewOpts); await flush()
-      expect(note(h).textContent).toBe('Codex is working. Send with passkey opens when it stops.')
-      expect(go(h).disabled).toBe(true)
+      expect(note(h).textContent).toBe('Codex is working. You can queue with your passkey.')
+      expect(go(h).disabled).toBe(false)
+      expect(go(h).getAttribute('aria-label')).toContain('Queue with passkey')
       expect(h.send.textContent).toBe('Queue message')
     })
     for (const [name, set, line] of [
       ['a message held for after the reply', (r: any) => { r.held = [{ text: 'x', key: 'k1' }] }, 'A message is waiting to go after this reply. Send with passkey opens once it has gone.'],
-      ['the write gate busy (the server said so)', (r: any) => { r.gate = { busy: true, at: Date.now() } }, 'Claude is working. Send with passkey opens when it stops.'],
+      ['the write gate busy (the server said so)', (r: any) => { r.gate = { busy: true, at: Date.now() } }, 'Claude is working. You can queue with your passkey.'],
     ] as const) {
       it(`${prefix}: ${name}: the phone send waits with its reason, the quiet send is unchanged`, async () => {
         const h = harness({ signer: 1, prefix })
         set(h.r)
         h.paintWebKeyOffer(h.r, h.viewOpts); await flush()
-        expect(go(h).disabled).toBe(true)
+        const busy = name.startsWith('the write gate')
+        expect(go(h).disabled).toBe(!busy)
         expect(note(h).textContent).toBe(line)
         // Working (the gate busy) can wait in line; a hold or a question cannot.
         expect(h.send.textContent).toBe(name.startsWith('the write gate') ? 'Queue message' : 'Send')
-        expect(await h.approveOnPhone(h.viewOpts)).toBe('waits')
-        expect(h.requests.some(q => /\/attach|\/web-key\/handoff/.test(q.path))).toBe(false)
+        expect(await h.approveOnPhone(h.viewOpts)).toBe(busy ? 'opened' : 'waits')
+        expect(h.requests.some(q => /\/attach$/.test(q.path))).toBe(false)
+        const handoff = h.requests.find(q => q.path === '/api/web-key/handoff')
+        if (busy) expect(handoff?.body).toMatchObject({ delivery: 'queue', provider: 'claude', sessionId: h.r.id, prompt: h.input.value.trim() })
+        else expect(handoff).toBeUndefined()
       })
     }
     it(`${prefix}: an open end-of-turn question with the session idle does not hold it: his exact words go, with no question id (lead 07:3x)`, async () => {
@@ -1282,6 +1286,20 @@ describe('7.0.51 item 3: what the plain Send parks, holds, wraps or asks about i
       expect(await h.approveOnPhone(h.viewOpts)).toBe('opened')
     })
   }
+  it('restores a confirmed passkey queue entry to its original chat and remembers its cancellation key', async () => {
+    let key = ''
+    const h = harness({ signer: 1, text: 'Summarize this when ready.', turnStatus: () => ({ status: 200, body: { turns: [
+      { clientTurnId: key, prompt: 'Summarize this when ready.', requirePasskey: true, status: 'waiting' },
+    ] } }) })
+    h.r.live = { working: true }
+    h.paintWebKeyOffer(h.r, h.viewOpts); await flush()
+    expect(await h.approveOnPhone(h.viewOpts)).toBe('opened')
+    key = h.requests.find(row => row.path === '/api/web-key/handoff')!.body.clientTurnId
+    h.pageShow(); await flush()
+    expect(h.input.value).toBe('')
+    expect(h.r.parked).toBe(key)
+    expect(h.statuses.at(-1)?.[0]).toBe('Queued for this session.')
+  })
   it('one session going busy never greys out another session\'s composer', async () => {
     const h = harness({ signer: 1 })
     h.paintWebKeyOffer(h.r, h.viewOpts); await flush()
@@ -1289,7 +1307,8 @@ describe('7.0.51 item 3: what the plain Send parks, holds, wraps or asks about i
     other.form.children.unshift(Object.assign(new El('textarea', 'ta-input'), { parentNode: other.form }))
     h.paintWebKeyOffer(r2, other.opts); await flush()
     h.r.live = { working: true }; h.phoneBusyPaint(h.r)
-    expect(h.form.querySelector('[data-phone-offer]')!.disabled).toBe(true)
+    expect(h.form.querySelector('[data-phone-offer]')!.getAttribute('aria-label')).toContain('Queue with passkey')
+    expect(other.form.querySelector('[data-phone-offer]')!.getAttribute('aria-label')).toContain('Send with passkey')
     expect(other.form.querySelector('[data-phone-offer]')!.disabled).toBe(false)
     expect(other.form.querySelector('[data-phone-busy]')).toBeNull()
   })

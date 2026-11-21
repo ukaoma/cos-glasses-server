@@ -130,6 +130,12 @@ function route(path: string, method: string, body: any, headers: Record<string, 
   if (path.startsWith('/api/web-key/enroll/status')) return { status: 200, body: { ok: true, status: enroll.status(new URL(path, ORIGIN).searchParams.get('enrollId')) } }
   if (path === '/api/web-key/handoff/claim') { const c = handoffs.claim(body.handoffId); return { status: c.ok ? 200 : 404, body: c.ok ? { ok: true, handoff: c.handoff } : { ok: false, error: c.reason } } }
   if (path === '/api/web-key/nonce') { const n = nonces.issue(); return { status: 201, body: n.ok ? { ok: true, nonce: n.nonce, exp: n.exp, aud: registry.aud(SELF_DNS), epoch: registry.epoch() } : { ok: false } } }
+  if (path === `/api/agent-sessions/claude/${SID}/passkey-queued-turns` && method === 'POST') {
+    const verdict = authority.accept({ envelope: headers['x-cos-web-envelope'], signature: headers['x-cos-web-sig'], passkey: headers['x-cos-web-passkey'], requestOrigin: ORIGIN },
+      { provider: 'claude', sessionId: SID, turnId: body.clientTurnId, words: body.prompt, attachments: [] })
+    turnsSeen.push({ verdict, headers, body })
+    return { status: verdict.ok ? 202 : 403, body: { queued: verdict.ok, clientTurnId: body.clientTurnId } }
+  }
   const m = /^\/api\/agent-sessions\/bindings\/([^/]+)\/turns$/.exec(path)
   if (m && method === 'POST') {
     const verdict = authority.accept({ envelope: headers['x-cos-web-envelope'], signature: headers['x-cos-web-sig'], passkey: headers['x-cos-web-passkey'], requestOrigin: ORIGIN },
@@ -230,7 +236,7 @@ describe('enrollment: device key and passkey in one step, the code computed on t
 const MESSAGE_LINE = 'Counts as you typing in this session. It can approve installs and public steps you name. It never approves credentials, payments, deleting data, sending messages or security settings.'
 
 describe('per-turn signing', () => {
-  async function enrolledRig(words = 'Yes, install 6.99.31 on this Mac.  \n', channel?: string, cancelPasskey = false) {
+  async function enrolledRig(words = 'Yes, install 6.99.31 on this Mac.  \n', channel?: string, cancelPasskey = false, queued = false) {
     // The kit names the credential `cred-<kid>`; a real rawId is always canonical base64url, so pick a key whose
     // fixture id round-trips (the page sends back b64url(rawId), exactly as Safari's bytes would give).
     let pair: CryptoKeyPair, der: Buffer, phone: TestKey
@@ -249,7 +255,9 @@ describe('per-turn signing', () => {
     if (p && !p.ok) throw new Error(p.reason)
     const pk = p && p.ok ? p : null
     const scope = pk ? { kind: 'approve' as const, action: pk.packet.action, artifact: pk.packet.artifact, version: pk.packet.version, digest: pk.packet.digest, channel: pk.packet.channel, packetSha256: pk.packetSha256 } : { kind: 'message' as const }
-    const created = handoffs.create({ words, turn: { bindingId: 'b-1', epoch: 2, targetKey: 'tk', clientTurnId: 'turn-web-key-0001' }, packetSha256: pk?.packetSha256 ?? null }, { provider: 'claude', sessionId: SID }, scope, pk?.packet ?? null)
+    const created = queued
+      ? handoffs.create({ words, turn: { delivery: 'queue', bindingId: null, cosSessionId: 'cos-test', clientTurnId: 'turn-web-key-0001' } }, { provider: 'claude', sessionId: SID })
+      : handoffs.create({ words, turn: { bindingId: 'b-1', epoch: 2, targetKey: 'tk', clientTurnId: 'turn-web-key-0001' }, packetSha256: pk?.packetSha256 ?? null }, { provider: 'claude', sessionId: SID }, scope, pk?.packet ?? null)
     if (!created.ok) throw new Error(created.reason)
     turnsSeen.length = 0
     const r = rig({ record, hash: '#h=' + created.handoffId, route, passkey, credentialId, cancelPasskey })
@@ -312,6 +320,17 @@ describe('per-turn signing', () => {
     expect(Buffer.from(g.challenge).equals(createHash('sha256').update(env.bytes).digest())).toBe(true)
     expect(g.userVerification).toBe('required')
     expect(g.rpId).toBe(SELF_DNS)
+  })
+  it('signs the displayed queue message, receives its receipt and returns to that chat', async () => {
+    const { r, returnUrl } = await enrolledRig('Please summarize the next step.', undefined, false, true)
+    expect(r.el('sign-approve').textContent).toBe('Queue with phone passkey')
+    await r.el('sign-approve').tap(true)
+    expect(turnsSeen).toHaveLength(1)
+    expect(turnsSeen[0]).toMatchObject({ verdict: { ok: true }, body: { prompt: 'Please summarize the next step.', cosSessionId: 'cos-test' } })
+    expect(r.visible()).toEqual(['done'])
+    expect(r.el('done-text').textContent).toContain('Queued')
+    expect(r.navs).toEqual(['replace ' + returnUrl])
+    expect(r.fetches.at(-1)?.path).toBe(`/api/agent-sessions/claude/${SID}/passkey-queued-turns`)
   })
   it('a script-made click signs nothing', async () => {
     const { r } = await enrolledRig()

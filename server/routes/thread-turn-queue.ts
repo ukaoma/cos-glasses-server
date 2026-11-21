@@ -17,6 +17,8 @@
 
 import { randomBytes } from 'node:crypto'
 import { Router, type Request, type Response } from 'express'
+import { isBindableProvider } from '../lib/agent-session-binding-store.js'
+import { isValidNativeThreadId } from '../lib/native-thread-id.js'
 import { CONTINUE_NOTE_HEADER, continueNoteAcknowledged } from '../lib/continue-plan.js'
 import { nativeQueueControl, plainQueueText, type NativeQueueControl } from '../lib/codex-queue-control.js'
 import { CLIENT_TURN_ID_RE, COS_SESSION_ID_RE, DEFAULT_MAX_PROMPT_CHARS } from './agent-session-bindings.js'
@@ -30,7 +32,7 @@ import type { DeliveryEvidence } from '../lib/queue-turn-evidence.js'
 import { continueLiveEnabled } from '../lib/session-peer-inbox-deps.js'
 import { PEER_VERIFY_TIMEOUT_MS } from '../lib/session-peer-inbox.js'
 import { isTurnEndAnswerPrompt } from '../lib/turn-end-ask.js'
-import { attachmentsDigest, FOOTER_LINE_REFUSED_COPY, hasFooterShapedLine, sealMatches, stripG2TurnFooter, TURN_ID_IN_USE_COPY, unvouched, type G2TurnProvenance, type OriginVerdict } from '../lib/g2-turn-provenance.js'
+import { attachmentsDigest, FOOTER_LINE_REFUSED_COPY, hasFooterShapedLine, isWebKeyVerdict, sealMatches, stripG2TurnFooter, TURN_ID_IN_USE_COPY, unvouched, type G2TurnProvenance, type OriginVerdict } from '../lib/g2-turn-provenance.js'
 import { defaultTurnAttachmentStore, keepTurnAttachments, parseTurnAttachmentIds, TURN_ATTACHMENT_COPY, turnAttachmentManifest, type TurnAttachmentStore } from '../lib/session-turn-attachments.js'
 
 /**
@@ -170,7 +172,10 @@ export function publicRow(turn: QueuedThreadTurn, position: number): Record<stri
     attempts: turn.attempts,
     position: turn.status === 'waiting' ? position : -1,
     prompt: turn.prompt,
-    editable: turn.status === 'waiting',
+    editable: turn.status === 'waiting' && !turn.requirePasskey,
+    ...(turn.requirePasskey ? { requirePasskey: true } : {}),
+    ...(turn.requirePasskey && turn.deliveryState ? { deliveryState: turn.deliveryState } : {}),
+    ...(turn.reason === 'passkey_required' ? { reasonCopy: queuedTurnReasonCopy(turn.reason) } : {}),
     owner: 'cos',
     preview: turn.prompt.length > 80 ? `${turn.prompt.slice(0, 79)}…` : turn.prompt,
     ...(turn.reason ? { reason: turn.reason } : {}),
@@ -197,7 +202,7 @@ export function publicRow(turn: QueuedThreadTurn, position: number): Record<stri
     mode: turn.mode ?? 'queue',
     resendOf: turn.resendOf ?? null,
     resentAs: turn.resentAs ?? null,
-    ...(resend && (turn.status === 'refused' || turn.status === 'expired') ? { resendable: true } : {}),
+    ...(resend && !turn.requirePasskey && (turn.status === 'refused' || turn.status === 'expired') ? { resendable: true } : {}),
   }
 }
 
@@ -328,6 +333,7 @@ async function steerHeldTurn(
     verdict = carried.verdict ?? localDrainVerdict(deps.now())
     if (deps.provenance.reusesTurnId(clientTurnId, { prompt, verdict, provider, sessionId: threadId }, { continues: true })) return refuse('turn_id_in_use')
   }
+  if (turn.requirePasskey && !isWebKeyVerdict(verdict)) return refuse('passkey_required')
   const sent = deps.provenance && verdict ? deps.provenance.footed(prompt, clientTurnId, verdict, provider) : prompt
   const ledger = (via: string): void => {
     if (deps.provenance && verdict) deps.provenance.record({ turnId: clientTurnId, prompt, verdict, provider, sessionId: threadId, via, continues: true })
@@ -438,6 +444,15 @@ export async function drainThread(
     if (!turn) continue
     if (turn.status === 'delivering') midTurnOrderHeld = true
     if (turn.status !== 'waiting') continue
+    if (turn.requirePasskey && !isWebKeyVerdict(deps.provenance?.queuedVerdict(provider, threadId, turn.clientTurnId, turn.prompt))) {
+      turn.status = 'refused'
+      turn.reason = 'passkey_required'
+      turn.settledAt = deps.now()
+      persist(turn, true)
+      forgetIfSettled(turn)
+      retired += 1
+      continue
+    }
     // X1 (7.0.38): a row in the answer's words, parked before the doors refused them, is settled here and never
     // delivered, mid-turn or after: it would answer whatever the session asks by now. Settled, so it reads "Not sent".
     // A Send anyway row (`turnEndSendAnyway`) goes on like any other: he chose to send it late.
@@ -821,12 +836,14 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
   const router = Router()
 
   // POST — park a turn for a thread that is busy right now.
-  router.post('/agent-sessions/:provider/:threadId/queued-turns', async (req: Request, res: Response) => {
+  router.post(['/agent-sessions/:provider/:threadId/queued-turns', '/agent-sessions/:provider/:threadId/passkey-queued-turns'], async (req: Request, res: Response) => {
     res.set('Cache-Control', 'private, no-store')
     const provider = String(req.params.provider ?? '')
     const threadId = String(req.params.threadId ?? '')
     const body = (req.body ?? {}) as Record<string, unknown>
     const clientTurnId = typeof body.clientTurnId === 'string' ? body.clientTurnId : ''
+    const requirePasskey = /\/passkey-queued-turns\/?$/i.test(req.path)
+    if (requirePasskey && (!isBindableProvider(provider) || !isValidNativeThreadId(threadId))) return res.status(400).json({ error: 'invalid_request' })
     const cosSessionId = typeof body.cosSessionId === 'string' ? body.cosSessionId : ''
     const prompt = typeof body.prompt === 'string' ? body.prompt : ''
     if (!clientTurnId || !cosSessionId || !prompt.trim()) {
@@ -853,6 +870,7 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
     // field is ignored exactly as a 6.77 server ignores it.
     const steerOn = sessionSteerEnabled()
     // A steer goes through the session's peer inbox, which carries words only: a turn with files always parks.
+    if (requirePasskey && (attach.ids.length || body.mode || body.turnEndSendAnyway || !CLIENT_TURN_ID_RE.test(clientTurnId))) return res.status(400).json({ error: 'invalid_request' })
     const wantSteer = steerOn && body.mode === 'steer' && attach.ids.length === 0
     const fallbackNone = wantSteer && body.fallback === 'none'
 
@@ -861,9 +879,10 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
     // and Control read that code as "parked"), with the row's state, its delivery state and
     // the reason line. Before 6.78 the gate ran first, so a retry of a turn that had since
     // drained on a now-free thread read `thread_free` and was sent a second time.
-    if (queueReconcileEnabled() || steerOn) {
+    if (requirePasskey || queueReconcileEnabled() || steerOn) {
       const held = readQueue(provider, threadId, deps.now()).find(t => t.clientTurnId === clientTurnId)
       if (held) {
+        if (requirePasskey && (!held.requirePasskey || held.prompt !== prompt)) return res.status(409).json({ error: 'turn_id_in_use' })
         const heldCopy = queueReconcileEnabled() ? queuedTurnReasonCopy(held.reason) : null
         return res.status(409).json({
           error: 'duplicate_turn',
@@ -892,10 +911,11 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
     // in is that turn's Stop hook. An idle composer fires no Stop, so a turn parked there
     // could never run; that stays the 423 it always was, as does every Agent CLI chat.
     if (provider === 'cursor' && gate.reason !== 'native_thread_working') {
+      if (requirePasskey && gate.attachable) return res.status(409).json({ error: 'thread_free', reasonCopy: 'Cursor is ready now. Return to chat and use Send with passkey.' })
       return res.status(423).json({ error: 'unsupported_provider', queueable: false })
     }
-    if (gate.attachable) return res.status(409).json({ error: 'thread_free', hint: 'send_now' })
-    if (!queueableRefusal(gate.reason)) {
+    if (gate.attachable && !requirePasskey) return res.status(409).json({ error: 'thread_free', hint: 'send_now' })
+    if (!gate.attachable && !queueableRefusal(gate.reason)) {
       return res.status(423).json({ error: gate.reason ?? 'probe_failed', queueable: false })
     }
     // X1 (7.0.38): an answer is never queued. Here, after the gate, so a free thread still answers thread_free and the
@@ -916,10 +936,10 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
     }
 
     const now = deps.now()
-    const queue = readQueue(provider, threadId, now)
     const turn: QueuedThreadTurn = {
       clientTurnId, cosSessionId, provider, threadId, prompt,
       queuedAt: now, status: 'waiting', attempts: 0,
+      ...(requirePasskey ? { requirePasskey: true as const } : {}),
       // 6.62.0 /qa (Q3): the acknowledgement travels with the row to its drain.
       ...(continueNoteAcknowledged(req.headers[CONTINUE_NOTE_HEADER]) ? { continueNoteAck: true as const } : {}),
       // X1 (7.0.38): the Send anyway mark rides with the row to its drain, and only on words that need it.
@@ -929,14 +949,24 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
 
     // Held in memory with the words' hash, sealed to this provider, thread and these files (each id
     // with its content hash), so the drain can carry it (QUEUED_ORIGIN_TTL_MS at most).
+    let parkedFiles = ''
     if (deps.provenance && verdict) {
       const sealed = await sealFiles(attach.ids, verdict, deps.turnAttachmentStore)
       // 6.99.31: a signed web turn is judged here, once parking is decided, against this provider and
       // thread (where it will drain), these exact words and these files. No envelope: unchanged.
       verdict = deps.provenance.acceptWebKey(sealed.verdict, { provider, sessionId: threadId, turnId: clientTurnId, words: prompt, attachments: sealed.manifest })
-      deps.provenance.noteQueued(provider, threadId, clientTurnId, prompt, verdict, sealed.attachments)
-    }
+      if (requirePasskey && (!isWebKeyVerdict(verdict) || verdict.webKey?.scope.kind !== 'message')) return res.status(403).json({ error: 'passkey_required', reasonCopy: queuedTurnReasonCopy('passkey_required') })
+      parkedFiles = sealed.attachments
+    } else if (requirePasskey) return res.status(403).json({ error: 'passkey_required' })
 
+    // File checks can yield. Read the line after them, before saving either the row or its origin.
+    const queue = readQueue(provider, threadId, now)
+    const existing = queue.find(row => row.clientTurnId === clientTurnId)
+    if (existing) {
+      if (requirePasskey && (!existing.requirePasskey || existing.prompt !== prompt)) return res.status(409).json({ error: 'turn_id_in_use' })
+      return res.status(409).json({ error: 'duplicate_turn', state: existing.status, ...(existing.deliveryState ? { deliveryState: existing.deliveryState } : {}) })
+    }
+    if (deps.provenance && verdict) deps.provenance.noteQueued(provider, threadId, clientTurnId, prompt, verdict, parkedFiles)
     let steerFallback: string | null = null
     if (wantSteer) {
       const availability = steerAvailabilityFor(deps, provider, threadId, gate.reason)
@@ -951,7 +981,7 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
       return res.status(409).json({ error: admitted.reason })
     }
 
-    writeQueue(provider, threadId, admitted.queue)
+    writeQueue(provider, threadId, admitted.queue, { durable: requirePasskey })
     if (deps.provenance && verdict) deps.provenance.record({ turnId: clientTurnId, prompt, verdict, provider, sessionId: threadId, via: 'queue' })
     // Steer mid-turn (COS_STEER_MIDTURN): the park answer stays the 202 every client reads (a
     // lens that sees anything else says "could not queue"); the drain is asked to run now, and it
@@ -1009,6 +1039,7 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
         ? { ...publicRow(again, queuePosition(queue, again.clientTurnId)), replayed: true }
         : { clientTurnId: original.resentAs, resendOf: original.clientTurnId, replayed: true })
     }
+    if (original.requirePasskey) return res.status(409).json({ error: 'passkey_required', reasonCopy: queuedTurnReasonCopy('passkey_required') })
     if (original.status !== 'refused' && original.status !== 'expired') return res.status(409).json({ error: 'not_resendable' })
     // G2 authority Tier 1 (QA 6.99.29): the copy's words go to a session, so they meet the footer
     // rule like any typed words, and its id may not be one this server already holds a record for.
@@ -1114,6 +1145,7 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
     const queue = readQueue(provider, threadId, deps.now())
     const row = queue.find(t => t.clientTurnId === id)
     if (!row || row.status !== 'waiting') return res.status(409).json({ error: 'already_delivering' })
+    if (row.requirePasskey) return res.status(409).json({ error: 'passkey_required', reasonCopy: queuedTurnReasonCopy('passkey_required') })
     // The words are now whoever edited them: their origin replaces the parked one. Only over a record
     // that is still parked (QA 6.99.29): a row written into the queue file under a delivered turn's id
     // cannot be edited over that turn's record.

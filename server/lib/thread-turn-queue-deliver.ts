@@ -128,6 +128,7 @@ export async function deliverQueuedTurnOverLoopback(
         prompt: turn.prompt,
         epoch,
         targetKey: targetKey(turn.provider, turn.threadId),
+        ...(turn.requirePasskey ? { requirePasskey: true } : {}),
         ...(boundTo ? { boundTo } : {}),
         // 11/07: the files parked with the words go with them; the turns route adds their paths.
         ...(Array.isArray(turn.attachmentIds) && turn.attachmentIds.length > 0 ? { attachmentIds: turn.attachmentIds } : {}),

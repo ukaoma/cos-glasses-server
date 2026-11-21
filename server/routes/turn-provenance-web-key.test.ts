@@ -537,6 +537,39 @@ describe.skipIf(!LAN)('flag on: a turn signed by the enrolled phone key', () => 
 })
 
 describe.skipIf(!LAN)('flag on: a parked signed turn is re-checked at its drain', () => {
+  it.each(['fresh', 'expired', 'restarted', 'cancelled'])('passkey-only queue preserves the requested delivery mode (%s)', async mode => {
+    process.env.COS_WEB_KEY_AUTHORITY = '1'
+    const s = stack(), live = await liveSession(), r = await rig(s, { deliverLiveTurn: live.deliverLiveTurn })
+    const id = 'ctwkStrict001', prompt = 'Please summarize the next step.'
+    const path = `/api/agent-sessions/claude/${SID}/passkey-queued-turns`
+    const body = { cosSessionId: 'cos-web-1', clientTurnId: id, prompt }
+    expect((await call(r.lan, 'POST', path, body, webHeaders(r.lan))).status).toBe(403)
+    expect(readQueue('claude', SID, 10_000)).toEqual([])
+    const headers = { ...webHeaders(r.lan), ...signed(s, id, { words: prompt }) }
+    const parked = await call(r.lan, 'POST', path, body, headers)
+    expect(parked.status, parked.text).toBe(202)
+    expect((await call(r.lan, 'POST', path, body, headers)).body.error).toBe('duplicate_turn')
+    const [row] = readQueue('claude', SID, 10_000)
+    expect(row).toMatchObject({ status: 'waiting', requirePasskey: true, prompt })
+    expect(await describeG2Turn(s.p, id, Date.now())).toMatchObject({ verifiedOrigin: true, authority: 'web-key' })
+    if (mode === 'cancelled') {
+      const cancel = await call(r.lan, 'DELETE', `/api/agent-sessions/claude/${SID}/queued-turns/${id}`, undefined, webHeaders(r.lan))
+      expect(cancel.body).toMatchObject({ cancelled: true })
+      expect(readQueue('claude', SID, 10_000)[0].status).toBe('cancelled')
+      expect(s.p.queuedVerdict('claude', SID, id, prompt)).toBeNull()
+      expect(live.frames).toEqual([])
+      writeQueue('claude', SID, [])
+      return
+    }
+    if (mode === 'expired') s.clock.now = () => Date.now() + 11 * 60_000
+    if (mode === 'restarted') s.p.forgetQueued('claude', SID, id)
+    clock += 91_000
+    const drained = await deliverQueuedTurnOverLoopback(row, r.port, TOKEN, turn => s.p.issueCarry(turn))
+    expect(drained.ok).toBe(mode === 'fresh')
+    expect(live.frames).toEqual(mode === 'fresh' ? [webFooted(prompt, id)] : [])
+    writeQueue('claude', SID, [])
+  })
+
   async function parkAndDrain(s: Stack, r: Rig, id: string, before: () => void) {
     const park = await call(r.lan, 'POST', `/api/agent-sessions/claude/${SID}/queued-turns`, { clientTurnId: id, cosSessionId: 'cos-web-1', prompt: WORDS }, { ...webHeaders(r.lan), ...signed(s, id) })
     expect(park.status, park.text).toBe(202)

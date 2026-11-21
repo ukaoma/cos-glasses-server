@@ -101,6 +101,8 @@ export interface QueuedThreadTurn {
    * doors refuse the words and the drain never delivers them.
    */
   turnEndSendAnyway?: true
+  /** Set by the passkey queue. A fresh verified origin is required at delivery. */
+  requirePasskey?: true
   // ---------------------------------------------------------------- 6.78.0 (P3)
   // Every field below is OPTIONAL and written only while its flag is on, so with
   // COS_QUEUE_RECONCILE, COS_QUEUE_RESEND and COS_SESSION_STEER all off a queue file is
@@ -214,6 +216,7 @@ const QUEUED_TURN_REASON_COPY: Readonly<Record<string, string>> = {
   native_target_fenced: 'Waiting: an earlier turn needs a check on your Mac.',
   footer_line_refused: 'Not sent: it has a line only COS may write.',
   // QA 6.99.29: a sealed queued turn refused at its drain.
+  passkey_required: 'Confirm this message with your phone again before sending it.',
   queued_turn_tampered: 'Not sent: its words, files or session changed.',
   turn_id_in_use: 'Not sent: its id belongs to another message.',
   // X1 (7.0.38): a row in the turn-end answer's words, queued before the guard, settled at its drain.

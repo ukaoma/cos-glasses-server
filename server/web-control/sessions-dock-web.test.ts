@@ -516,7 +516,7 @@ describe('7.0.57: a card he must read holds Full at Middle (F1 probe 6; the lead
   it('Approve never shows enabled under Full for even one paint: its one writer sets it, then the dock applies, in the same call', () => {
     expect(APP.match(/go\.disabled\s*=[^=]/g)).toHaveLength(1)
     const busy = between(APP, '  function phoneBusyApply(r, view) {', '  function phoneArrange(view) {')
-    const set = busy.indexOf('    go.disabled = !!why;'), dock = busy.indexOf("    if (view.prefix === 'session' && typeof sxDockApply === 'function') sxDockApply();")
+    const set = busy.indexOf('    go.disabled = !!why && !why.signQueue;'), dock = busy.indexOf("    if (view.prefix === 'session' && typeof sxDockApply === 'function') sxDockApply();")
     expect(set).toBeGreaterThan(-1); expect(dock).toBeGreaterThan(set)
     // Synchronous between the two: no timer, frame, promise or await can let the browser paint in the middle.
     expect(busy.slice(set, dock)).not.toMatch(/setTimeout|requestAnimationFrame|\.then\(|await|queueMicrotask/)
@@ -546,17 +546,17 @@ describe('the one note (README "The working note")', () => {
     return (ctx as any).note({ provider: o.provider || 'claude', verdict: { midTurn: !!o.midTurn } }, !!o.passkey, o.files)
   }
   it('a session that takes a message mid-turn: Queue message lands at its next step', () => {
-    expect(note({ midTurn: true, passkey: true })).toBe('Claude is working. Queue message lands at its next step. Send with passkey opens when it stops.')
+    expect(note({ midTurn: true, passkey: true })).toBe('Claude is working. Queue message lands at its next step. You can also queue with your passkey.')
   })
   it('one that does not: it waits and lands when this turn ends', () => {
-    expect(note({ passkey: true })).toBe('Claude is working. A message you send waits and lands when this turn ends. Send with passkey opens when it stops.')
+    expect(note({ passkey: true })).toBe('Claude is working. A message you send waits and lands when this turn ends. You can also queue with your passkey.')
   })
   it('with files in the box: a message with files waits for the turn end', () => {
-    expect(note({ midTurn: true, files: true, passkey: true })).toBe('Claude is working. A message with files waits and lands when this turn ends. Send with passkey opens when it stops.')
+    expect(note({ midTurn: true, files: true, passkey: true })).toBe('Claude is working. A message with files waits and lands when this turn ends. You can also queue with your passkey.')
   })
   it('Codex and Cursor say their own', () => {
-    expect(note({ provider: 'codex', passkey: true })).toBe('Codex is working. A message you send joins the Codex app’s queue for this thread. Send with passkey opens when it stops.')
-    expect(note({ provider: 'cursor', passkey: true })).toBe('Cursor is working. A message you send goes into this Cursor chat when its turn ends. Send with passkey opens when it stops.')
+    expect(note({ provider: 'codex', passkey: true })).toBe('Codex is working. A message you send joins the Codex app’s queue for this thread. You can also queue with your passkey.')
+    expect(note({ provider: 'cursor', passkey: true })).toBe('Cursor is working. A message you send goes into this Cursor chat when its turn ends. You can also queue with your passkey.')
   })
   it('the passkey sentence only where the passkey button exists', () => {
     expect(note({ midTurn: true, passkey: false })).toBe('Claude is working. Queue message lands at its next step.')
