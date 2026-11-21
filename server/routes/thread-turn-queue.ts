@@ -963,7 +963,8 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
     const queue = readQueue(provider, threadId, now)
     const existing = queue.find(row => row.clientTurnId === clientTurnId)
     if (existing) {
-      if (requirePasskey && (!existing.requirePasskey || existing.prompt !== prompt)) return res.status(409).json({ error: 'turn_id_in_use' })
+      if (!requirePasskey) return res.status(409).json({ error: 'duplicate_turn' })
+      if (!existing.requirePasskey || existing.prompt !== prompt) return res.status(409).json({ error: 'turn_id_in_use' })
       return res.status(409).json({ error: 'duplicate_turn', state: existing.status, ...(existing.deliveryState ? { deliveryState: existing.deliveryState } : {}) })
     }
     if (deps.provenance && verdict) deps.provenance.noteQueued(provider, threadId, clientTurnId, prompt, verdict, parkedFiles)
