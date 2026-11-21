@@ -1,21 +1,41 @@
-/* COS Control Web: the plan ruler at the top of Sessions > Usage (7.0.41, U1; Miles 2026-11-14 12:16, "Collapsed, tap to
-   open"; drawn to lanes/U1_plan_usage_mock/round2 tap-*). One line when closed: the tool closest to its plan limit, with
-   its ruler, and the rest in quiet words. Open: each tool's week as a ruler, and the labelled estimate.
-   Styles: the end of panes/sessions.css. Data: GET /api/usage/plan[?refresh=1] (routes/work-orchestrator.ts, plan-pane.ts).
-   The server writes every word, so
-   the Mac app says the same. This file only draws.
-   Rules: a failed, paused, missing or ended reading draws no ruler (never 0%); while reading, numbers are hidden; a
-   refresh never changes the height (rows and the estimate block have fixed heights); opening moves the page only on a
-   tap; the open state is remembered on this device. */
+/* Compare subscription plans in Sessions > Usage. The Usage and Sessions views share the
+   server's plan snapshot. Opening the Sessions list uses its passive, cache-only route. */
 (function () {
   'use strict';
   var W = window.COSWeb;
   var esc = W.esc, api = W.api;
   var KEY = 'cos.usage.planOpen';
-  var S = { pane: null, loading: false, error: '', open: readOpen(), el: null };
+  var COMPANION_KEY = 'cos.usage.showInSessions';
+  var S = { pane: null, loading: false, error: '', open: enabled(KEY), el: null };
 
-  function readOpen() { try { return typeof localStorage === 'object' && localStorage ? localStorage.getItem(KEY) === '1' : false; } catch (e) { return false; } }
-  function saveOpen(v) { try { if (typeof localStorage === 'object' && localStorage) { if (v) localStorage.setItem(KEY, '1'); else localStorage.removeItem(KEY); } } catch (e) { /* this page still remembers */ } }
+  function enabled(key) {
+    try { return localStorage.getItem(key) !== '0'; } catch (err) { return true; }
+  }
+  function save(key, on) {
+    try { localStorage.setItem(key, on ? '1' : '0'); } catch (err) { /* in-memory choice still applies */ }
+  }
+  var companionOn = enabled(COMPANION_KEY), passive = null, passiveAt = 0, pendingPassive = false;
+  var selected = null, expiryTimer;
+  // Matches USAGE_STALE_MS in the usage monitor.
+  var FRESH_MS = 25 * 60000;
+  function scheduleExpiry() {
+    if (!window.setTimeout) return;
+    window.clearTimeout(expiryTimer);
+    var now = Date.now(), next = Infinity;
+    [S.pane, passive].forEach(function (pane) {
+      if (!pane) return;
+      pane.lines.forEach(function (l) {
+        [l.state === 'fresh' ? Date.parse(l.readAt) + FRESH_MS + 1 : NaN, Date.parse(l.until), Date.parse(l.resetsAt)].forEach(function (ms) {
+          if (ms > now && ms < next) next = ms;
+        });
+      });
+    });
+    if (Number.isFinite(next)) expiryTimer = window.setTimeout(function () {
+      if (S.el && S.el.isConnected) paint();
+      showCompanion();
+      scheduleExpiry();
+    }, Math.min(2147483647, next - now));
+  }
 
   function element() {
     if (S.el) return S.el;
@@ -24,8 +44,21 @@
     el.addEventListener('click', function (ev) {
       var t = ev.target && ev.target.closest ? ev.target.closest('button') : null;
       if (!t || !el.contains(t)) return;
-      if (t.classList.contains('up-toggle')) { S.open = !S.open; saveOpen(S.open); paint(true); }
+      if (t.classList.contains('up-toggle')) { S.open = !S.open; save(KEY, S.open); selected = null; paint(true); }
       else if (t.classList.contains('up-refresh')) read(true);
+      else if (t.classList.contains('up-choice')) {
+        selected = t.getAttribute('data-plan-provider'); paint();
+        var back = el.querySelector('.up-back');
+        if (back) back.focus();
+      } else if (t.classList.contains('up-back')) {
+        var last = selected; selected = null; paint();
+        var row = Array.from(el.querySelectorAll('[data-plan-provider]')).find(function (b) { return b.getAttribute('data-plan-provider') === last; });
+        if (row) row.focus();
+      }
+    });
+    el.addEventListener('change', function (ev) {
+      if (!ev.target.classList.contains('up-pref')) return;
+      companionOn = ev.target.checked; save(COMPANION_KEY, companionOn); showCompanion();
     });
     S.el = el;
     return el;
@@ -52,6 +85,16 @@
   // 7.0.54: a line whose pause or limit has ended since the pane was read is not shown as current (Control showed
   // "Paused until 11:50 PM" at 6:55 the next morning). Its words say the pause is over; Refresh reads it again.
   function current(line, nowMs) {
+    if (line && (line.state === 'fresh' || line.state === 'older') && Date.parse(line.resetsAt) <= nowMs) {
+      return Object.assign({}, line, { state: 'not_read', usedPct: null, gonePct: null, estimate: null, windowWords: '',
+        short: 'Window ended', shortLong: 'Window ended. Refresh to read.', long: 'The billing window ended. Refresh for a current reading.', quiet: line.name + ': window ended' });
+    }
+    if (line && line.state === 'fresh' && Number.isFinite(line.usedPct) && nowMs - Date.parse(line.readAt) > FRESH_MS) {
+      var asOf = 'read ' + readWhen(line.readAt, nowMs);
+      var kept = line.usedPct + '% used, ' + asOf;
+      return Object.assign({}, line, { state: 'older', estimate: null, gonePct: null, short: kept, shortLong: kept,
+        long: kept + '. Refresh for a current forecast.', quiet: line.name + ' ' + kept });
+    }
     if (!line || !line.until || isNaN(Date.parse(line.until)) || Date.parse(line.until) > nowMs) return line;
     var o = {}; for (var k in line) o[k] = line[k];
     o.state = 'not_read'; o.usedPct = null; o.gonePct = null; o.estimate = null;
@@ -88,9 +131,9 @@
     if (line.state === 'limit') { fill = 'var(--up-warn)'; extra = ';background-image:' + LIMIT_STRIPE; }
     else if (line.state === 'older') { fill = CLAUDE[line.provider] ? colorOf(line.provider) : 'var(--sub)'; if (CLAUDE[line.provider]) extra = ';opacity:' + OLDER_CLAUDE_OPACITY; }
     else fill = colorOf(line.provider);
-    var now = line.gonePct === null || line.gonePct === undefined ? '' : '<span class="up-now" style="left:' + Number(line.gonePct) + '%"></span>';
+    var now = long || line.gonePct === null || line.gonePct === undefined ? '' : '<span class="up-now" style="left:' + Number(line.gonePct) + '%"></span>';
     return '<span class="' + (long ? 'up-track' : 'up-mini') + '" aria-hidden="true"><span class="up-rail"></span><span class="up-fill" style="width:' +
-      Math.max(0, Math.min(100, Number(line.usedPct))) + '%;background:' + fill + extra + '"></span>' + now + '</span>';
+      Math.max(0, Math.min(100, Number(line.usedPct))) + '%;background:' + fill + extra + '"></span>' + hatch(line, long) + now + '</span>';
   }
   function who(line) { return '<span class="up-who"><i class="up-dot" style="background:' + colorOf(line.provider) + '"></i>' + esc(line.name) + '</span>'; }
   function wordsClass(line) { return line.state === 'failed' || line.state === 'not_read' || line.state === 'limit' ? 'up-warn' : line.state === 'fresh' ? '' : 'up-quietw'; }
@@ -106,36 +149,130 @@
     }
     if (p && p.readAt && !S.loading) fresh = 'Read ' + esc(readWhen(p.readAt, Date.now())) + '. ';
     return '<div class="up-head"><button class="up-toggle" type="button" aria-expanded="' + (S.open ? 'true' : 'false') + '" aria-controls="usage-plan-rows">' +
-      '<span class="up-chev" aria-hidden="true">›</span>Plan use</button>' + '<span class="up-lead">' + lead + '</span>' +
+      '<span class="up-chev" aria-hidden="true">›</span>Compare plans</button>' + '<span class="up-lead">' + lead + '</span>' +
       '<span class="up-fresh">' + fresh + '<button class="up-refresh" type="button"' + (S.loading ? ' disabled' : '') + '>Refresh</button></span></div>';
+  }
+  function projected(line) {
+    var f = line.state === 'fresh' && line.estimate && line.estimate.forecast;
+    return f && Number.isFinite(line.usedPct) && Date.parse(line.resetsAt) > Date.parse(line.windowStart) && Number.isFinite(f.elapsedPct) && f.elapsedPct > 0 && f.elapsedPct < 100 &&
+      Number.isFinite(f.projectedUsedPct) && f.projectedUsedPct >= Math.max(0, line.usedPct - 0.5) &&
+      (f.limitAt === null || Number.isFinite(Date.parse(f.limitAt))) ? f : null;
+  }
+  function hatch(line, long) {
+    var f = long && projected(line);
+    if (!f) return '';
+    return '<span class="up-projected" style="left:' + line.usedPct + '%;width:' +
+      Math.max(0, Math.min(100, f.projectedUsedPct) - line.usedPct) + '%;color:' + colorOf(line.provider) + '"></span>';
+  }
+  function atTime(iso) {
+    return new Date(iso).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  }
+  function room(f) {
+    var left = Math.max(0, 100 - f.projectedUsedPct);
+    if (left === 0) return 'Est. limit at reset';
+    return left > 0 && left < 1 ? 'Under 1% left at reset' : 'About ' + Math.round(left) + '% left at reset';
+  }
+  function forecastLabel(f) { return f.limitAt ? 'Est. limit ' + atTime(f.limitAt) : room(f); }
+  function plot(line, f) {
+    var start = Date.parse(line.windowStart), reset = Date.parse(line.resetsAt);
+    if (!(reset > start)) return '';
+    var used = line.usedPct, left = 40, right = 284, top = 18, bottom = 108;
+    var x = function (fraction) { return left + (right - left) * fraction; };
+    var y = function (pct) { return bottom - (bottom - top) * pct / 100; };
+    var at = x(f.elapsedPct / 100), end = f.limitAt ? x(Math.min(1, Math.max(0, (Date.parse(f.limitAt) - start) / (reset - start)))) : right;
+    var finalY = y(Math.min(100, f.projectedUsedPct));
+    var hatchX = f.limitAt ? end : at, hatchHeight = f.limitAt ? bottom - top : finalY - top;
+    function dateLabel(ms) { return new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); }
+    return '<svg class="up-plot" role="img" aria-label="' + esc(line.name + ', ' + used + '% used. ' + forecastLabel(f)) + '" viewBox="0 0 296 133">' +
+      '<defs><pattern id="plan-forecast-hatch" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M-1 1l2 -2 M0 6l6 -6 M5 7l2 -2" stroke="currentColor" opacity=".45"/></pattern></defs>' +
+      [0, 50, 100].map(function (n) { return '<text x="35" y="' + (y(n) + 4) + '" text-anchor="end">' + n + '%</text><path class="up-grid" d="M40 ' + y(n) + 'H284"/>'; }).join('') +
+      '<rect x="' + hatchX + '" y="' + top + '" width="' + (right - hatchX) + '" height="' + hatchHeight + '" fill="url(#plan-forecast-hatch)"/>' +
+      '<path d="M40 108L' + at + ' ' + y(used) + '" fill="none" stroke="currentColor" opacity=".55" stroke-width="2"/>' +
+      '<path d="M' + at + ' ' + y(used) + 'L' + end + ' ' + finalY + '" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="5 3"/>' +
+      '<circle cx="' + at + '" cy="' + y(used) + '" r="4" fill="currentColor"/><text x="' + at + '" y="' + (y(used) - 8) + '" text-anchor="' + (f.elapsedPct > 50 ? 'end' : 'start') + '">Read ' + used + '%</text>' +
+      '<text x="40" y="129">' + esc(dateLabel(start)) + '</text><text x="284" y="129" text-anchor="end">' + esc(dateLabel(reset)) + '</text></svg>';
+  }
+  function detailHtml(l) {
+    var f = projected(l), words = l.long || l.shortLong;
+    return '<section class="up-detail" id="up-plan-detail" aria-label="Plan forecast"><button type="button" class="up-back">‹ Compare plans</button>' +
+      '<h3>' + esc(l.name) + '</h3>' +
+      (Number.isFinite(l.usedPct) ? '<p><b>' + l.usedPct + '% used</b> · ' + (100 - Math.min(100, l.usedPct)) + '% left' + (l.state === 'older' ? ' at last read' : '') + '</p>' : '') +
+      (f ? '<p><b>' + esc(forecastLabel(f)) + '</b></p>' : '') +
+      (l.windowWords ? '<p class="up-muted">' + esc(l.windowWords) + '</p>' : '') +
+      (f ? '<div class="up-chart" style="color:' + colorOf(l.provider) + '">' + plot(l, f) + '</div><p class="up-muted">Hatched area · ' +
+        (f.limitAt ? 'time at the limit before reset' : 'estimated room at reset') + '</p>' : '') +
+      '<p>' + esc(words) + '</p>' +
+      (l.state === 'fresh' && l.estimate ? '<p><b>Estimate:</b> ' + esc(l.estimate.text) + ' ' + esc(l.estimate.arithmetic) + '</p>' : '') +
+      (l.state === 'fresh' && !l.estimate ? '<p class="up-muted">' +
+        (l.usedPct === 100 ? 'No forecast needed at the limit.' :
+         l.usedPct === 0 ? 'A forecast needs some measured use.' :
+         !l.windowStart || !l.resetsAt ? 'No forecast until the billing window is known.' :
+         'A forecast needs a reading at least 12 hours into the billing window.') + '</p>' : '') +
+      (f ? '<p class="up-muted">Solid line: average pace to the reading. Dashed line: projected pace.</p>' : '') + '</section>';
   }
   function rowsHtml() {
     var p = S.pane;
-    var lines = p && !S.loading ? p.lines.map(function (l) { return current(l, Date.now()); }) : (S.pane && S.pane.lines && S.pane.lines.length ? S.pane.lines.map(function (l) { return l.provider; }) : ['claude', 'claude_desktop', 'codex', 'cursor']).map(function (id) { return { provider: id, name: { claude: 'Claude CLI', claude_desktop: 'Claude Desktop', codex: 'Codex', cursor: 'Cursor' }[id] || id, usedPct: null, windowWords: '', long: S.loading ? 'Reading…' : 'Not read.', state: 'not_read', estimate: null }; });
+    var lines = p ? p.lines.map(function (l) { return current(l, Date.now()); }) : [];
+    var chosen = lines.find(function (l) { return l.provider === selected; });
+    if (!chosen && !S.loading) selected = null;
     var rows = lines.map(function (l) {
-      return '<div class="up-lane"><div class="up-lname">' + who(l) + (l.windowWords ? '<small>' + esc(l.windowWords) + '</small>' : '') + '</div>' +
-        ruler(l, true) +
-        '<div class="up-lwords ' + wordsClass(l) + (l.usedPct === null || l.usedPct === undefined ? ' up-span' : '') + '">' + esc(l.long) + '</div></div>';
+      var f = projected(l), status = f ? forecastLabel(f) : l.state === 'older' ? l.shortLong : l.usedPct == null ? l.long : l.shortLong;
+      return '<div class="up-lane"><button type="button" class="up-choice" data-plan-provider="' + esc(l.provider) + '" aria-expanded="' + (!!chosen && l.provider === selected) +
+        '"' + (S.loading ? ' disabled' : '') + '><span class="up-choice-head">' + who(l) + '<span>' +
+        (S.loading || !Number.isFinite(l.usedPct) ? '' : l.usedPct + '% used ') + '›</span></span>' +
+        (S.loading ? '' : ruler(l, true)) + '<span class="up-status">' + (S.loading ? 'Reading…' : esc(status)) + '</span></button></div>';
     }).join('');
-    var est = lines.filter(function (l) { return l.estimate; }).map(function (l) { return '<p><b>Estimate:</b> ' + esc(l.estimate.text) + ' ' + esc(l.estimate.arithmetic) + '</p>'; }).join('');
-    if (!est) est = '<p class="up-quietw">No estimate: ' + (S.loading ? 'reading.' : 'no plan is far enough into its week to project.') + '</p>';
-    return '<div class="up-rows" id="usage-plan-rows" role="region" aria-label="Plan use by tool">' + rows + '<div class="up-est">' + est + '</div></div>';
+    if (!lines.length) rows = '<p class="up-muted" role="status">' + esc(S.loading ? 'Reading…' : S.error || 'No plan readings yet.') + '</p>';
+    return '<div class="up-rows' + (chosen ? ' up-selected' : '') + '" id="usage-plan-rows"><div class="up-plans">' + rows +
+      '<div class="up-est">' + (lines.some(function (l) { return projected(l); }) && !S.loading ?
+        '<span class="up-key"></span> Used · <span class="up-key striped"></span> Expected use · Unfilled: room at reset' : '') + '</div></div>' +
+      (chosen ? S.loading ? '<section class="up-detail" aria-busy="true">Reading…</section>' : detailHtml(chosen) : '') + '</div>' +
+      '<label class="up-pref-label"><input type="checkbox" class="up-pref"' + (companionOn ? ' checked' : '') + '> Show plan use in Sessions</label>';
   }
   function paint(keepFocus) {
-    var el = element();
-    var focused = keepFocus || (document.activeElement && el.contains(document.activeElement) ? document.activeElement.className : '');
+    var el = element(), active = document.activeElement;
+    var focused = active && el.contains(active) ? active : null;
     el.classList.toggle('up-open', S.open);
     el.innerHTML = headHtml() + (S.open ? rowsHtml() : '');
-    if (focused) { var b = el.querySelector(keepFocus === true ? '.up-toggle' : '.' + String(focused).split(' ')[0]); if (b) b.focus(); }
+    var provider = focused && focused.getAttribute && focused.getAttribute('data-plan-provider');
+    var selector = keepFocus === true ? '.up-toggle' : focused && '.' + String(focused.className).split(' ')[0];
+    if (selector && selector !== '.') {
+      var button = provider ? Array.from(el.querySelectorAll('[data-plan-provider]')).find(function (b) { return b.getAttribute('data-plan-provider') === provider; }) : el.querySelector(selector);
+      if (button && button.focus) button.focus({ preventScroll: true });
+    }
+  }
+  function showCompanion() {
+    var button = document.getElementById && document.getElementById('sessions-plan-companion');
+    if (!button) return;
+    button.hidden = !companionOn;
+    var p = passive, line = p && p.lines.find(function (l) { return l.provider === p.closest; });
+    if (line) line = current(line, Date.now());
+    button.textContent = line ? line.name + ' · ' + line.shortLong + ' ›' : 'Compare plans ›';
+  }
+  function companion() {
+    showCompanion();
+    if (!companionOn || pendingPassive || S.loading || Date.now() - passiveAt < 600000) return;
+    pendingPassive = true;
+    var prior = passive;
+    api('/api/usage/plan?cached=1').then(function (d) {
+      if (prior === passive && d && Array.isArray(d.lines)) passive = d;
+    }, function () { /* The link still opens Usage. */ }).then(function () {
+      pendingPassive = false; passiveAt = Date.now(); showCompanion(); scheduleExpiry();
+    });
   }
   // Opening Usage reads only a reading over 10 minutes old (the server's rule); Refresh one over 2.
   function read(refresh) {
     if (S.loading) return Promise.resolve();
+    var el = element();
+    if (S.open && el.isConnected) el.style.minHeight = el.getBoundingClientRect().height + 'px';
     S.loading = true; paint();
     return api('/api/usage/plan' + (refresh ? '?refresh=1' : ''), { timeoutMs: 40000 }).then(function (d) {
       S.pane = d && Array.isArray(d.lines) ? d : null; S.error = S.pane ? '' : 'Plan use was not read.';
     }, function () { S.pane = null; S.error = 'Plan use could not be read. Refresh to try again.'; })
-      .then(function () { S.loading = false; paint(); });
+      .then(function () { S.loading = false; passive = S.pane; passiveAt = passive ? Date.now() : 0;
+        if (el.style) el.style.minHeight = '';
+        paint(); showCompanion(); scheduleExpiry();
+      });
   }
   // The Usage view's box repaints its own content; the ruler is kept as one element and put back at its top.
   function mount(box, visible) {
@@ -145,5 +282,9 @@
     if (!el.innerHTML) paint();
   }
 
-  W.registerPane('planRuler', { open: read, mount: mount, _state: S, _paint: paint });
+  function overview(expand) {
+    selected = null;
+    if (expand) { S.open = true; save(KEY, true); }
+  }
+  W.registerPane('planRuler', { overview: overview, open: read, mount: mount, companion: companion, _state: S, _paint: paint });
 })();

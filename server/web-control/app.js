@@ -3982,6 +3982,9 @@
     else if (r.pane === 'sessions') window.COSWeb.setCrumb(SX.view === 'sessions' ? '' : SX_VIEWS[SX.view]);
     paintSessionsHero();
     if (SX.view !== 'sessions') { renderUsageView(force === true); return Promise.resolve(); }
+    if (!reading && $('sessions-plan-companion')) ensurePane('planRuler').then(function (p) {
+      if (p && p.companion && SX.view === 'sessions' && state.pane === 'sessions') p.companion();
+    }, function () { /* The existing Usage tab also opens the plan comparison. */ });
     loadSessionHooks();
     if (force !== true && SX.rows && Date.now() - SX.loadedAt < 15000) { renderSessionGroups(); return Promise.resolve(); }
     // Paint the shared copy at once (Today usually fetched it) and refresh in place behind it.
@@ -4712,8 +4715,9 @@
 
   // The view switch: Sessions | Usage | COS cost. A reader belongs to Sessions, so another view
   // closes it; the route repaints the pane and names the view in the breadcrumb.
-  function setSessionsView(v) {
+  function setSessionsView(v, fromCompanion) {
     if (!SX_VIEWS[v] || v === SX.view) return;
+    if (v === 'usage' && PANES.planRuler) PANES.planRuler.overview(fromCompanion === true);
     SX.view = v; sxSave();
     go('sessions');
   }
@@ -4727,7 +4731,7 @@
       var t = e.target.closest('[data-sx]');
       if (!t || !sxPane.contains(t)) return;
       var act = t.getAttribute('data-sx'), rd = state.reading;
-      if (act === 'view') { sxViewMenu(false); return setSessionsView(t.getAttribute('data-view')); }
+      if (act === 'view') { sxViewMenu(false); return setSessionsView(t.getAttribute('data-view'), t.id === 'sessions-plan-companion'); }
       if (act === 'view-menu') return sxViewMenu();
       // The build after 7.0.43: Go to the question lands on the card's top (its question first), not the card's end.
       if (act === 'goto-question') { sxToQuestion(); sxGoQuestionPaint(); var gq = $('session-questions'), first = gq && gq.querySelector('button, input, [tabindex]'); if (first && first.focus) first.focus({ preventScroll: true }); return; }
