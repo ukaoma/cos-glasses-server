@@ -788,7 +788,12 @@ html.sx-frame.kb-up .sx-docked .sx-dock-why { display: none; }
    has the panel background and a 1 px outline, so selection never rests on colour alone. */
 .sx-lhead { display: grid; gap: 8px; padding: 2px 2px 8px; border-bottom: 1px solid var(--hairline); position: sticky; top: 0; z-index: 3; background: var(--page); }
 /* Under 600 px the top bar already names Sessions; the view switch (Sessions, Usage, COS cost) stays for the other two. */
-@media (max-width: 599px) { .sx-lhead .sx-lh-top { display: none; } }
+@media (max-width: 599px) {
+  .sx-lhead .sx-lh-top { display: none; }
+  /* The same switch leads all three views. In the short Sessions grid its hero is hidden. */
+  #sessions-views { margin: 4px 0 8px; }
+  #sessions-views.sx-wide-hide { grid-column: 1 / -1; }
+}
 @media (min-width: 600px) { .sx-views.sx-wide-hide { display: none; } }
 .sx-lh-top { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .sx-view-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; font: 600 18px/1.1 var(--body); color: var(--ink); }
