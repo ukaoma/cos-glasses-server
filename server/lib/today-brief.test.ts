@@ -200,7 +200,7 @@ describe('the breaker: 3 failures in a row stop it for an hour', () => {
   it('an answer with one false sentence is kept without it, counts as a success, and the audit names the dropped rule', async () => {
     const h = harness({ answer: () => 'Nothing is waiting on you. The release work is moving along.' })
     const v = await h.brief.ask(inputs())
-    expect(v).toMatchObject({ state: 'fresh', text: 'Two things need you. The release work is moving along.' })
+    expect(v).toMatchObject({ state: 'fresh', text: 'The release work is moving along. Two things need you.' })
     expect(h.audits).toEqual([expect.objectContaining({ outcome: 'ok', dropped: 'nothing_waiting' })])
     expect(JSON.parse(readFileSync(h.deps.stateFile, 'utf8')).failures).toBe(0)
   })
@@ -452,14 +452,20 @@ describe('6.99.26 QA: the server writes the count, the guard drops any "nothing 
     for (const ok of ['Two builders are on the Today summary and the Work pane.', 'Release QA waits on your approval for the publish.', 'The queue work in the server is in QA.'])
       expect(claimsNothingWaits(ok), ok).toBe(false)
   })
-  it('the summary shown starts with the opener and the model text follows; GET shows the last opener', async () => {
+  it('a deferred count never takes the headline from the installed build, even across a cached read', async () => {
+    const h = harness({ answer: () => 'The private build is installed and ready for Duo testing' })
+    const v = await h.brief.ask(rows({ needs: 3, later: 3 }))
+    expect(v.text).toBe('The private build is installed and ready for Duo testing. Three things can wait until tomorrow.')
+    expect(h.brief.peek().text).toBe(v.text)
+  })
+  it('the summary shown leads with the work and keeps the exact count last on POST and GET', async () => {
     const h = harness({ answer: () => 'Two builders are on the Today summary. QA is idle.' })
     const v = await h.brief.ask(inputs())
-    expect(v.text).toBe('Two things need you. Two builders are on the Today summary. QA is idle.')
+    expect(v.text).toBe('Two builders are on the Today summary. QA is idle. Two things need you.')
     expect(h.brief.peek().text).toBe(v.text)
     // The model sees the opener only as the line it must continue after.
     expect(h.prompts[0]!.split('Two things need you').length - 1).toBe(1)
-    expect(h.prompts[0]).toContain('written by COS: "Two things need you." Continue after it.')
+    expect(h.prompts[0]).toContain('COS supplies this count separately: "Two things need you." Begin with the work.')
   })
 })
 
@@ -526,9 +532,9 @@ describe('6.99.26 QA live call (11/07): the model restated the count the server 
     expect(todayBriefOpener(live) + ' ' + out.text).toMatch(/^Three things can wait until tomorrow\. Meanwhile, /)
   })
   it('the prompt shows the model the opener and tells it not to repeat it; no opener, no such line and no such drop', () => {
-    expect(buildTodayBriefPrompt(live, T0)).toContain('The page already shows this sentence first, written by COS: "Three things can wait until tomorrow." Continue after it.')
+    expect(buildTodayBriefPrompt(live, T0)).toContain('COS supplies this count separately: "Three things can wait until tomorrow." Begin with the work.')
     const none = normalizeTodayBriefInputs({ sessions: [{ title: 'A', state: 'working', minutes: 3 }], sessionsRead: true, needsComplete: true })
-    expect(buildTodayBriefPrompt(none, T0)).not.toContain('already shows this sentence')
+    expect(buildTodayBriefPrompt(none, T0)).not.toContain('supplies this count separately')
     // With no opener there is nothing to repeat: a count about the work stands.
     expect(cleanTodayBrief('Two tasks are waiting on the CI run. The builders are moving.', none)).toBe('Two tasks are waiting on the CI run. The builders are moving.')
     expect(cleanTodayBriefWithGuard('Two tasks wait on reviews from QA. The builders are moving.', live).dropped).toBe('restated_count')
@@ -584,12 +590,12 @@ describe('6.99.27 QA round 2: more "nothing waits" phrasings, "none running", an
   })
   it('a generation knows its own weekday: "it is Wednesday" stands on a Wednesday', async () => {
     const h = harness({ answer: () => 'It is Wednesday and the release work is moving along.' })
-    expect((await h.brief.ask(inputs())).text).toBe('Two things need you. It is Wednesday and the release work is moving along.')
+    expect((await h.brief.ask(inputs())).text).toBe('It is Wednesday and the release work is moving along. Two things need you.')
   })
   it('a generation drops a date claim with the time of the call, and the audit names it', async () => {
     const h = harness({ answer: () => 'These can wait until Monday. The release work is moving along.' })
     const v = await h.brief.ask(inputs())
-    expect(v.text).toBe('Two things need you. The release work is moving along.')
+    expect(v.text).toBe('The release work is moving along. Two things need you.')
     expect(h.audits[0]).toMatchObject({ outcome: 'ok', dropped: 'date_claim' })
   })
 })

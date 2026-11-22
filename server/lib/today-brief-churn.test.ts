@@ -146,7 +146,7 @@ describe.skipIf(REPORT_ONLY)('T1 guards', () => {
   it('the count sentence shows at once with no summary, then changes only after it held for 5 minutes', async () => {
     const h = harness()
     const first = await h.brief.ask(base({ state: 'waiting', waiting: 'Publish?' }))
-    expect(first.text.startsWith('One thing needs you.')).toBe(true)
+    expect(first.text.endsWith('One thing needs you.')).toBe(true)
     // A flip to no waiting session, back inside 5 minutes: the text never changes.
     h.clock.t += 1 * MIN
     expect((await h.brief.ask(base())).text).toBe(first.text)
@@ -159,7 +159,7 @@ describe.skipIf(REPORT_ONLY)('T1 guards', () => {
     expect((await h.brief.ask(base())).text).toBe(first.text)
     h.clock.t += 1 * MIN
     const settled = await h.brief.ask(base())
-    expect(settled.text.startsWith('One thing')).toBe(false)
+    expect(settled.text.includes('One thing needs you.')).toBe(false)
     expect(h.prompts).toHaveLength(1)
     expect(h.brief.peek().text).toBe(settled.text)
   })
@@ -169,7 +169,7 @@ describe.skipIf(REPORT_ONLY)('T1 guards', () => {
     h.clock.t += 10 * MIN
     const v = await h.brief.ask(base({ state: 'waiting', waiting: 'Publish?', need: 'Approve the candidate' }))
     expect(h.prompts).toHaveLength(2)
-    expect(v.text.startsWith('Two things need you.')).toBe(true)
+    expect(v.text.endsWith('Two things need you.')).toBe(true)
   })
   it('an ask that could not read the session list never replaces today\'s summary, even forced', async () => {
     const h = harness()
