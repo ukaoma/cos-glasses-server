@@ -1,3 +1,7 @@
+## 7.0.70 - Today opens with the work
+
+The Today brief leads with the latest reported milestone or a decision that needs you. Other jobs follow. The exact count of items that need attention or can wait appears at the end of the brief.
+
 ## 7.0.69 - Queue with passkey and full-screen COS chat on the open Duo
 
 While a session is working, open its message actions and choose **Queue with passkey**. Review the words and destination on your phone, confirm with your passkey, and return to the same session. The signed message takes its place alongside other queued messages. If its approval expires before delivery, the queue asks for a fresh approval.
