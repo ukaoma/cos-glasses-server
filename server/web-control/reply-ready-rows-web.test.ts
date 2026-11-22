@@ -156,8 +156,9 @@ describe('the reply in plain words, three lines until he opens it', () => {
 describe('"N earlier replies" opens them in place', () => {
   it('the server\'s earlier list and the older items here, newest first, each once, with what is left in the session', () => {
     const h = load()
-    const items = [rr({ at: minAgo(50), turnAt: minAgo(51), excerpt: 'Oldest here.' }),
-      rr({ at: minAgo(5), excerpt: 'Newest.', count: 9, earlier: [{ at: minAgo(20), excerpt: 'From the server.' }, { at: minAgo(51), excerpt: 'Oldest here.' }, 'junk', null] })]
+    const oldestTurnAt = minAgo(51)
+    const items = [rr({ at: minAgo(50), turnAt: oldestTurnAt, excerpt: 'Oldest here.' }),
+      rr({ at: minAgo(5), excerpt: 'Newest.', count: 9, earlier: [{ at: minAgo(20), excerpt: 'From the server.' }, { at: oldestTurnAt, excerpt: 'Oldest here.' }, 'junk', null] })]
     h.paint(items)
     h.tap({ 'data-cos': 'rr-more', 'data-rr': 'claude|' + A })
     const html = h.html()
