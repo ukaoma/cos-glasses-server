@@ -158,7 +158,7 @@ describe('6.99.26 QA: a gated ask reads nothing', () => {
     const again = await (await post('/today/brief', { ...body, sessions: [{ ...body.sessions[0], title: 'Release QA moved' }] })).json()
     expect(again).toMatchObject({ state: 'stale', reason: 'interval' })
     expect([boardReads, subagentCalls.length]).toEqual(reads)
-    expect(again.text.startsWith('One thing needs you. ')).toBe(true)
+    expect(again.text).toBe('The release is moving, and one session waits on you to approve a publish. One thing needs you.')
   })
 })
 
