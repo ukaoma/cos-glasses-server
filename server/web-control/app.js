@@ -7598,9 +7598,12 @@
     var role = String(t.role || '').toLowerCase() === 'user' ? 'user' : 'assistant';
     var text = String(t.text || t.content || '').trim();
     var at = toDate(t.at);
-    var when = at ? (Date.now() - at.getTime() < 86400000 ? clock(at) : sxShortDate(at)) : '';
+    var when = at ? clock(at) : '';
+    if (at && at.toDateString() !== new Date().toDateString()) {
+      when = at.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: at.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined }) + ', ' + when;
+    }
     return '<div class="turn ' + role + ' sx-turn" data-sig="' + esc(sxTurnSig(t)) + '"><span class="who"><span>' + (role === 'user' ? 'YOU' : 'ASSISTANT') + '</span>' +
-      (when ? '<span class="sx-turn-when">' + esc(when) + '</span>' : '') + '</span>' +
+      (at ? '<time class="sx-turn-when" datetime="' + at.toISOString() + '" title="' + esc(at.toLocaleString()) + '">' + esc(when) + '</time>' : role === 'assistant' ? '<span class="sx-turn-when">Time unavailable</span>' : '') + '</span>' +
       // A YOU turn shows only its attached images (and the previews-off mark); never a reply's outputs.
       (role === 'user' ? '<div class="sx-plain">' + esc(text) + '</div>' + readerImagesHtml(t, { part: 'user' })
         : readerImagesHtml(t, { part: 'before' }) + '<div class="sx-md"' + (sxMd.linksAttr ? sxMd.linksAttr(t) : '') + '>' + (t.checklist ? checklistMarkdown(t, text) : sxMd(text, t.outputLinks)) + '</div>' +

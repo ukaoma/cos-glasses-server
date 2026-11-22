@@ -25,6 +25,8 @@
 // characters with a visible ellipsis).
 
 import { deriveChecklist, type SessionChecklist } from './session-checklist.js'
+import { basename } from 'node:path'
+import { cursorReplyKey, cursorReplyTimes } from './cursor-reply-times.js'
 import { open, stat } from 'node:fs/promises'
 import type { SessionResultCard, SessionSource } from '../../shared/session-evidence.js'
 import { createSessionEvidenceProjection } from './agent-session-evidence.js'
@@ -45,7 +47,7 @@ import { withoutTurnFooter } from './turn-footer.js'
 export interface SessionTurn {
   role: 'user' | 'assistant'
   text: string
-  /** The record's ISO timestamp, when the provider writes one (Cursor does not). */
+  /** The provider’s recorded time for this message, when available. */
   at?: string
   /** Opt-in native-session output previews. No local paths or COS message identities. */
   outputImages?: SessionOutputImage[]
@@ -120,7 +122,7 @@ function shaped(role: SessionTurn['role'], raw: string, at: string | undefined):
  *
  * Pure. The per-provider shapes are the ones `parseAgentSession` reads.
  */
-export function sessionTurnFromRecord(provider: AgentProvider, obj: Record<string, unknown>): SessionTurn | null {
+export function sessionTurnFromRecord(provider: AgentProvider, obj: Record<string, unknown>, cursorTimes?: ReadonlyMap<string, string>): SessionTurn | null {
   if (provider === 'claude') {
     if (obj.isSidechain === true) return null
     if (obj.type !== 'user' && obj.type !== 'assistant') return null
@@ -158,11 +160,12 @@ export function sessionTurnFromRecord(provider: AgentProvider, obj: Record<strin
   const text = message ? payloadText(message) : null
   if (!text) return null
   // QA 6.99.29: a Cursor user row carries the verify footer inside its <user_query> block, like any other turn.
-  return shaped(obj.role, obj.role === 'user' ? withoutTurnFooter(cursorQuery(text)) : text, iso(obj.timestamp))
+  const at = iso(obj.timestamp) ?? (obj.role === 'assistant' && cursorTimes?.size ? cursorTimes.get(cursorReplyKey(text)) : undefined)
+  return shaped(obj.role, obj.role === 'user' ? withoutTurnFooter(cursorQuery(text)) : text, at)
 }
 
 /** The newest `limit` messages among these lines (file order in, file order out). */
-export function recentSessionTurns(provider: AgentProvider, lines: readonly string[], limit: number, project?: SessionTurnProjection, partialStart = false, checklistScope?: string, startOffset = 0): SessionTurn[] {
+export function recentSessionTurns(provider: AgentProvider, lines: readonly string[], limit: number, project?: SessionTurnProjection, partialStart = false, checklistScope?: string, startOffset = 0, cursorTimes?: ReadonlyMap<string, string>): SessionTurn[] {
   project?.reset?.()
   const evidence = createSessionEvidenceProjection(provider, partialStart, project?.sourcePreview)
   const out: SessionTurn[] = []
@@ -172,7 +175,7 @@ export function recentSessionTurns(provider: AgentProvider, lines: readonly stri
     if (checklistScope) offset += Buffer.byteLength(line) + 1
     const obj = parseJsonLine(line)
     if (!obj) continue
-    const parsed = evidence(obj, sessionTurnFromRecord(provider, obj))
+    const parsed = evidence(obj, sessionTurnFromRecord(provider, obj, cursorTimes))
     const turn = project ? project(provider, obj, parsed) : parsed
     if (turn) {
       const checklist = checklistScope && deriveChecklist(provider, checklistScope, lineOffset, obj, turn)
@@ -201,12 +204,14 @@ export async function readRecentSessionTurns(
   windows: readonly number[] = SESSION_TURNS_WINDOWS,
   project?: SessionTurnProjection,
   checklists = false,
+  cursorComposerDb?: string,
 ): Promise<RecentTurnsRead> {
   const want = Math.max(0, Math.min(SESSION_TURNS_MAX, Math.floor(limit)))
   const { size } = await stat(path)
   if (want === 0 || size === 0) return { turns: [], more: false, bytesRead: 0 }
   const handle = await open(path, 'r')
   try {
+    const times = provider === 'cursor' && cursorComposerDb ? await cursorReplyTimes(cursorComposerDb, basename(path, '.jsonl')) : undefined
     let found: SessionTurn[] = []
     let start = size
     for (const window of windows) {
@@ -224,7 +229,7 @@ export async function readRecentSessionTurns(
       const firstByte = start > 0 && checklists ? from + buffer.indexOf(10) + 1 : 0
       if (start > 0) lines.shift()
       // One more than wanted, so `more` can be answered from what was read.
-      found = recentSessionTurns(provider, lines, want + 1, project, start > 0, checklists ? path : undefined, firstByte)
+      found = recentSessionTurns(provider, lines, want + 1, project, start > 0, checklists ? path : undefined, firstByte, times)
       if (found.length > want || start === 0) break
     }
     const more = found.length > want || start > 0

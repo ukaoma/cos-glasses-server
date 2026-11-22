@@ -921,7 +921,7 @@ export async function readSessionCatchUpView(provider: AgentProvider, sessionId:
   if (!found) return null
   const st = await stat(found)
   const images = await agentSessionOutputImages.context(provider, sessionId, found, undefined, { sourcePreviews: opts.cards && sessionFilesSetting.read().enabled })
-  let recent = await readRecentSessionTurns(provider, found, opts.turns, undefined, images.project, opts.checklists)
+  let recent = await readRecentSessionTurns(provider, found, opts.turns, undefined, images.project, opts.checklists, agentSessionRoots().cursorComposerDb)
   if (recent && !sessionFilesSetting.read().enabled) recent = { ...recent, turns: withoutPreviews(recent.turns) }
   const now = Date.now()
   const activity = await readSessionActivity(provider, found)
@@ -1022,7 +1022,7 @@ agentSessionsRouter.get('/agent-sessions/:provider/:sessionId', async (req, res)
       try {
         const images = await agentSessionOutputImages.context(provider, sessionId, found, undefined, { sourcePreviews: cardsWanted && !native && sessionFilesSetting.read().enabled })
         const checklists = req.query.checklists === '1'
-        recentTurns = await readRecentSessionTurns(provider, found, turnsWanted, undefined, images.project, checklists)
+        recentTurns = await readRecentSessionTurns(provider, found, turnsWanted, undefined, images.project, checklists, agentSessionRoots().cursorComposerDb)
         if (checklists) recentTurns = { ...recentTurns, turns: withSavedChecklists(recentTurns.turns) }
         // 6.99.35: previews off sends one mark per message instead of image and file names.
         if (recentTurns && !sessionFilesSetting.read().enabled) recentTurns = { ...recentTurns, turns: withoutPreviews(recentTurns.turns) }
