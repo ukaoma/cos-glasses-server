@@ -7,6 +7,8 @@
 @font-face { font-family: 'JetBrains Mono'; src: url('/control/fonts/JetBrainsMono.ttf') format('truetype'); font-weight: 400 600; font-style: normal; font-display: swap; }
 
 :root {
+  --sent-bubble-fill: color-mix(in srgb, var(--gold) 22%, var(--panel));
+  --sent-bubble-edge: color-mix(in srgb, var(--gold) 35%, transparent);
   --page: #f5f0e6;
   --rail: #efe8db;
   --rail-border: #e0d5c0;

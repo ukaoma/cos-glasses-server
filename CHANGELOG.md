@@ -1,3 +1,7 @@
+## 7.0.71
+
+- In Control Web Sessions, your messages appear in tinted bubbles on the right. Agent replies keep their reading width and show their recorded local time, including the date for older replies.
+
 ## 7.0.70 - Today opens with the work
 
 The Today brief leads with the latest reported milestone or a decision that needs you. Other jobs follow. The exact count of items that need attention or can wait appears at the end of the brief. In narrow Today columns, Send spans the width below the question. Wider columns keep the question and Send together.

@@ -63,7 +63,6 @@
 .cc-pin-status:empty { display: none; }
 
 /* ── the chat ─────────────────────────────────────────── */
-.cc { --cc-you: color-mix(in srgb, var(--gold) 22%, var(--panel)); }
 .cc-head { display: flex; align-items: center; gap: 12px; padding: 14px 0 12px; border-bottom: 1px solid var(--hairline); flex-wrap: wrap; }
 .cc-head-text { min-width: 0; flex: 1 1 16rem; }
 /* W1 (open Duo, narrow chat column): the description was squeezed to four short lines beside All messages, Mark all read
@@ -90,7 +89,7 @@
 .cc-empty { color: var(--sub); font-size: 14px; text-align: center; padding: 28px 8px; margin: 0; }
 .cc-line { margin: 0 0 14px; }
 .cc-line.you { display: flex; flex-direction: column; align-items: flex-end; }
-.cc-bubble { max-width: min(80%, 560px); background: var(--cc-you); color: var(--ink); border: 1px solid color-mix(in srgb, var(--gold) 35%, transparent);
+.cc-bubble { max-width: min(80%, 560px); background: var(--sent-bubble-fill); color: var(--ink); border: 1px solid var(--sent-bubble-edge);
   border-radius: 18px; padding: 9px 14px; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
 .cc-line.answer .cc-bubble { font-weight: 600; }
 .cc-src { font-size: 11.5px; color: var(--tertiary); margin: 4px 6px 0; }

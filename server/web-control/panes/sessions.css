@@ -158,14 +158,22 @@
 @media (max-width: 599px) { .sx-activity { --act-state: 46px; } }
 .sx-note { font-size: 12px; color: var(--sub); margin: 0 2px 12px; }
 
-/* YOU and ASSISTANT cards (Control: card fill, a tinted hairline; sessions tint for you, green for the reply). */
-#session-turns.sx-turns { display: grid; gap: 12px; margin-top: 0; }
+/* Sent turns use the same bubble colors as Messages. Replies keep the reader width for long Markdown. */
+#session-turns.sx-turns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 0; }
 .sx-turns .turn {
   max-width: none; justify-self: stretch; min-width: 0; color: var(--ink); background: var(--panel);
   border: 1px solid color-mix(in srgb, var(--green) 24%, var(--panel-border)); border-radius: 13px;
   padding: 13px 16px 14px; white-space: normal; font-size: 15px; line-height: 1.5;
 }
-.sx-turns .turn.user { border-color: color-mix(in srgb, var(--tint) 30%, var(--panel-border)); background: var(--panel); color: var(--ink); }
+.sx-turns .turn.user {
+  justify-self: end;
+  width: fit-content;
+  max-width: min(80%, 560px);
+  box-sizing: border-box;
+  background: var(--sent-bubble-fill);
+  border-color: var(--sent-bubble-edge);
+  border-radius: 18px;
+}
 .sx-turns .turn .who { display: flex; justify-content: space-between; gap: 10px; opacity: 1; margin-bottom: 9px; font: 600 9.5px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--sub); }
 .sx-turn-when { font: 400 10.5px/1 var(--mono); letter-spacing: 0; text-transform: none; color: var(--tertiary); }
 .sx-turns .turn.pending { white-space: pre-wrap; opacity: 0.75; overflow-wrap: anywhere; }
