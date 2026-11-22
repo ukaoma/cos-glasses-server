@@ -1,6 +1,6 @@
 ## 7.0.70 - Today opens with the work
 
-The Today brief leads with the latest reported milestone or a decision that needs you. Other jobs follow. The exact count of items that need attention or can wait appears at the end of the brief.
+The Today brief leads with the latest reported milestone or a decision that needs you. Other jobs follow. The exact count of items that need attention or can wait appears at the end of the brief. In narrow Today columns, Send spans the width below the question. Wider columns keep the question and Send together.
 
 ## 7.0.69 - Queue with passkey and full-screen COS chat on the open Duo
 
