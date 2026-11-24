@@ -50,7 +50,16 @@ function frame(hidden = false, bad = false, applies = true) {
 }
 
 describe('Settings frame: the rail stays a column of the visible box', () => {
-  it('on for Settings and Today only, off while the sign-in gate shows', () => {
+  it('frames the Usage workspace on touch layouts with a rail', () => {
+    for (const hasRail of [false, true]) {
+      const f = frame(false, false, hasRail)
+      f.cls.add('sx-usage-page')
+      expect(f.pgFrameSync({ pane: 'sessions', args: [] })).toBe(hasRail)
+      f.cls.delete('sx-usage-page')
+      expect(f.pgFrameSync({ pane: 'sessions', args: [] })).toBe(false)
+    }
+  })
+  it('on for Settings and Today, off while the sign-in gate shows', () => {
     const f = frame()
     expect(f.pgFrameSync({ pane: 'settings', args: [] })).toBe(true); expect(f.cls.has('pg-frame')).toBe(true)
     expect(f.pgFrameSync({ pane: 'settings', args: ['pet'] })).toBe(true)

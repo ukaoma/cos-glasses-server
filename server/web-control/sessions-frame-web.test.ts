@@ -92,11 +92,12 @@ describe('html.sx-frame: on only while Sessions shows its list and reader', () =
     h.k.sync()
     expect(h.hooks, 'one after-close hook however often it syncs').toHaveLength(1)
   })
-  it('Usage or COS cost inside Sessions, and every other pane: off (the page keeps its own scroll)', () => {
+  it('Usage or COS cost inside Sessions, and every other pane: the reader frame stays off', () => {
     for (const [pane, view] of [['sessions', 'usage'], ['sessions', 'cost'], ['today', 'sessions'], ['memories', 'sessions']]) {
       const h = kit({ pane, view })
       h.de.classList.add('sx-frame')
       expect(h.k.sync(), pane + ' ' + view).toBe(false)
+      expect(h.de.classList.contains('sx-usage-page')).toBe(pane === 'sessions' && view === 'usage')
       expect(h.de.classList.contains('sx-frame')).toBe(false)
     }
   })

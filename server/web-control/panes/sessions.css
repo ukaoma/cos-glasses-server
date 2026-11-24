@@ -1010,3 +1010,10 @@ button.sx-gh[aria-expanded='false'] .chev { transform: rotate(-45deg); }
   .up-selected .up-plans { display: block; }
   .up-selected .up-detail { border-left: 1px solid var(--row-border); padding-left: 15px; }
 }
+
+/* On the Duo a fold can leave the Home Screen app reporting 691px for both the
+   visual and dynamic viewports while the full viewport is 787px tall. */
+@media (pointer: coarse) {
+  html.standalone-at-rest.sx-frame .app-shell,
+  html.standalone-at-rest.sx-usage-page.pg-frame .app-shell { min-height: 100lvh; }
+}

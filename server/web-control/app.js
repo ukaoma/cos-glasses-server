@@ -1081,6 +1081,7 @@
     // hidden, so the gate could not scroll and Connect sat below a keyboard-height screen. The gate is a normal page;
     // showShell's route() puts the frame back (sxFrameSync) when the shell returns.
     document.documentElement.classList.remove('sx-frame');
+    document.documentElement.classList.remove('sx-usage-page');
     document.documentElement.classList.remove('rd-frame');
     document.documentElement.classList.remove('messages-reading');
     document.documentElement.classList.remove('pg-frame');
@@ -3539,14 +3540,21 @@
   // 7.0.23 (step 1 of the chat-style Sessions, DESIGN_PLAN v2 "The frame"): while Sessions shows its list and reader,
   // html.sx-frame makes the page one screen, never taller: the app shell is the visible box (--vv-top, --vv-h from
   // viewportFit, the same kit kb-chat uses), and the rail, the list and the reader's body each scroll by themselves, with
-  // the reply area fixed at the bottom of the reader (panes/sessions.css). Usage and COS cost keep the page's own scroll.
+  // the reply area fixed at the bottom of the reader (panes/sessions.css). Usage shares the touch workspace scroller.
   // Layout, not a proven fix for the 20:16 report: the frame reports where the rail, the list and the reply box sit
   // against the visible area (sxFrameCrumb).
   function sxFrameSync() {
     // Never while the sign-in gate shows (the shell is hidden): the gate must scroll like a page.
     var de = document.documentElement, shell = $('app-shell'), on = state.pane === 'sessions' && SX.view === 'sessions' && !(shell && shell.classList.contains('hidden'));
-    if (de && de.classList) de.classList.toggle('sx-frame', on);
-    if (on) sxFrameHook();
+    if (de && de.classList) {
+      de.classList.toggle('sx-frame', on);
+      de.classList.toggle('sx-usage-page', state.pane === 'sessions' && SX.view === 'usage');
+    }
+    if (on) {
+      sxFrameHook();
+      // A deep link into a reader can switch away from Usage after the route first paints.
+      if (de && de.classList.contains('pg-frame')) pgFrameSync();
+    }
     return on;
   }
   // 7.0.31 hotfix (Miles 17:25, the open Duo): the message reader in its own frame from 600 px. html.rd-frame makes the
@@ -3570,7 +3578,7 @@
   // rail is a static column, as on Sessions and the message reader. The 7.0.55 candidate below also frames Today
   // and the folded short-screen rail; tall phones and fine pointers keep the page. Panes are own keys only.
   // 7.0.55 candidate: bounded migration. Today has no page-scroll restoration; Settings already used this frame.
-  // COS thread/Focus, all Sessions views and message readers keep their own ownership. Work/Meetings/Speakers still
+  // COS thread/Focus, the session reader, COS cost and message readers keep their own ownership. Work/Meetings/Speakers still
   // restore window scroll explicitly; no blanket pane opt-in. These exact viewport gates are paired with app.css.
   var PG_FRAME_PANES = { today: 1, settings: 1 };
   var PG_FRAME_WIDE = '(min-width: 600px) and (pointer: coarse)';
@@ -3584,9 +3592,13 @@
   var PG_SCROLLING_MS = 150;
   function pgFrameViewport() { return !!(window.matchMedia && (window.matchMedia(PG_FRAME_WIDE).matches || (typeof sideRail === 'function' && sideRail()))); }
   // The route allowlist excludes COS/Focus. Do not test a stale focus class: focusSync clears it after route() frames Today.
+  function pgScrollPane(r) {
+    return Object.prototype.hasOwnProperty.call(PG_FRAME_PANES, r.pane) ||
+      (r.pane === 'sessions' && document.documentElement.classList.contains('sx-usage-page'));
+  }
   function pgFrameOn(r) {
     var shell = $('app-shell'), de = document.documentElement;
-    return !!(r && Object.prototype.hasOwnProperty.call(PG_FRAME_PANES, r.pane) && pgFrameViewport() &&
+    return !!(r && pgScrollPane(r) && pgFrameViewport() &&
       !(shell && shell.classList && shell.classList.contains('hidden')) &&
       !(de && de.classList && (de.classList.contains('sx-frame') || de.classList.contains('rd-frame'))));
   }
@@ -3640,7 +3652,7 @@
     var r = parseRoute(), ws = $('workspace'), de = document.documentElement, shell = $('app-shell');
     if (shell && shell.classList && shell.classList.contains('hidden')) return false;
     if (de && de.classList && (de.classList.contains('sx-frame') || de.classList.contains('rd-frame'))) return false;
-    if (!a || !ws || a.key !== pgPlaceKey(r) || !Object.prototype.hasOwnProperty.call(PG_FRAME_PANES, r.pane)) return false;
+    if (!a || !ws || a.key !== pgPlaceKey(r) || !pgScrollPane(r)) return false;
     if (a.atTop) { if (framed) ws.scrollTop = 0; else window.scrollTo(0, 0); return true; }
     var rect = pgPlaceRect(a); if (!rect) return false;
     var delta = Math.round(rect.top - pgPlaceTop(framed) - a.dy);
@@ -3650,7 +3662,7 @@
   function pgPlaceRemember() {
     if (PG_PLACE.pending || PG_PLACE.auto) return;   // our restore, or the browser clamping it, is not his place
     var r = parseRoute();
-    if (r && Object.prototype.hasOwnProperty.call(PG_FRAME_PANES, r.pane) && PG_PLACE.key === pgPlaceKey(r)) PG_PLACE.a = pgPlaceCapture(r, pgFrameApplies());
+    if (r && pgScrollPane(r) && PG_PLACE.key === pgPlaceKey(r)) PG_PLACE.a = pgPlaceCapture(r, pgFrameApplies());
   }
   function pgPlaceHook() {
     if (PG_PLACE.hooked || !window.addEventListener || !document.addEventListener) return;
@@ -10613,7 +10625,13 @@
       de.style.setProperty('--vv-top', v.top + 'px'); de.style.setProperty('--vv-h', v.height + 'px'); de.style.setProperty('--vv-below', v.dock + 'px');
     }
     var up = !!(v.vv && v.inset >= KB_UP_PX && vpTyping());
-    if (de && de.classList) de.classList.toggle('kb-up', up);
+    if (de && de.classList) {
+      de.classList.toggle('kb-up', up);
+      // Standalone WebKit can keep its smaller viewport after a fold. Let CSS use the full
+      // screen only while the view is at rest; editing, panning and zoom use the visible box.
+      var standalone = window.navigator && window.navigator.standalone === true || lrMatch('(display-mode: standalone)');
+      de.classList.toggle('standalone-at-rest', standalone && !v.zoomed && !v.top && !vpTyping());
+    }
     if (up === LR.up) { if (up && moved) lrHooks('move', v); return v; }
     LR.up = up; LR.cycle++;
     layoutCrumb(up ? 'kb-open' : 'kb-close', { pane: lrPane(), n: LR.cycle, inset: v.inset, below: v.below, dock: v.dock, lh: v.layoutH, top: v.top, h: v.height,
