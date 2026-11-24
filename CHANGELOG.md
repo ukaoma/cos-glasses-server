@@ -1,3 +1,7 @@
+## 7.0.72
+
+- In the Duo Home Screen app, the Sessions reader fills the screen after folding or unfolding. Scrolling in Usage keeps the navigation visible.
+
 ## 7.0.71
 
 - In Control Web Sessions, your messages appear in tinted bubbles on the right. Agent replies keep their reading width and show their recorded local time, including the date for older replies.
