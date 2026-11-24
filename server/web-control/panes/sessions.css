@@ -1016,4 +1016,7 @@ button.sx-gh[aria-expanded='false'] .chev { transform: rotate(-45deg); }
 @media (pointer: coarse) {
   html.standalone-at-rest.sx-frame .app-shell,
   html.standalone-at-rest.sx-usage-page.pg-frame .app-shell { min-height: 100lvh; }
+  /* The shell and rail can paint to the screen edge after a fold. Keep the
+     reader and its reply controls inside the height WebKit can actually show. */
+  html.standalone-at-rest.sx-frame .main-col { max-height: var(--vv-h, 100dvh); }
 }

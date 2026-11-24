@@ -1,3 +1,7 @@
+## 7.0.73
+
+- The Sessions reply field and Send button stay within reach when you fold or unfold the Duo with a conversation open.
+
 ## 7.0.72
 
 - In the Duo Home Screen app, the Sessions reader fills the screen after folding or unfolding. Scrolling in Usage keeps the navigation visible.
