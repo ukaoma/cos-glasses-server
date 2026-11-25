@@ -1,3 +1,7 @@
+## 7.0.83
+
+On touch screens, the Sessions reply field includes a paperclip in the compact composer and while the keyboard is open. Choose photos or files from the same picker used in the expanded composer.
+
 ## 7.0.82
 
 On touch screens, Sessions keeps Send and the available passkey action within reach while typing. Sessions and Messages include a Hide keyboard button. The Sessions reader checks for changes on the Mac before opening a signed message for approval.

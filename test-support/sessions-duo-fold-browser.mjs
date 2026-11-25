@@ -12,7 +12,7 @@ const session = { id: 'fold-fixture', provider: 'claude', title: 'Duo fold test'
   recent_turns: [{ role: 'assistant', text: 'Transcript line. '.repeat(800) }] };
 const responses = {
   '/api/web-session/status': { authenticated: true, serverName: 'Fixture' },
-  '/api/health': { status: 'ok' },
+  '/api/health': { status: 'ok', threadTurnAttachments: 5, threadTurnFileBytes: 67108864 },
   '/api/agent-sessions': { sessions: [session] },
   '/api/agent-sessions/claude/fold-fixture': session,
 };
@@ -35,6 +35,8 @@ for (const engine of [webkit, chromium]) {
     });
     await context.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
     const submissions = [];
+    const submittedFiles = [];
+    const attachmentId = 'm_0123456789abcdef01234567';
     const handoffs = [];
     let signedMessages = false;
     let probes = 0;
@@ -51,6 +53,10 @@ for (const engine of [webkit, chromium]) {
         }
         return route.fulfill({ status: 201, json: { ok: true, signerUrl: signerOrigin + '/#h=' + 'a'.repeat(24), returnTag: 'b'.repeat(24) } });
       }
+      if (url.pathname === '/api/media/file') {
+        assert.equal(route.request().headers()['x-cos-filename'], 'review.txt');
+        return route.fulfill({ status: 201, json: { attachment: { id: attachmentId } } });
+      }
       if (url.pathname.endsWith('/attachability')) {
         probes++;
         const queue = url.pathname.includes('/codex/');
@@ -60,7 +66,9 @@ for (const engine of [webkit, chromium]) {
         return route.fulfill({ status: 201, json: { attached: true, bindingId: 'fixture', epoch: 1 } });
       }
       if (url.pathname === '/api/agent-sessions/bindings/fixture/turns' && route.request().method() === 'POST') {
-        submissions.push(route.request().postDataJSON().prompt);
+        const turn = route.request().postDataJSON();
+        submissions.push(turn.prompt);
+        submittedFiles.push(turn.attachmentIds || []);
         return route.fulfill({ json: { outcome: 'queued' } });
       }
       if (url.pathname.startsWith('/api/')) return route.fulfill({ json: responses[url.pathname] || {} });
@@ -171,10 +179,31 @@ for (const engine of [webkit, chromium]) {
     await Promise.all([page.waitForResponse(res => res.url().includes('/codex/fold-fixture/attachability')),
       page.goto(origin + '/control/#/sessions/codex/fold-fixture')]);
     await field.fill('Queue once');
+    const picker = page.locator('#session-clip input[multiple]');
+    for (const width of [449, 1119]) {
+      await page.setViewportSize({ width, height: 798 });
+      await field.focus();
+      await page.evaluate(async () => {
+        Object.defineProperty(window, 'innerHeight', { value: 798, configurable: true });
+        Object.defineProperty(visualViewport, 'height', { value: 380, configurable: true });
+        visualViewport.dispatchEvent(new Event('resize'));
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
+      assert.ok(await picker.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return r.width >= 44 && r.height >= 44 && r.bottom <= 381 &&
+          document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+      }), 'Keyboard-open paperclip receives taps at width ' + width);
+    }
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), picker.tap()]);
+    await chooser.setFiles({ name: 'review.txt', mimeType: 'text/plain', buffer: Buffer.from('fold fixture') });
+    await page.locator('#session-files .cc-chip.ready').waitFor();
+    assert.equal(await field.inputValue(), 'Queue once');
     await page.locator('#session-send').click();
     await page.waitForFunction(() => document.getElementById('session-input').value === '');
     assert.deepEqual(submissions, [draft, 'Queue once']);
     assert.equal(await confirm.count(), 0);
+    assert.deepEqual(submittedFiles, [[], [attachmentId]]);
     // Start a fresh reader so it learns the enrolled-phone capability during normal boot.
     signedMessages = true;
     await page.goto('about:blank');

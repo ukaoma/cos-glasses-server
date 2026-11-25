@@ -1068,3 +1068,27 @@ button.sx-gh[aria-expanded='false'] .chev { transform: rotate(-45deg); }
 @media (pointer: coarse) and (max-width: 320px) {
   html.sx-frame.kb-up .sx-docked #session-form button { padding-inline: 2px; overflow-wrap: anywhere; }
 }
+
+/* The compact reply field shares its grid area with the existing native picker.
+   Reserving the leading edge keeps the action row and the full dock independent. */
+@media (pointer: coarse) {
+  html.sx-frame .sx-docked[data-dock='middle'] #session-form,
+  html.sx-frame.kb-up .sx-docked #session-form {
+    --compact-file-hit: max(48px, calc(var(--rail-hit, 44px) + 2px));
+  }
+  html.sx-frame .sx-docked[data-dock='middle'] #session-form #session-clip:not(:empty),
+  html.sx-frame.kb-up .sx-docked #session-form #session-clip:not(:empty) {
+    grid-area: input; justify-self: start; align-self: center;
+    display: inline-flex; margin: 0;
+  }
+  html.sx-frame .sx-docked[data-dock='middle'] #session-clip .cc-camera,
+  html.sx-frame.kb-up .sx-docked #session-clip .cc-camera { display: none; }
+  html.sx-frame .sx-docked[data-dock='middle'] #session-clip .cc-attach,
+  html.sx-frame.kb-up .sx-docked #session-clip .cc-attach {
+    width: var(--compact-file-hit); height: var(--compact-file-hit);
+  }
+  html.sx-frame .sx-docked[data-dock='middle'] #session-form:has(#session-clip:not(:empty)) #session-input,
+  html.sx-frame.kb-up .sx-docked #session-form:has(#session-clip:not(:empty)) #session-input {
+    margin-inline-start: calc(var(--compact-file-hit) + 6px); min-width: 0;
+  }
+}
