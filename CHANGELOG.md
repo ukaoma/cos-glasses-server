@@ -1,3 +1,7 @@
+## 7.0.75
+
+- Open web citations directly from COS Messages or browse the pages cited in a reply under Sources. Saved replies support the same links.
+
 ## 7.0.74
 
 - Queue a message directly when Codex is already working in its own app. When an idle session needs confirmation, the decision appears in place of the reply box on touch screens. Cancel keeps the draft and attachments.
