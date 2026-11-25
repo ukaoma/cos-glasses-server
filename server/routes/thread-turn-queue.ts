@@ -1253,7 +1253,7 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
     if (!row) return res.status(404).json({ error: 'unknown_turn' })
     // A turn already handed to the adapter cannot be recalled, and saying otherwise
     // would be the one lie this whole feature exists to avoid.
-    if (row.status === 'delivering') return res.status(409).json({ error: 'already_delivering', status: row.status })
+    if (row.status === 'delivering') return res.status(409).json({ error: 'already_delivering' })
     if (row.status === 'waiting') {
       row.status = 'cancelled'
       row.settledAt = now
