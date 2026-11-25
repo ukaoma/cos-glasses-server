@@ -1020,3 +1020,16 @@ button.sx-gh[aria-expanded='false'] .chev { transform: rotate(-45deg); }
      reader and its reply controls inside the height WebKit can actually show. */
   html.standalone-at-rest.sx-frame .main-col { max-height: var(--vv-h, 100dvh); }
 }
+
+/* While an open-session decision is pending, give it the space occupied by the
+   composer. The draft and files stay mounted until the user confirms or cancels. */
+@media (pointer: coarse) {
+  html.sx-frame #session-reader:has(#session-verdict .confirm) .sx-body { min-height: 0; }
+  html.sx-frame .sx-dock:has(#session-verdict .confirm) > :not(.sx-chat),
+  html.sx-frame .sx-chat:has(#session-verdict .confirm) > :not(#session-verdict) { display: none; }
+  html.sx-frame .sx-dock #session-verdict:has(.confirm) { display: block; margin: 0; }
+  html.sx-frame #session-verdict .confirm { margin: 0; }
+  html.sx-frame #session-verdict .confirm .sx-box-actions {
+    position: sticky; bottom: 0; background: var(--panel);
+  }
+}

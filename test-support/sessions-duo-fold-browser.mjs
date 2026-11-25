@@ -33,9 +33,23 @@ for (const engine of [webkit, chromium]) {
       hasTouch: true, isMobile: true, serviceWorkers: 'block', viewport: { width: 1119, height: 787 },
     });
     await context.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+    const submissions = [];
+    let probes = 0;
     await context.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
+      if (url.pathname.endsWith('/attachability')) {
+        probes++;
+        const queue = url.pathname.includes('/codex/');
+        return route.fulfill({ json: { attachable: true, ownerCount: 1, ...(queue ? { delivery: 'codex_queue' } : {}) } });
+      }
+      if (url.pathname.endsWith('/attach') && route.request().method() === 'POST') {
+        return route.fulfill({ status: 201, json: { attached: true, bindingId: 'fixture', epoch: 1 } });
+      }
+      if (url.pathname === '/api/agent-sessions/bindings/fixture/turns' && route.request().method() === 'POST') {
+        submissions.push(route.request().postDataJSON().prompt);
+        return route.fulfill({ json: { outcome: 'queued' } });
+      }
       if (url.pathname.startsWith('/api/')) return route.fulfill({ json: responses[url.pathname] || {} });
       if (!url.pathname.startsWith('/control/')) return route.fulfill({ status: 404 });
       const file = url.pathname.slice('/control/'.length) || 'index.html';
@@ -77,6 +91,47 @@ for (const engine of [webkit, chromium]) {
         assert.equal(await field.inputValue(), draft);
       }
     }
+    assert.ok(probes > 0);
+    await field.focus();
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, 'height', { value: 284, configurable: true });
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    // Tap Send from the short keyboard viewport. The first tap must show the decision without delivering anything.
+    await page.locator('#session-send').tap();
+    const confirm = page.getByRole('button', { name: 'Send anyway', exact: true });
+    const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+    await confirm.waitFor({ state: 'visible' });
+    for (const [width, height, visible] of [[548, 798, 284], [1119, 787, 691], [548, 798, 380], [548, 798, 284]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(async visible => {
+        Object.defineProperty(visualViewport, 'height', { value: visible, configurable: true });
+        visualViewport.dispatchEvent(new Event('resize'));
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      }, visible);
+      for (const button of [confirm, cancel]) {
+        const reachable = await button.evaluate((el, visible) => {
+          const r = el.getBoundingClientRect();
+          return r.top >= 0 && r.bottom <= visible && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }, visible);
+        assert.ok(reachable, 'Visible decision without scrolling: ' + await button.textContent());
+      }
+    }
+    assert.deepEqual(submissions, []);
+    await cancel.click();
+    assert.equal(await field.inputValue(), draft);
+    await page.locator('#session-send').click();
+    await confirm.click();
+    await page.waitForFunction(() => document.getElementById('session-input').value === '');
+    assert.deepEqual(submissions, [draft]);
+
+    await Promise.all([page.waitForResponse(res => res.url().includes('/codex/fold-fixture/attachability')),
+      page.goto(origin + '/control/#/sessions/codex/fold-fixture')]);
+    await field.fill('Queue once');
+    await page.locator('#session-send').click();
+    await page.waitForFunction(() => document.getElementById('session-input').value === '');
+    assert.deepEqual(submissions, [draft, 'Queue once']);
+    assert.equal(await confirm.count(), 0);
     console.log(engine.name() + ' passed 48 viewport transitions with the expanded Sessions composer.');
   } finally {
     await browser.close();

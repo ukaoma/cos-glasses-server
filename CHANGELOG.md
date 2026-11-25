@@ -1,3 +1,7 @@
+## 7.0.74
+
+- Queue a message directly when Codex is already working in its own app. When an idle session needs confirmation, the decision appears in place of the reply box on touch screens. Cancel keeps the draft and attachments.
+
 ## 7.0.73
 
 - The Sessions reply field and Send button stay within reach when you fold or unfold the Duo with a conversation open.

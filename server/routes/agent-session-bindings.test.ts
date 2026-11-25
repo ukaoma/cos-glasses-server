@@ -803,6 +803,7 @@ describe('the route refuses a verdict that contradicts itself', () => {
       contradiction({ attachable: true, owners: [foreign], reason: null, idleHolder: true }),
     )
     expect(declared.body).toMatchObject({ attachable: true, reason: null, ownerCount: 1 })
+    expect(declared.body.delivery).toBeUndefined()
 
     for (const forged of [1, 'true', 'yes', {}, [true]]) {
       const { body } = await attachability(contradiction({
@@ -4667,6 +4668,7 @@ describe('6.62.0 /qa: Cancel run on a busy Codex hop (Q2) and a latched hop canc
         }))
         const body = await (await fetch(`${base}/api/agent-sessions/codex/${CODEX_THREAD}/attachability`)).json()
         expect(body.attachable).toBe(true)
+        expect(body.delivery).toBe('codex_queue')
         // What cancelTargetFor answers for a Codex desk run: desk_run with trusted hooks, else unsupported.
         expect(body.cancel, String(ready)).toBe(ready ? 'desk_run' : 'unsupported')
       } finally {

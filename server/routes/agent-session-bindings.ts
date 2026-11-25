@@ -2280,6 +2280,8 @@ export function createAgentSessionBindingsRouter(deps: AgentSessionBindingsDeps)
     }
     res.json({
       ...verdictBody,
+      // This send joins the running Codex thread through its own app. No idle-session handoff is involved.
+      ...(provider === 'codex' && verdictBody.attachable && detected.busyHolder === true ? { delivery: 'codex_queue' } : {}),
       ...(midTurn ? { midTurn } : {}),
       cancel: cancelFieldFor(provider, threadId, cancelReason),
       ...(await continueNoteFor(provider, threadId, continueNoteAcknowledged(req.headers[CONTINUE_NOTE_HEADER]))),

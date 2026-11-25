@@ -5909,11 +5909,12 @@
       var b = a.body || {};
       if (a.status !== 200 || typeof b.attachable !== 'boolean') { failed(); return; }
       var owners = Number(b.ownerCount) || 0;
-      r.verdict = { attachable: b.attachable, reason: String(b.reason || ''), reasonCopy: String(b.reasonCopy || ''), ownerCount: owners, caution: b.attachable === true && owners > 0,
+      var codexQueue = r.provider === 'codex' && b.attachable === true && b.delivery === 'codex_queue';
+      r.verdict = { attachable: b.attachable, reason: String(b.reason || ''), reasonCopy: String(b.reasonCopy || ''), ownerCount: owners, caution: b.attachable === true && owners > 0 && !codexQueue,
         // Steer mid-turn: the server says whether a message sent now goes into the running turn.
         midTurn: !!(b.midTurn && b.midTurn.available === true) };
       // 6.99.29: the gate's answer is a signal of the one state, as of now.
-      sxNoteGate(r, b.attachable === false && b.reason === 'native_thread_working');
+      sxNoteGate(r, codexQueue || (b.attachable === false && b.reason === 'native_thread_working'));
       sxRepaint(r);
     }).catch(failed).finally(function () { r.probing = false; });
   }
@@ -6005,9 +6006,17 @@
         ? refusalBox(SX_FENCE_PAUSED, sxSupplement(v.reason), checkDelivery)
         : refusalBox(v.reasonCopy, sxSupplement(v.reason), /fork/i.test(v.reasonCopy) ? forkBtn : '');
     }
-    box.innerHTML = html;
+    // Activity refreshes must leave an open confirmation and its focused button in place.
+    if (box.__verdictHtml !== html) {
+      box.innerHTML = html;
+      box.__verdictHtml = html;
+      if (r.cautionAsk && box.querySelector) {
+        var cancel = box.querySelector('[data-sx="caution-cancel"]');
+        if (cancel && cancel.focus) cancel.focus({ preventScroll: true });
+      }
+    }
     if (line) {
-      var caution = v && v.caution ? (sxProvider(r.provider) === 'codex'
+      var caution = v && v.caution && !r.cautionAck && !r.cautionAsk ? (sxProvider(r.provider) === 'codex'
         ? 'The Codex app has this thread open. COS will ask before the first send, then hands your message to the app’s own queue, where it shows.'
         : 'Another app on this Mac has this session open. COS will ask before the first send. The reply lands in the transcript; the open desk tab will not show it until you resume.') : '';
       line.textContent = caution; line.classList.toggle('hidden', !caution);
