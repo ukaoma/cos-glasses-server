@@ -64,6 +64,36 @@ for (const engine of [webkit, chromium]) {
     page.setDefaultTimeout(5000);
     await page.goto(origin + '/control/#/sessions/claude/fold-fixture');
     const field = page.locator('#session-input');
+    // iOS chooses the native status-bar area at Home Screen launch, before any page CSS runs.
+    // Desktop browser emulation can test the document contract and the layout inside the viewport separately.
+    assert.equal(await page.locator('meta[name="apple-mobile-web-app-capable"]').getAttribute('content'), 'yes');
+    assert.equal(await page.locator('meta[name="apple-mobile-web-app-status-bar-style"]').getAttribute('content'),
+      'black-translucent', 'Allow the Home Screen window to extend behind the status bar');
+    // Replay a folded launch followed by a full-height unfold, including the right/bottom system insets.
+    await page.setViewportSize({ width: 548, height: 798 });
+    await page.setViewportSize({ width: 1119, height: 787 });
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--safe-right', '84px');
+      document.documentElement.style.setProperty('--safe-bottom', '34px');
+    });
+    for (const action of ['Hide list', 'Show list']) {
+      const toggle = page.getByRole('button', { name: action, exact: true });
+      await toggle.waitFor({ state: 'visible' });
+      const bounds = await page.evaluate(() => {
+        const rect = selector => document.querySelector(selector).getBoundingClientRect();
+        return { backTop: rect('#nav-back').top, readerRight: rect('#session-reader').right,
+          composerBottom: rect('#session-input').bottom, windowWidth: innerWidth, windowHeight: innerHeight };
+      });
+      assert.ok(bounds.backTop >= -1 && bounds.backTop < 44, JSON.stringify(bounds));
+      assert.ok(bounds.readerRight <= bounds.windowWidth - 84, JSON.stringify(bounds));
+      assert.ok(bounds.composerBottom > bounds.windowHeight - 96 && bounds.composerBottom <= bounds.windowHeight - 34,
+        JSON.stringify(bounds));
+      await toggle.tap();
+    }
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('--safe-right');
+      document.documentElement.style.removeProperty('--safe-bottom');
+    });
     await page.getByRole('button', { name: 'Show all actions' }).click();
     const draft = 'Keep this draft through every fold.';
     await field.fill(draft);
