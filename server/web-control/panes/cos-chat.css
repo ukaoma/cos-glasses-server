@@ -544,17 +544,17 @@ html.focus .cc-composer.chat-divider-dock[data-chat-size='full'] .cc-me { displa
 .message-rail-actions { display: contents; }
 .rail-compose { display: none; }
 @media (max-width: 599px) and (pointer: coarse) {
-  html.short-screen.messages-reading, html.short-screen.messages-reading body { height: 100%; overflow: hidden; overscroll-behavior: none; }
-  html.short-screen.messages-reading .app-shell {
+  html.messages-reading:is(.short-screen, .focus), html.messages-reading:is(.short-screen, .focus) body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  html.messages-reading:is(.short-screen, .focus) .app-shell {
     position: fixed; inset-inline: 0; top: var(--vv-top, 0px); height: var(--vv-h, 100dvh);
     min-height: 0; align-items: stretch; overflow: hidden;
   }
-  html.short-screen.messages-reading .rail { position: static; height: auto; min-height: 0; }
-  html.short-screen.messages-reading .main-col { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-  html.short-screen.messages-reading .topbar { flex: none; position: relative; }
-  html.short-screen.messages-reading .workspace { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; }
-  html.short-screen.messages-reading .cc-reply-dock,
-  html.short-screen.messages-reading.kb-reply .cx-reply-form { bottom: 0; }
+  html.messages-reading:is(.short-screen, .focus) .rail { position: static; height: auto; min-height: 0; }
+  html.messages-reading:is(.short-screen, .focus) .main-col { height: 100%; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  html.messages-reading:is(.short-screen, .focus) .topbar { flex: none; position: relative; }
+  html.messages-reading:is(.short-screen, .focus) .workspace { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; }
+  html.messages-reading:is(.short-screen, .focus) .cc-reply-dock,
+  html.messages-reading:is(.short-screen, .focus).kb-reply .cx-reply-form { bottom: 0; }
   html.short-screen.messages-reading .message-rail-actions {
     display: grid; justify-items: center; flex: none; position: sticky; bottom: 0; margin-top: auto;
     z-index: 2; background: var(--rail); gap: 4px;
@@ -580,12 +580,35 @@ html.focus .cc-composer.chat-divider-dock[data-chat-size='full'] .cc-me { displa
   .topbar:has(.topbar-latest:not(.hidden)) #topbar-back-label { overflow: hidden; text-overflow: ellipsis; }
 }
 
+/* The rail measures 44 points at page zoom. Give frequent navigation actions at least 48 points. */
+@media (any-pointer: coarse) {
+  :root { --chat-nav-hit: max(52px, calc(var(--rail-hit, 52px) * 1.1)); }
+  .cc-latest { min-height: var(--chat-nav-hit); min-width: var(--chat-nav-hit); }
+}
+@media (max-width: 599px) and (any-pointer: coarse) {
+  .topbar:has(.topbar-latest:not(.hidden)) {
+    min-height: calc(var(--chat-nav-hit) + var(--safe-top) + 5px); gap: 6px;
+  }
+  .topbar-latest, .focus-enter, .focus-stack .focus-rc {
+    min-width: var(--chat-nav-hit); min-height: var(--chat-nav-hit);
+  }
+  .topbar:has(.topbar-latest:not(.hidden)) .topbar-left { min-width: 0; overflow: hidden; }
+  .focus-stack .focus-rc { border-radius: 12px; }
+  html.short-screen .focus-stack { right: calc(var(--safe-right) + max(0px, (var(--rail-w) - var(--chat-nav-hit)) / 2)); }
+  html.focus:not(.short-screen) .cc-feed { padding-right: calc(var(--chat-nav-hit) + 12px); }
+}
+
 /* The unfolded Duo already has a persistent navigation header. The transcript stays mounted
    and scrolls inside the same element across both layouts. */
 .nav-chat-actions { display: none; }
 @media (min-width: 860px) and (any-pointer: coarse) {
-  .nav-chat-actions:not([hidden]) { display: flex; align-items: center; gap: 4px; }
-  .nav-chat-actions .nav-btn { min-height: 44px; min-width: 44px; border: 0; background: transparent; color: var(--accent); }
+  .navbar:has(.nav-chat-actions:not([hidden])) { height: calc(var(--chat-nav-hit) + var(--safe-top) + 5px); }
+  .nav-chat-actions:not([hidden]) { display: flex; align-items: center; gap: 8px; }
+  .nav-chat-actions .nav-btn {
+    height: var(--chat-nav-hit); min-width: var(--chat-nav-hit); padding-inline: 12px;
+    color: var(--accent); font-size: 14px; font-weight: 600;
+  }
+  .nav-chat-actions .nav-btn .icon { width: 18px; height: 18px; }
   .main-col:has(.nav-chat-actions:not([hidden])) .cc-latest-row { display: none; }
   html.focus .app-shell { display: block; }
   html.focus .rail, html.focus .msg-split > .msg-left, html.focus .msg-split > .split-handle, html.focus .cc-head { display: none; }

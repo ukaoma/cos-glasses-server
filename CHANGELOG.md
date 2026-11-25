@@ -1,3 +1,7 @@
+## 7.0.79
+
+The Jump to latest and Full screen buttons in Messages have larger, zoom-aware touch targets. On phones, full-screen controls stay tappable deep in a long conversation.
+
 ## 7.0.78
 
 On touch screens, scrolling Recent or All messages keeps the navigation in view. On an unfolded Duo, the message list and COS conversation scroll independently and the reply box stays visible.

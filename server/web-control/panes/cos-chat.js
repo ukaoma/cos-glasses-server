@@ -1383,10 +1383,10 @@
       else if (C.archive !== null) { C.focusItem = ''; W.toast('That notification is no longer kept in this chat.'); followLatest(); }
     }
   }
-  // On the folded Duo the transcript scrolls inside the fixed Messages frame.
+  // On the folded Duo and in phone focus mode, the workspace owns transcript scrolling.
   function innerScroller(feed) {
     if (wide()) return feed;
-    return W.foldedMessagesFrame && W.foldedMessagesFrame() ? document.getElementById('workspace') : null;
+    return W.messagesWorkspaceFrame && W.messagesWorkspaceFrame() ? document.getElementById('workspace') : null;
   }
   function scrollerOf(feed) { return innerScroller(feed) || document.scrollingElement; }
   function scrollToEnd(feed) {
@@ -1969,7 +1969,7 @@
     setInterval(function () { if (!document.hidden && historyOn() && chatVisible()) loadNewer(); }, HIST_POLL_MS);
     window.addEventListener('focus', function () { if (historyOn() && chatVisible()) loadNewer(); });
     window.addEventListener('scroll', onHistScroll, { passive: true });
-    document.addEventListener('scroll', function (e) { if (e.target && e.target.hasAttribute && (e.target.hasAttribute('data-cos-feed') || (e.target.id === 'workspace' && W.foldedMessagesFrame && W.foldedMessagesFrame()))) onHistScroll(); }, { capture: true, passive: true });
+    document.addEventListener('scroll', function (e) { if (e.target && e.target.hasAttribute && (e.target.hasAttribute('data-cos-feed') || (e.target.id === 'workspace' && W.messagesWorkspaceFrame && W.messagesWorkspaceFrame()))) onHistScroll(); }, { capture: true, passive: true });
   }
   function loadHistory() {
     if (!historyOn() || C.hist.state === 'loading') return;
@@ -2835,7 +2835,7 @@
     if (W.chatDivider) W.chatDivider.mount(formOf(k), {
       key: 'messages', label: 'Message reply area',
       scroller: function () {
-        return (document.documentElement.classList.contains('rd-frame') || (W.foldedMessagesFrame && W.foldedMessagesFrame())) ? document.querySelector('.workspace') : document.scrollingElement;
+        return (document.documentElement.classList.contains('rd-frame') || (W.messagesWorkspaceFrame && W.messagesWorkspaceFrame())) ? document.querySelector('.workspace') : document.scrollingElement;
       }
     });
     loadModels();
@@ -3673,7 +3673,7 @@
   });
   function settleAfterKeyboard() {
     var r = W.parseRoute();
-    if (wide() || (W.foldedMessagesFrame && W.foldedMessagesFrame()) || r.pane !== 'messages' || r.args[0] !== 'cos') return false;
+    if (wide() || (W.messagesWorkspaceFrame && W.messagesWorkspaceFrame()) || r.pane !== 'messages' || r.args[0] !== 'cos') return false;
     var se = document.scrollingElement || document.documentElement;
     if (!se) return false;
     var max = Math.max(0, Math.round((se.scrollHeight || 0) - (window.innerHeight || 0))), y = Math.round(window.scrollY || 0);

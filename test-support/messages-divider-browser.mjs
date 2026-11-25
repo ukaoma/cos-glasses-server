@@ -12,6 +12,7 @@ const root = process.env.QA_SOURCE || fileURLToPath(new URL('..', import.meta.ur
 const assets = path.join(root, 'server/web-control');
 const base = 'http://127.0.0.1:18987';
 const baseline = process.argv.includes('--baseline');
+const tapTargets = process.argv.includes('--tap-targets');
 const listScroll = process.argv.includes('--list-scroll');
 const output = process.env.QA_OUTPUT;
 if (output) await mkdir(output, { recursive: true });
@@ -101,6 +102,10 @@ async function run(engine, size, touch) {
         height: {get: () => innerWidth < 600 ? 678 : 539},
       });
     });
+    if (tapTargets) await ctx.addInitScript(() => {
+      // Model the Duo's 85% page zoom. Coordinates below are browser CSS pixels.
+      Object.defineProperty(window.visualViewport, 'scale', { get: () => 0.85 });
+    });
     const page = await ctx.newPage();
     const errors = [],
       writes = [];
@@ -162,6 +167,61 @@ async function run(engine, size, touch) {
         return route.fulfill({ status: 404 });
       }
     });
+    if (tapTargets) {
+      await page.goto(base + '/control/' + pinnedRoute);
+      await expect(page.locator('[data-cos-feed]')).toBeVisible();
+      const wide = size.width >= 860;
+      const actions = wide ? page.locator('#nav-chat-actions') : page.locator('#topbar');
+      const latest = actions.getByRole('button', { name: 'Jump to latest' });
+      const expand = page.locator(wide ? '#nav-chat-focus' : '#focus-enter');
+      async function checkTarget(button) {
+        await expect(button).toBeInViewport();
+        const box = await button.evaluate(el => {
+          const r = el.getBoundingClientRect(), inset = 6;
+          const points = [r.left + inset, r.right - inset].flatMap(x =>
+            [r.top + inset, r.bottom - inset].map(y => ({ x, y })));
+          return { width: r.width, height: r.height, left: r.left, right: r.right, points,
+            hittable: points.every(p => el.contains(document.elementFromPoint(p.x, p.y))) };
+        });
+        assert.ok(box.height * 0.85 >= 48 && box.width * 0.85 >= 48 && box.hittable,
+          '48-point target with four reachable corners at ' + size.width + ': ' + JSON.stringify(box));
+        return box;
+      }
+      if (output) await page.screenshot({path: path.join(output, engine.name() + '-tap-' + size.width + '.png')});
+      const jumpBox = await checkTarget(latest), expandBox = await checkTarget(expand);
+      assert.ok(expandBox.left - jumpBox.right >= 6, 'Adjacent targets need a clear gap');
+      const tap = p => page.touchscreen.tap(p.x, p.y);
+      await expect(page.getByText('166 earlier replies', { exact: true })).toBeAttached();
+      await page.evaluate(() => {
+        window.qaFocusTaps = [];
+        document.addEventListener('click', e => {
+          const button = e.target.closest('[data-focus]');
+          if (button) window.qaFocusTaps.push(button.dataset.focus);
+        }, true);
+      });
+      await tap((await checkTarget(latest)).points[3]);
+      await expect.poll(() => page.evaluate(() => window.qaFocusTaps.slice())).toEqual(['newest']);
+      await tap((await checkTarget(expand)).points[0]);
+      await expect(page.locator('html')).toHaveClass(/\bfocus\b/);
+      const exit = page.locator(wide ? '#nav-chat-focus' : '#focus-leave');
+      const focusLatest = wide ? latest : page.locator('#focus-stack [data-focus="newest"]');
+      const focusJumpBox = await checkTarget(focusLatest);
+      const activeFeed = page.locator(wide ? '[data-cos-feed]' : '#workspace');
+      await activeFeed.evaluate(el => {
+        el.querySelector('[data-hist]')?.dispatchEvent(new WheelEvent('wheel', {deltaY:-200,bubbles:true}));
+        el.scrollTop = 0;
+      });
+      const fromEnd = () => activeFeed.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+      await expect.poll(fromEnd).toBeGreaterThan(100);
+      await tap(focusJumpBox.points[0]);
+      await expect.poll(fromEnd).toBeLessThan(3);
+      const exitPoint = (await checkTarget(exit)).points[3];
+      await tap(exitPoint);
+      await expect(page.locator('html')).not.toHaveClass(/\bfocus\b/);
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), size.width, 'Latest and Full screen accepted edge taps at 85% zoom');
+      return;
+    }
     if (listScroll) {
       await page.goto(base + '/control/#/messages');
       const left = page.locator('#msg-left');
@@ -576,6 +636,13 @@ async function run(engine, size, touch) {
   } finally {
     await browser.close();
   }
+}
+if (tapTargets) {
+  for (const width of [274, 382, 449, 860, 951, 1119]) {
+    await run(webkit, { width, height: width < 600 ? 678 : 669 }, true);
+  }
+  await run(chromium, { width: 951, height: 669 }, true);
+  process.exit(0);
 }
 if (listScroll) {
   await run(webkit, { width: 951, height: 669 }, true);

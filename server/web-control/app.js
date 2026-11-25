@@ -898,7 +898,9 @@
         btn.inert = on;
         if (on) btn.removeAttribute('aria-haspopup'); else btn.setAttribute('aria-haspopup', 'dialog');
       }
-      if (on) { railHitSync(); closeMenu(); }
+      // The Messages header uses the same zoom measurement with the Duo open or folded.
+      if (on || (window.matchMedia && window.matchMedia('(any-pointer: coarse)').matches)) railHitSync();
+      if (on) closeMenu();
       // The rail changes the reply box's width: an empty box re-fits its placeholder (autoGrow, F2).
       var si = typeof $ === 'function' ? $('session-input') : null; if (si && typeof sxPlaceholderFit === 'function' && si.phLong) sxPlaceholderFit(si); else if (si && !si.value && typeof autoGrow === 'function') autoGrow(si);
       // A change after boot (a fold, a rotation, a new screen) is reported once, with the screen's own numbers.
@@ -10447,7 +10449,11 @@
     noteServer: function (up) { noteServer(up); },
     onServer: function (fn) { SERVER.hooks.push(fn); },
     // Duo tables: the resizable divider between a list and its reader (splitKit above), for panes/*.js.
-    foldedMessagesFrame: function () { return sideRail() && document.documentElement.classList.contains('messages-reading'); },
+    messagesWorkspaceFrame: function () {
+      var classes = document.documentElement.classList;
+      return classes.contains('messages-reading') && window.matchMedia(SIDE_RAIL_MQ).matches &&
+        (classes.contains('short-screen') || classes.contains('focus'));
+    },
     chatDivider: { mount: mountChatDivider, revealFor: revealChatDivider },
     splitKit: { mount: mountSplit, handle: splitHandleHtml, fullButton: splitFullButton },
     // 7.0.1: the one live stream (docs/live-events-contract.md). mode(): idle, connecting, live, reconnecting, busy or
