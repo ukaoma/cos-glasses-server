@@ -662,3 +662,11 @@ html.focus .cc-composer.chat-divider-dock[data-chat-size='full'] .cc-me { displa
     position: relative; top: auto; min-height: 0; height: 100%;
   }
 }
+
+@media (pointer: coarse) {
+  html.kb-up .cc-composer.cc-kb .keyboard-dismiss,
+  html.kb-rr .rr-answer:focus-within .keyboard-dismiss { display: inline-flex; }
+  html.kb-up .cc-composer.cc-kb .cc-buttons { max-width: 100%; flex-wrap: wrap; }
+  html.kb-up .cc-composer.cc-kb .cc-buttons .cx-btn,
+  html.kb-rr .rr-answer:focus-within .rr-answer-actions .cx-btn { min-height: var(--rail-hit, 44px) !important; }
+}

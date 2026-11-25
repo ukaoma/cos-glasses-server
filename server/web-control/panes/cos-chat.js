@@ -383,6 +383,7 @@
       '<div class="cc-chips hidden" data-cos-chips></div>' +
       '<textarea class="field cc-input" id="' + esc(k.inputId) + '" rows="1" maxlength="2000" placeholder="' + esc(o.placeholder) + '" aria-label="' + esc(o.label) + '"></textarea>' +
       '<div class="cc-buttons">' +
+        '<button type="button" class="keyboard-dismiss" data-hide-keyboard>Hide keyboard</button>' +
         cameraHtml('data-cos-file') + clipHtml('data-cos-file') +
         // 7.0.53 focus mode: Model and Effort fold into this one line (shown only in focus; app.css). A tap opens them.
         (k === CHAT ? '<button type="button" class="link-btn cc-me" data-cos="menus" aria-expanded="false">' + esc(meLabel()) + '</button>' : '') +
@@ -903,7 +904,7 @@
       '<p class="rr-caution hidden" data-rr-caution></p>' +
       '<div class="rr-verdict" data-rr-verdict></div>' +
       '<p class="rr-note" data-rr-note role="status" aria-live="polite"></p>' +
-      '<div class="rr-answer-actions"><button type="submit" class="cx-btn" id="rr-send" data-rr-send>' + esc(RR_SEND) + '</button>' +
+      '<div class="rr-answer-actions"><button type="button" class="keyboard-dismiss" data-hide-keyboard>Hide keyboard</button><button type="submit" class="cx-btn" id="rr-send" data-rr-send>' + esc(RR_SEND) + '</button>' +
       '<button type="button" class="link-btn" data-cos="rr-answer-close" data-rr="' + esc(g.key) + '">Close</button></div>';
     var box = f.querySelector('[data-cos-rr-input]');
     if (box) box.value = C.ansDraft[g.key] || '';

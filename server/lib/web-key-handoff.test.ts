@@ -110,6 +110,17 @@ describe('routes: handoff create and claim, signer-only key steps', () => {
     return (await res.json() as { handoffId: string }).handoffId
   }
 
+  it('keeps a changed draft in the composer until the current revision is reviewed', async () => {
+    const current = 'a'.repeat(32), baseline = 'b'.repeat(32)
+    extra.reviewBindingHead = () => ({ current, baseline })
+    await start()
+    const draft = { ...BODY, checkRevision: true }
+    const changed = await post('/api/web-key/handoff', draft)
+    expect(changed.status).toBe(409)
+    expect(await changed.json()).toEqual({ ok: false, error: 'native_thread_changed', revision: current })
+    expect((await post('/api/web-key/handoff', { ...draft, acknowledgedRevision: baseline })).status).toBe(409)
+    expect((await post('/api/web-key/handoff', { ...draft, acknowledgedRevision: current })).status).toBe(201)
+  })
   it('flag off: both handoff routes fall through exactly as any unknown path (no route exists)', async () => {
     enabled = false
     await start()

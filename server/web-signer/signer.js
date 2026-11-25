@@ -239,6 +239,13 @@
         if (returnTarget) { try { W.location.replace(controlUrl()) } catch (_e) { /* manual link below the receipt */ } }
         return undefined
       }
+      // A definite changed-thread refusal sent nothing. Return to the draft for
+      // review. Ambiguous and pending outcomes still require reconciliation.
+      if (returnTarget && t.status === 409 && b.outcome === 'refused' && b.reason === 'native_thread_changed') {
+        problem('This session changed. Return to chat to review the latest conversation.')
+        try { W.location.replace(controlUrl()) } catch (_e) { /* the return link stays available */ }
+        return undefined
+      }
       if (b.outcome === 'pending' || b.outcome === 'ambiguous' || t.status >= 500 || (t.status >= 200 && t.status < 300 && b.outcome !== 'refused')) {
         problem('Delivery is unconfirmed. Return to chat and check this turn before sending again.')
       } else problem(b.reasonCopy || reasonCopy(b.reason || b.error || 'turn_refused'))

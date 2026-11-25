@@ -1040,3 +1040,31 @@ button.sx-gh[aria-expanded='false'] .chev { transform: rotate(-45deg); }
     position: sticky; bottom: 0; background: var(--panel);
   }
 }
+
+/* Keep the field on its own line. The signed message action uses the existing
+   handoff. Request approval stays paired with the full, readable request. */
+@media (pointer: coarse) {
+  html.sx-frame.kb-up .sx-docked #session-form {
+    grid-template-columns: minmax(var(--rail-hit, 44px), 1fr) minmax(var(--rail-hit, 44px), 1.25fr) minmax(var(--rail-hit, 44px), 0.9fr);
+    grid-template-areas: 'files files files' 'input input input' 'hide pk send';
+    gap: 0 4px;
+  }
+  html.sx-frame.kb-up .sx-docked #session-form .keyboard-dismiss {
+    display: inline-flex; grid-area: hide; justify-self: start; max-width: 100%;
+  }
+  html.sx-frame.kb-up .sx-docked #session-form:not(.pa-req) .pa-go {
+    display: inline-flex; grid-area: pk; justify-self: end; justify-content: center; margin: 0; width: auto; max-width: 100%;
+  }
+  html.sx-frame.kb-up .sx-docked #session-form #session-send,
+  html.sx-frame.kb-up .sx-docked #session-form .pa-go {
+    min-width: var(--rail-hit, 44px); width: auto; max-width: 100%; min-height: var(--rail-hit, 44px) !important;
+    padding-inline: 8px; font-size: 13px; line-height: 1.2; white-space: normal;
+  }
+  html.sx-frame.kb-up .sx-docked #session-form #session-input { margin-bottom: 4px; }
+}
+@media (pointer: coarse) and (max-width: 599px) {
+  html.sx-frame.kb-up .sx-docked #session-form:not(.pa-req) .pa-go .pa-key { display: none; }
+}
+@media (pointer: coarse) and (max-width: 320px) {
+  html.sx-frame.kb-up .sx-docked #session-form button { padding-inline: 2px; overflow-wrap: anywhere; }
+}

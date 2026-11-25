@@ -80,6 +80,8 @@ export interface WebKeyRouterDeps {
   isSignerRequest?: (req: Request) => boolean
   /** Phase 3: the 3143 to 3144 handoff store. Absent: the handoff routes answer 404 `handoff_unavailable`. */
   handoffs?: WebKeySignHandoffs
+  /** Compare the live revision to the attach baseline without acknowledging either. */
+  reviewBindingHead?: (bindingId: string) => { current: string; baseline: string } | null
   /** Phase 3: the binding's real destination, as the turn route will resolve it. Null: no such binding. */
   resolveBinding?: (bindingId: string) => { provider: string; sessionId: string; epoch: number; targetKey: string } | null
 }
@@ -358,6 +360,14 @@ export function createWebKeyRouter(deps: WebKeyRouterDeps): Router {
     try { target = deps.resolveBinding(request.turn.bindingId) } catch { target = null }
     if (!target) return refuse(res, 404, 'unknown_binding')
     if (target.epoch !== request.turn.epoch || target.targetKey !== request.turn.targetKey) return refuse(res, 409, 'binding_changed')
+    // Read-only early warning. The turn route still validates the head at delivery.
+    if (draft.checkRevision === true && !request.packetSha256 && deps.reviewBindingHead) {
+      const head = deps.reviewBindingHead(request.turn.bindingId)
+      if (!head) return refuse(res, 503, 'native_head_unavailable')
+      if (head.current !== head.baseline && head.current !== request.turn.acknowledgedRevision) {
+        return refuse(res, 409, 'native_thread_changed', { revision: head.current })
+      }
+    }
     let scope: WebTurnScope = { kind: 'message' }
     let approvalPacket: WebApprovalPacket | null = null
     if (request.packetSha256) {

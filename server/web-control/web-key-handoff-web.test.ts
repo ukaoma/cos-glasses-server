@@ -101,7 +101,7 @@ function harness(opts: { signer: number; activeKeys?: number; files?: string; ha
   // app.js clearBoxOf: only the very words that were sent leave the box.
   const clearBoxOf = (text: string, rr: any) => { if (rr === state.reading && input.value.trim() === String(text).trim()) input.value = ''; if (state.reading && state.reading.draft && state.reading.draft.text === text) state.reading.draft = null }
   const fns = new Function(
-    'readerKit', 'apiAnswer', 'state', '$', 'document', 'sessionStatus', 'readerFilesOn', 'readerBox', 'readerFilesState', 'draftFor', 'bindingFor', 'rememberBinding', 'sessionPath', 'cosSessionId', 'targetKey', 'location', 'URL', 'newTurnKey', 'window', 'Date', 'clearBoxOf', 'setTimeout', 'layoutCrumb', 'navigator', 'sessionStorage', 'history', 'turnEndOf', 'readerRowOf', 'rememberParked',
+    'readerKit', 'apiAnswer', 'state', '$', 'document', 'sessionStatus', 'readerFilesOn', 'readerBox', 'readerFilesState', 'draftFor', 'bindingFor', 'rememberBinding', 'sessionPath', 'cosSessionId', 'targetKey', 'location', 'URL', 'newTurnKey', 'window', 'Date', 'clearBoxOf', 'setTimeout', 'layoutCrumb', 'navigator', 'sessionStorage', 'history', 'turnEndOf', 'readerRowOf', 'rememberParked', 'sxPressSeen', 'sxChangedLook', 'sxShowFresh', 'renderVerdict',
     BLOCK + '\nreturn { paintWebKeyOffer: paintWebKeyOffer, approveOnPhone: approveOnPhone, webKeySignerUrlOk: webKeySignerUrlOk, phoneBusyPaint: phoneBusyPaint, phoneBoxPlaceholder: phoneBoxPlaceholder, CHANNEL: PHONE_CHANNEL_EFFECT, draftForPlain: function (t, rr) { return draftFor(t, rr).key; } };',
   )(
     () => ({ webKeySigner: () => opts.signer }), apiAnswer, state, (id: string) => ids[id] ?? null, doc,
@@ -111,6 +111,7 @@ function harness(opts: { signer: number; activeKeys?: number; files?: string; ha
     (p: string, i: string) => `${p.length}:${p}:${i.length}:${i}`, { hostname: opts.hostname ?? HOST, hash: opts.hash ?? '', pathname: '/control/', search: '', assign: (u: string) => { if (opts.navigate) opts.navigate(u); assigned.push(u) }, replace: (u: string) => { replaced.push(u) } }, URL, nextKey, window, Clock, clearBoxOf,
     (fn: () => void, ms: number) => { tripTimers.push({ fn, ms, done: false }); return tripTimers.length }, (what: string, data: Record<string, unknown>) => { crumbs.push([what, data]); return true }, { standalone: !!opts.standalone }, sessionStorage, { state: { keep: 1 }, replaceState: (st: unknown, _t: string, u: string) => { expect(st).toEqual({ keep: 1 }); replaced.push(u) } },
     (row: any) => (row && row.ask ? row.ask : null), (rr: any) => (rr && rr.row ? rr.row : null), (rr: any, key: string) => { rr.parked = key },
+    () => ({}), async () => ({ fresh: [] }), () => {}, () => {},
   ) as { paintWebKeyOffer: (r: unknown, o?: unknown) => void; approveOnPhone: (o?: unknown) => Promise<string>; webKeySignerUrlOk: (u: string) => boolean; draftForPlain: (t: string, r: unknown) => string; phoneBusyPaint: (r: unknown) => void; phoneBoxPlaceholder: () => string; CHANNEL: Record<string, string> }
   const liveView = { active: true }
   const viewOpts = { r, prefix, live: () => liveView.active, status: (t: string, k?: string) => statuses.push([t, k]), files: () => opts.files ?? 'none' }
@@ -130,6 +131,34 @@ function harness(opts: { signer: number; activeKeys?: number; files?: string; ha
     } }
 }
 
+describe('changed session before the passkey handoff', () => {
+  const revision = 'a'.repeat(32)
+  function changedSession() {
+    return harness({ signer: 1, handoff: body => body.acknowledgedRevision === revision
+      ? { status: 201, body: { ok: true, signerUrl: 'https://' + HOST + ':3144/#h=' + 'h'.repeat(24) } }
+      : { status: 409, body: { error: 'native_thread_changed', revision } } })
+  }
+  it('keeps the draft in the reader until the user reviews, then opens the signer once', async () => {
+    const h = changedSession()
+    expect(await h.approveOnPhone(h.viewOpts)).toBe('changed')
+    expect(h.assigned).toHaveLength(0)
+    expect(h.input.value.trim()).toBe('Yes, go ahead.')
+    expect(await h.approveOnPhone({ ...h.viewOpts, review: h.r.phoneReview })).toBe('opened')
+    expect(h.assigned).toHaveLength(1)
+    const posts = h.requests.filter(q => q.path === '/api/web-key/handoff')
+    expect(posts).toHaveLength(2)
+    expect(posts[1].body.clientTurnId).toBe(posts[0].body.clientTurnId)
+  })
+  it('requires a new review if the user edits the draft', async () => {
+    const h = changedSession()
+    await h.approveOnPhone(h.viewOpts)
+    h.input.value = 'Different message'
+    expect(await h.approveOnPhone({ ...h.viewOpts, review: h.r.phoneReview })).toBe('changed')
+    expect(h.assigned).toHaveLength(0)
+    expect(h.requests.filter(q => q.path === '/api/web-key/handoff')).toHaveLength(1)
+  })
+})
+
 describe('flag off: the composer is exactly as before', () => {
   it('no webKeySigner capability: no request and no button', async () => {
     const h = harness({ signer: 0 })
@@ -141,7 +170,7 @@ describe('flag off: the composer is exactly as before', () => {
   })
   // 7.0.56: 6.99.29's composer plus the dock's parts (the small Fork's class, the full-only extras and the Stop row);
   // the flag still adds nothing to it.
-  it('the composer markup is 7.0.56\'s (6.99.29\'s plus the dock), byte for byte', () => {
+  it('the base composer contains a keyboard dismissal button and no static approval action', () => {
     const PINNED = `'<form class="composer att-composer" id="session-form" data-provider="' + esc(provider) + '" data-id="' + esc(id) + '">' +
             '<div class="cc-chips att-files hidden" id="session-files"></div>' +
             '<textarea id="session-input" rows="1" placeholder="Continue this session…" enterkeyhint="send" aria-label="Continue this session"></textarea>' +
@@ -152,6 +181,7 @@ describe('flag off: the composer is exactly as before', () => {
               '<button type="button" class="cx-btn quiet" data-sx="copy-session" title="A kickstart brief for another agent, built from the turns COS serves. Not a Claude Code resume: it does not reopen this session.">Copy session</button></div>' +
             '<p class="sx-x2-note">Kickstart brief for another agent. Not a Claude Code resume.</p>' +
             '<div class="sx-stop-row" id="session-stop-row"></div>' +
+            '<button type="button" class="keyboard-dismiss" data-hide-keyboard>Hide keyboard</button>' +
           '</form>`
     expect(APP.split(PINNED).length - 1).toBe(1)
     // The only button the composer markup can ever carry for phone approval is added by paintWebKeyOffer.
@@ -191,7 +221,7 @@ describe('flag on with an enrolled phone key', () => {
     const h = harness({ signer: 1 })
     expect(await h.approveOnPhone()).toBe('opened')
     const post = h.requests.find(q => q.path === '/api/web-key/handoff')!
-    expect(post.body).toEqual({ bindingId: 'b-1', epoch: 2, targetKey: '6:claude:36:a4b2b4dd-e40c-4b08-8a11-c89a018c197d', clientTurnId: 'ct-key-000001', prompt: 'Yes, go ahead.' })
+    expect(post.body).toEqual({ checkRevision: true, bindingId: 'b-1', epoch: 2, targetKey: '6:claude:36:a4b2b4dd-e40c-4b08-8a11-c89a018c197d', clientTurnId: 'ct-key-000001', prompt: 'Yes, go ahead.' })
     expect(h.assigned).toEqual([`https://${HOST}:3144/#h=${'h'.repeat(24)}`])
     expect(h.assigned[0]).not.toContain('go ahead')
   })

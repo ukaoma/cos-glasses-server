@@ -70,6 +70,7 @@ import { lastHoldQuestionsPollAt, lastLegacyQuestionsPollAt, lastQuestionsPollAt
 import {
   createAgentSessionBindingsRouter,
   TargetGuard,
+  opaqueRevision,
 
   threadAttachEnabled,
 } from './routes/agent-session-bindings.js'
@@ -1079,6 +1080,13 @@ app.use('/api', createWebKeyRouter({
   // Phase 3: the phone's key steps and the handoff claim answer only on the 3144 signer listener.
   isSignerRequest: req => req.socket?.localPort === WEB_KEY_SIGNER_PORT,
   handoffs: webKeySignHandoffs,
+  reviewBindingHead: bindingId => {
+    const binding = agentSessionBindingRegistry.get(bindingId)
+    if (!binding) return null
+    const raw = nativeHead(binding.provider, binding.nativeThreadId, nativeHeadDeps)
+    const baseline = sharedTargetGuard.acknowledgedHead(bindingId) ?? binding.nativeHeadAtAttach
+    return raw && baseline ? { current: opaqueRevision(raw), baseline } : null
+  },
   resolveBinding: bindingId => {
     const b = agentSessionBindingRegistry.get(bindingId)
     return b ? { provider: b.provider, sessionId: b.nativeThreadId, epoch: b.epoch, targetKey: b.targetKey } : null

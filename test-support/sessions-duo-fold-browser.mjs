@@ -6,7 +6,8 @@ import { extname } from 'node:path';
 
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright/test');
 const assets = new URL('../server/web-control/', import.meta.url);
-const origin = 'http://127.0.0.1:18987';
+const origin = 'https://studio.fixture.ts.net:3143';
+const signerOrigin = 'https://studio.fixture.ts.net:3144';
 const session = { id: 'fold-fixture', provider: 'claude', title: 'Duo fold test',
   recent_turns: [{ role: 'assistant', text: 'Transcript line. '.repeat(800) }] };
 const responses = {
@@ -34,14 +35,26 @@ for (const engine of [webkit, chromium]) {
     });
     await context.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
     const submissions = [];
+    const handoffs = [];
+    let signedMessages = false;
     let probes = 0;
     await context.route('**/*', async route => {
       const url = new URL(route.request().url());
+      if (url.origin === signerOrigin) return route.fulfill({ contentType: 'text/plain', body: 'Fixture signer' });
       if (url.origin !== origin) return route.abort();
+      if (signedMessages && url.pathname === '/api/health') return route.fulfill({ json: { status: 'ok', webKeySigner: 1 } });
+      if (signedMessages && url.pathname === '/api/web-key/status') return route.fulfill({ json: { ok: true, activeKeys: 1 } });
+      if (signedMessages && url.pathname === '/api/web-key/handoff') {
+        handoffs.push(route.request().postDataJSON());
+        if (handoffs.length === 1) {
+          return route.fulfill({ status: 409, json: { error: 'native_thread_changed', revision: 'a'.repeat(32) } });
+        }
+        return route.fulfill({ status: 201, json: { ok: true, signerUrl: signerOrigin + '/#h=' + 'a'.repeat(24), returnTag: 'b'.repeat(24) } });
+      }
       if (url.pathname.endsWith('/attachability')) {
         probes++;
         const queue = url.pathname.includes('/codex/');
-        return route.fulfill({ json: { attachable: true, ownerCount: 1, ...(queue ? { delivery: 'codex_queue' } : {}) } });
+        return route.fulfill({ json: { attachable: true, ownerCount: signedMessages ? 0 : 1, ...(queue ? { delivery: 'codex_queue' } : {}) } });
       }
       if (url.pathname.endsWith('/attach') && route.request().method() === 'POST') {
         return route.fulfill({ status: 201, json: { attached: true, bindingId: 'fixture', epoch: 1 } });
@@ -162,6 +175,28 @@ for (const engine of [webkit, chromium]) {
     await page.waitForFunction(() => document.getElementById('session-input').value === '');
     assert.deepEqual(submissions, [draft, 'Queue once']);
     assert.equal(await confirm.count(), 0);
+    // Start a fresh reader so it learns the enrolled-phone capability during normal boot.
+    signedMessages = true;
+    await page.goto('about:blank');
+    await page.setViewportSize({ width: 449, height: 798 });
+    await page.goto(origin + '/control/#/sessions/claude/fold-fixture');
+    const message = 'Keep this passkey draft';
+    await field.fill(message);
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, 'height', { value: 380, configurable: true });
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    await page.getByRole('button', { name: /Send with passkey, confirmed/ }).tap();
+    const review = page.getByRole('button', { name: 'Review and sign', exact: true });
+    await review.waitFor({ state: 'visible' });
+    assert.equal(handoffs.length, 1);
+    assert.equal(await field.inputValue(), message);
+    await review.tap();
+    await page.waitForURL(signerOrigin + '/**');
+    assert.equal(handoffs.length, 2);
+    assert.equal(handoffs[1].clientTurnId, handoffs[0].clientTurnId);
+    assert.equal(handoffs[1].acknowledgedRevision, 'a'.repeat(32));
+    assert.deepEqual(submissions, [draft, 'Queue once']);
     console.log(engine.name() + ' passed 48 viewport transitions with the expanded Sessions composer.');
   } finally {
     await browser.close();

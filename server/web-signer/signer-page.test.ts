@@ -410,6 +410,19 @@ describe('per-turn signing', () => {
     expect(turnsSeen).toHaveLength(1)
     expect(r.el('done-text').textContent).toContain(outcome === 'queued' ? 'Queued' : 'Sent')
   })
+  it('returns to the same draft on a changed-thread refusal without resubmitting', async () => {
+    const { r, returnUrl } = await enrolledRig()
+    const original = r.W.fetch
+    r.W.fetch = async (path: string, init: unknown) => {
+      const res = await original(path, init)
+      return path.endsWith('/turns')
+        ? { status: 409, text: async () => JSON.stringify({ outcome: 'refused', reason: 'native_thread_changed' }) }
+        : res
+    }
+    await r.el('sign-approve').tap()
+    expect(r.navs).toEqual(['replace ' + returnUrl])
+    expect(turnsSeen).toHaveLength(1)
+  })
   it.each(['pending','ambiguous','request-lost','refused'])('keeps the receipt available without navigating or retrying for %s', async outcome => {
     const { r, returnUrl } = await enrolledRig()
     const original = r.W.fetch

@@ -5287,6 +5287,7 @@
               '<button type="button" class="cx-btn quiet" data-sx="copy-session" title="A kickstart brief for another agent, built from the turns COS serves. Not a Claude Code resume: it does not reopen this session.">Copy session</button></div>' +
             '<p class="sx-x2-note">Kickstart brief for another agent. Not a Claude Code resume.</p>' +
             '<div class="sx-stop-row" id="session-stop-row"></div>' +
+            '<button type="button" class="keyboard-dismiss" data-hide-keyboard>Hide keyboard</button>' +
           '</form><div class="status-line" id="session-status"></div>' +
           '<p class="sx-caution hidden" id="session-caution"></p>' +
           '<div id="session-queue"></div><div id="session-queue-editor" hidden></div><p id="session-queue-result" class="sx-queue-reason" role="status" hidden></p>' +
@@ -6065,6 +6066,11 @@
       html = '<div class="sx-box confirm" role="alertdialog" aria-labelledby="sx-caution-title" aria-describedby="sx-caution-body"><strong id="sx-caution-title">Send into an open session?</strong>' +
         '<p id="sx-caution-body">Another app on this Mac has this session open. It looks idle right now, but a reply will run with that session’s own permissions.</p>' +
         '<div class="sx-box-actions"><button type="button" class="cx-btn danger" data-sx="caution-send">Send anyway</button><button type="button" class="cx-btn quiet" data-sx="caution-cancel">Cancel</button></div></div>';
+    } else if (r.phoneReview) {
+      html = '<div class="sx-box confirm" role="alertdialog" aria-labelledby="sx-phone-review-title"><strong id="sx-phone-review-title">This session changed on your Mac</strong>' +
+        '<p>Review the latest conversation before signing your message.</p><div class="sx-box-actions">' +
+        '<button type="button" class="cx-btn" data-action="review-phone-message">Review and sign</button>' +
+        '<button type="button" class="cx-btn quiet" data-action="cancel-phone-review">Back to draft</button></div></div>';
     } else if (r.refusal) {
       var f = r.refusal;
       html = refusalBox(f.copy, f.supplement,
@@ -6463,6 +6469,7 @@
   // Without the capability nothing here runs: no request, no button, the composer exactly as before.
   var WEB_KEY = { status: null, statusAt: 0, loading: null, generation: 0, views: [], refreshing: null, navigation: null };
   var WEB_KEY_COPY = {
+    native_head_unavailable: 'Could not check the latest session on your Mac. Your draft is here. Try again.',
     no_phone_key: 'No phone has a key yet. Set one up on the approval page first.',
     attachments_not_signable: 'Files cannot be approved on the phone yet. Remove them, or use Send.',
     words_too_long: 'That message is too long to approve on the phone. Shorten it, or use Send.',
@@ -6989,9 +6996,15 @@
       var request = queueWithPhone
         ? { delivery: 'queue', provider: provider, sessionId: id, cosSessionId: cosSessionId(), clientTurnId: draft.key, prompt: draft.text }
         : { bindingId: b.bindingId, epoch: b.epoch, targetKey: targetKey(provider, id), clientTurnId: draft.key, prompt: draft.text };
+      if (view.prefix === 'session' && !queueWithPhone && !packetSha) request.checkRevision = true;
+      if (opts.review && (opts.review.key !== draft.key || !b || opts.review.bindingId !== b.bindingId || !request.checkRevision)) {
+        say('The draft or destination changed. Review the message and tap Send with passkey again.');
+        return 'changed';
+      }
       if (packetSha) request.packetSha256 = packetSha;
       // A changed session's box is up: approving now is his Send anyway, so its revision goes with it (lead 07:3x).
       if (r.sendAnyway) request.acknowledgedRevision = r.sendAnyway;
+      if (opts.review) request.acknowledgedRevision = opts.review.revision;
       return apiAnswer('/api/web-key/handoff', { method: 'POST', timeoutMs: 15000, body: request }).then(function (h) {
         if (!ownsSending() || !phoneApprovalViewLive(view)) return 'stale';
         var body = h.body || {};
@@ -7006,6 +7019,18 @@
           WEB_KEY.navigation = { r: r, token: operation, at: Date.now(), trip: { key: draft.key, bindingId: b ? b.bindingId : null, text: draft.text, view: view } };
           phoneTripWatch(WEB_KEY.navigation);
           return 'opened';
+        }
+        if (request.checkRevision && h.status === 409 && body.error === 'native_thread_changed' && /^[0-9a-f]{32}$/.test(body.revision)) {
+          var review = { key: draft.key, bindingId: b.bindingId, revision: body.revision };
+          return sxChangedLook(r, sxPressSeen(r)).then(function (look) {
+            if (!ownsSending() || !phoneApprovalViewLive(view)) return 'stale';
+            if (!look) { say('Could not load the latest conversation. Your draft is here. Try again.', 'error'); return 'changed'; }
+            sxShowFresh(look.fresh);
+            r.phoneReview = review;
+            say('');
+            renderVerdict(r);
+            return 'changed';
+          });
         }
         if (h.status === 201) { say('Open Control from your Mac’s Tailscale name to approve on this phone.', 'error'); return 'refused'; }
         if (/^(binding_changed|unknown_binding)$/.test(body.error || '') && !opts.reattached) {
@@ -9940,6 +9965,14 @@
     if (action === 'conn-retry') return connRetry(true);
     if (action === 'conn-hide-signin') { CONN.hideFor = signinEndsAt(); return connPaint(); }
     if (action === 'approve-on-phone') return approveOnPhone();
+    if (action === 'review-phone-message' || action === 'cancel-phone-review') {
+      var reader = state.reading, review = reader && reader.phoneReview;
+      if (!review) return;
+      reader.phoneReview = null;
+      renderVerdict(reader);
+      if (action === 'review-phone-message') return approveOnPhone({ r: reader, review: review });
+      return;
+    }
     if (action === 'send-anyway') { var rev = state.reading && state.reading.sendAnyway; if (state.reading) state.reading.sendAnyway = null; return sendSessionTurn(false, { acknowledgedRevision: rev }); }
     if (action === 'stop-session') return stopSession();
     if (action === 'drop-after') return dropHeld();
@@ -10818,6 +10851,22 @@
     if (!window.requestAnimationFrame) { lrApply(); return; }
     LR.frame = window.requestAnimationFrame(lrApply);
   }
+  // iOS can blur the textarea on mousedown and remove a keyboard-only control
+  // before its click. Keep focus until the button receives the actual activation.
+  function keyboardAction(e) {
+    if (!document.documentElement.classList.contains('kb-up') || !e.target.closest) return null;
+    var button = e.target.closest('[data-hide-keyboard], .pa-go');
+    var field = document.activeElement;
+    if (!button || !field || field.tagName !== 'TEXTAREA' || !field.form || field.form !== button.form) return null;
+    return field;
+  }
+  document.addEventListener('mousedown', function (e) {
+    if (keyboardAction(e)) e.preventDefault();
+  }, true);
+  document.addEventListener('click', function (e) {
+    var field = keyboardAction(e);
+    if (field) field.blur();
+  }, true);
   (function lrListen() {
     var vv = window.visualViewport;
     if (vv && vv.addEventListener) { vv.addEventListener('resize', lrFit); vv.addEventListener('scroll', lrFit); }

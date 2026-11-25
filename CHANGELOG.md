@@ -1,3 +1,7 @@
+## 7.0.82
+
+On touch screens, Sessions keeps Send and the available passkey action within reach while typing. Sessions and Messages include a Hide keyboard button. The Sessions reader checks for changes on the Mac before opening a signed message for approval.
+
 ## 7.0.81
 
 Narrow Messages columns leave more room for the list and conversation. The Archive header shows archived days. Queued follow-ups in Sessions keep their preview readable beside the session list and place their actions underneath when space is tight.
