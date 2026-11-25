@@ -5268,7 +5268,7 @@
             '<div class="sx-stop-row" id="session-stop-row"></div>' +
           '</form><div class="status-line" id="session-status"></div>' +
           '<p class="sx-caution hidden" id="session-caution"></p>' +
-          '<div id="session-queue"></div>' +
+          '<div id="session-queue"></div><div id="session-queue-editor" hidden></div><p id="session-queue-result" class="sx-queue-reason" role="status" hidden></p>' +
         '</div></div>' +
         // Q1 (23:40): the question cards end the conversation; scrolled up away from them, a button over the dock's top
         // edge says one waits. It sits in the reader, not the dock, because the dock scrolls by itself as a last resort.
@@ -5907,9 +5907,12 @@
     return Object.prototype.hasOwnProperty.call(SX_HOLD_WORDS, c) ? SX_HOLD_WORDS[c] : 'Waiting for this session to be free.';
   }
   function loadQueue(provider, id) {
+    var r = state.reading;
+    if (!r || r.id !== id || r.provider !== provider) return;
+    var request = r.queueRequest = (r.queueRequest || 0) + 1;
     apiAnswer(sessionPath(provider, id, '/queued-turns')).then(function (q) {
-      var r = state.reading;
-      var box = $('session-queue'); if (!box || !r || r.id !== id) return;
+      var box = $('session-queue');
+      if (!box || state.reading !== r || r.queueRequest !== request || q.status !== 200) return;
       var rows = (q.status === 200 && q.body && q.body.turns) || [];
       var waiting = rows.filter(function (t) { return t.status === 'waiting' || t.status === 'queued' || t.status === 'pending'; });
       // QA 6.99.29: a queued message the server refused (or let expire) stays in view with the server's reason,
@@ -5917,19 +5920,35 @@
       var notSent = notSentRows(rows);
       if (q.status === 200) noteNotSent(provider, id, rows);
       if (q.status === 200 && r.queued !== waiting.length) { r.queued = waiting.length; paintActivity(r); }
-      if (!waiting.length && !notSent.length) { box.innerHTML = ''; return; }
-      box.innerHTML = '<div class="sx-queue">' + (waiting.length ? '<p class="sx-queue-head">' + (waiting.length === 1 ? '1 follow-up queued. It sends when this session is available.' : waiting.length + ' follow-ups queued. They send in order when this session is available.') + '</p>' : '') +
+      r.queueRows = waiting;
+      if (r.queueEdit && !waiting.some(function (t) { return t.clientTurnId === r.queueEdit.clientTurnId; })) {
+        // The editor remains available to copy the draft or discard it after delivery.
+        var save = $('session-queue-editor') && $('session-queue-editor').querySelector('[data-action="save-queued"]');
+        if (save) save.disabled = true;
+        if (!r.queueEditGone) queueNotice('This message left the queue. You can still copy your edits.');
+        r.queueEditGone = true;
+      }
+      if (!waiting.length && !notSent.length) { box.innerHTML = ''; r.queueHtml = ''; return; }
+      var html = '<div class="sx-queue">' + (waiting.length ? '<p class="sx-queue-head">' + (waiting.length === 1 ? '1 follow-up queued. It sends when this session is available.' : waiting.length + ' follow-ups queued. They send in order when this session is available.') + '</p>' : '') +
         waiting.map(function (t) {
-          var mine = t.owner !== 'codex' && parkedByMe(r, t.clientTurnId);
+          var manageable = canManageQueued(r, t);
           var why = sxQueueWhy(t);
+          if (t.steerable && t.attachments) why = t.attachments === 1 ? '1 file attached.' : t.attachments + ' files attached.';
+          function action(name, label) {
+            return '<button type="button" class="cx-btn quiet" data-action="' + name + '" data-turn-key="' + esc(t.clientTurnId) + '">' + label + '</button>';
+          }
+          if (t.owner === 'codex') why = 'Use Codex on your Mac to steer this message.';
+          var actions = manageable ? (t.steerable ? action('steer-queued', 'Steer') : '') +
+            (t.editable && typeof t.prompt === 'string' ? action('edit-queued', 'Edit') : '') + action('unqueue', 'Cancel') : '';
           return '<div class="sx-queue-row"><span class="sx-queue-state">' + esc(sxQueueLine(t)) + '</span><span class="sx-queue-text">' + esc(t.preview || t.prompt || 'Message') +
             (why ? '<span class="sx-queue-reason">' + esc(why) + '</span>' : '') + '</span>' +
-            (mine ? '<button type="button" class="cx-btn quiet" data-action="unqueue" data-turn-key="' + esc(t.clientTurnId) + '" title="Cancel this queued message. It will not be sent.">Cancel</button>' : '') + '</div>';
+            (actions ? '<span class="sx-queue-actions">' + actions + '</span>' : '') + '</div>';
         }).join('') +
         notSent.map(function (t) {
           return '<div class="sx-queue-row sx-queue-refused"><span class="sx-queue-state">' + esc(notSentLabel(t)) + '</span><span class="sx-queue-text">' + esc(t.preview || t.prompt || 'Message') +
             '<span class="sx-queue-reason">' + esc(notSentLine(t)) + '</span></span></div>';
         }).join('') + '</div>';
+      if (html !== r.queueHtml || !box.innerHTML) { box.innerHTML = html; r.queueHtml = html; }
     }).catch(function () {});
   }
 
@@ -7265,12 +7284,75 @@
     }).catch(function (err) { sessionStatus(err.message, 'error'); });
   }
 
-  function removeQueued(key) {
-    var r = state.reading; if (!r || !key || !parkedByMe(r, key)) return;
-    apiAnswer(sessionPath(r.provider, r.id, '/queued-turns/' + encodeURIComponent(key)), { method: 'DELETE' }).then(function (d) {
-      sessionStatus(d.body && d.body.cancelled ? 'Removed from the line.' : ((d.body && d.body.reasonCopy) || 'It may already be sending.'), d.body && d.body.cancelled ? null : 'error');
-      loadQueue(r.provider, r.id);
-    });
+  function canManageQueued(r, row) {
+    // The authenticated queue API describes managed rows across paired clients. Older servers
+    // can still show the Cancel control for messages parked by this browser.
+    return row.owner === 'codex' || (row.owner === 'cos' && typeof row.editable === 'boolean') || parkedByMe(r, row.clientTurnId);
+  }
+
+  function queueNotice(message) {
+    var line = $('session-queue-result');
+    if (line) { line.textContent = message; line.hidden = !message; }
+  }
+
+  function closeQueueEdit(r) {
+    r.queueEdit = null; r.queueEditGone = false;
+    var box = $('session-queue-editor');
+    if (box) { box.hidden = true; box.innerHTML = ''; }
+  }
+
+  function queuedAction(action, key) {
+    var r = state.reading;
+    if (!r || r.queueBusy) return;
+    var row = (r.queueRows || []).find(function (t) { return t.clientTurnId === key; });
+    if (!row || !canManageQueued(r, row)) return;
+    if (action === 'edit-queued') {
+      if (!row.editable || typeof row.prompt !== 'string') return;
+      if (r.queueEdit) {
+        if (r.queueEdit.clientTurnId !== key) queueNotice('Save or discard the open edit first.');
+        return;
+      }
+      var box = $('session-queue-editor'); if (!box) return;
+      r.queueEdit = row;
+      box.innerHTML = '<label for="session-queue-draft">Edit queued message</label><textarea id="session-queue-draft" rows="3"></textarea>' +
+        '<div class="sx-queue-actions"><button class="cx-btn" type="button" data-action="save-queued" data-turn-key="' + esc(key) + '">Save</button>' +
+        '<button class="cx-btn quiet" type="button" data-action="discard-queued">Discard edits</button></div>';
+      box.hidden = false;
+      var draft = $('session-queue-draft'); draft.value = row.prompt; draft.focus();
+      queueNotice('');
+      return;
+    }
+    var opts, suffix = '';
+    if (action === 'save-queued') {
+      if (!r.queueEdit || r.queueEdit.clientTurnId !== key || !$('session-queue-draft')) return;
+      var words = $('session-queue-draft').value;
+      if (!words.trim()) { queueNotice('Enter a message to save.'); return; }
+      opts = { method: 'PATCH', body: { prompt: words, expectedPrompt: r.queueEdit.prompt } };
+    } else if (action === 'steer-queued') {
+      if (!row.steerable) return;
+      if (r.queueEdit && r.queueEdit.clientTurnId === key) { queueNotice('Save or discard your edits before steering.'); return; }
+      suffix = '/steer'; opts = { method: 'POST', body: { expectedPrompt: row.prompt } };
+    } else if (action === 'unqueue') opts = { method: 'DELETE' };
+    else return;
+    r.queueBusy = true;
+    queueNotice(action === 'steer-queued' ? 'Checking delivery…' : '');
+    apiAnswer(sessionPath(r.provider, r.id, '/queued-turns/' + encodeURIComponent(key) + suffix), opts).then(function (d) {
+      if (state.reading !== r) return;
+      var data = d.body || {};
+      if (d.status !== 200) {
+        queueNotice(data.reasonCopy || (data.error === 'queue_changed' ? 'The message changed elsewhere. Copy your edits before reopening it.' : 'The queue changed. Check the message below.'));
+      } else {
+        if (r.queueEdit && r.queueEdit.clientTurnId === key) closeQueueEdit(r);
+        if (data.updated) queueNotice('Edits saved. The message kept its place in line.');
+        else if (data.cancelled) queueNotice('Cancelled.');
+        else if (data.status === 'delivered') queueNotice(data.reason === 'steered' ? 'Delivered to the running turn.' : 'Already delivered.');
+        else if (data.reason === 'steer_unverified' || data.deliveryState === 'unknown') queueNotice('Delivery is unconfirmed. Check the thread before sending again.');
+        else if (data.status === 'waiting') queueNotice('Still queued. The running turn could not take it.');
+        else if (data.status === 'delivering') queueNotice('Delivery is already in progress.');
+        else queueNotice(data.reasonCopy || 'The message is no longer queued.');
+      }
+    }).catch(function () { if (state.reading === r) queueNotice('Could not confirm the change. Check the queue before trying again.'); })
+      .finally(function () { r.queueBusy = false; if (state.reading === r) loadQueue(r.provider, r.id); });
   }
 
   // Output previews are separate from composer attachments. Only the DTO fields reach the lazy viewer.
@@ -9841,7 +9923,8 @@
     if (action === 'stop-session') return stopSession();
     if (action === 'drop-after') return dropHeld();
     if (action === 'te-quote') return sendTurnEndQuoted(state.reading);
-    if (action === 'unqueue') return removeQueued(t.getAttribute('data-turn-key'));
+    if (action === 'discard-queued' && state.reading && !state.reading.queueBusy) return closeQueueEdit(state.reading);
+    if (['edit-queued', 'save-queued', 'steer-queued', 'unqueue'].indexOf(action) >= 0) return queuedAction(action, t.getAttribute('data-turn-key'));
     if (action === 'revoke-all') {
       if (!window.COSWeb.armTap(t, t.querySelector('.grow').firstChild, 'Tap again to sign out every browser')) return;
       api('/api/web-session/revoke-all', { method: 'POST', body: {} }).then(function () { showAuth('Every browser is signed out, this one too.'); }).catch(function (err) { setStatus($('settings-status'), err.message, true); });

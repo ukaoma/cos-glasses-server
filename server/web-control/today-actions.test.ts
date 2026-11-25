@@ -4391,7 +4391,7 @@ function readerPage(routes: Routes) {
   const plainFn = /  function plain\(text\) \{[^\n]*\}/.exec(APP)![0] + '\n' + TRANSPORT
   const { fetch, calls } = fakeFetch(routes)
   const els: Record<string, El> = {}
-  const shown = new Set(['session-live', 'session-queue', 'session-state', 'session-status', 'session-verdict'])
+  const shown = new Set(['session-live', 'session-queue', 'session-state', 'session-status', 'session-verdict', 'session-queue-editor', 'session-queue-result', 'session-queue-draft'])
   const $ = (id: string) => (shown.has(id) ? (els[id] ??= Object.assign(new El(), { id })) : null)
   // A frozen page clock: it moves only when the test says (later()).
   let skew = 0
@@ -4420,7 +4420,7 @@ function readerPage(routes: Routes) {
   // eslint-disable-next-line no-new-func
   const kit = new Function('deps', 'with (deps) {\n' + plainFn + '\n' + sx + '\n' + mdRegion + '\n' + sessionQuery + '\n' + APP.slice(start, end) +
     '\nreturn { newFeed: newFeed, watchSession: watchSession, watchTurn: watchTurn, flushHeld: flushHeld, replyEnded: replyEnded, paintActivity: paintActivity,' +
-    ' probe: sxProbeAttach, gateStale: sxGateStale, noteGate: sxNoteGate, truth: sxTruth, loadQueue: loadQueue, applyFeed: applyFeed };\n}')(deps)
+    ' probe: sxProbeAttach, gateStale: sxGateStale, noteGate: sxNoteGate, truth: sxTruth, loadQueue: loadQueue, queuedAction: queuedAction, applyFeed: applyFeed };\n}')(deps)
   /** Runs the timers due by now (the page's own clock moved with later()). */
   const runTimers = () => { for (const t of timers) if (!t.done) { t.done = true; t.fn() } }
   const tick = () => intervals.filter(i => !i.cleared).forEach(i => i.fn())
@@ -4531,6 +4531,29 @@ describe('QA 6.99.29 final: the Sessions reader', () => {
     await flush()
     expect(pg.calls.filter(c => c.path === P('/attachability')).length, 'the gate was asked again').toBe(1)
     expect(pg.kit.truth(r), 'a free answer clears it').toBeNull()
+  })
+
+  it('keeps the queued editor through a refresh and saves the full text on the original row', async () => {
+    const key = 'ctQueueEdit01', prompt = 'a full original message beyond the preview'
+    const pg = readerPage({
+      ['GET ' + P('/queued-turns')]: { status: 200, body: { turns: [
+        { clientTurnId: key, owner: 'cos', status: 'waiting', position: 0, editable: true, steerable: true, prompt, preview: 'a full…' },
+      ] } },
+      ['PATCH ' + P('/queued-turns/' + key)]: { status: 200, body: { updated: true } },
+    })
+    session(pg)
+    pg.kit.loadQueue('claude', SID); await flush()
+    expect(pg.els['session-queue']!.innerHTML).toMatch(/Steer.*Edit.*Cancel/)
+    pg.kit.queuedAction('edit-queued', key)
+    const draft = pg.els['session-queue-draft']!
+    expect(draft.value).toBe(prompt)
+    draft.value = 'corrected'
+    pg.kit.loadQueue('claude', SID); await flush()
+    expect(draft.value).toBe('corrected')
+    pg.kit.queuedAction('steer-queued', key)
+    expect(pg.calls.some(c => c.path.endsWith('/steer'))).toBe(false)
+    pg.kit.queuedAction('save-queued', key); await flush()
+    expect(pg.calls.find(c => c.method === 'PATCH')?.body).toEqual({ prompt: 'corrected', expectedPrompt: prompt })
   })
 
   it('a refused or expired queued message stays in the line with its reason; it does not vanish', async () => {

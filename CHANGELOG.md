@@ -1,3 +1,7 @@
+## 7.0.77
+
+Control Web Sessions can edit and cancel queued follow-ups. Steer sends the first waiting message and its attached files to a running Claude session when it can accept them. The queue reports whether delivery was confirmed.
+
 ## 7.0.76
 
 - Preview screenshots inside the Sources list in Sessions. The Duo Home Screen app uses the status-bar area when unfolded.

@@ -24,7 +24,7 @@ import { nativeQueueControl, plainQueueText, type NativeQueueControl } from '../
 import { CLIENT_TURN_ID_RE, COS_SESSION_ID_RE, DEFAULT_MAX_PROMPT_CHARS } from './agent-session-bindings.js'
 import {
   admitToQueue, drainDecision, holdReasonFor, queueableRefusal, queuePosition,
-  MAX_DELIVERY_ATTEMPTS, type DrainObservation, type QueuedThreadTurn,
+  QUEUED_TURN_TTL_MS, MAX_DELIVERY_ATTEMPTS, type DrainObservation, type QueuedThreadTurn,
   queueReconcileEnabled, queueResendEnabled, queuedTurnReasonCopy, sessionSteerAvailability, sessionSteerEnabled,
   steerMidturnEnabled, type SessionSteerAvailability, TURN_END_ANSWER_NOT_QUEUED, TURN_END_ANSWER_NOT_QUEUED_COPY } from '../lib/thread-turn-queue.js'
 import { readQueue, writeQueue, queuedThreadKeys } from '../lib/thread-turn-queue-store.js'
@@ -33,7 +33,7 @@ import { continueLiveEnabled } from '../lib/session-peer-inbox-deps.js'
 import { PEER_VERIFY_TIMEOUT_MS } from '../lib/session-peer-inbox.js'
 import { isTurnEndAnswerPrompt } from '../lib/turn-end-ask.js'
 import { attachmentsDigest, FOOTER_LINE_REFUSED_COPY, hasFooterShapedLine, isWebKeyVerdict, sealMatches, stripG2TurnFooter, TURN_ID_IN_USE_COPY, unvouched, type G2TurnProvenance, type OriginVerdict } from '../lib/g2-turn-provenance.js'
-import { defaultTurnAttachmentStore, keepTurnAttachments, parseTurnAttachmentIds, TURN_ATTACHMENT_COPY, turnAttachmentManifest, type TurnAttachmentStore } from '../lib/session-turn-attachments.js'
+import { composeTurnPrompt, defaultTurnAttachmentStore, keepTurnAttachments, parseTurnAttachmentIds, TURN_ATTACHMENT_COPY, turnAttachmentManifest, type TurnAttachmentStore } from '../lib/session-turn-attachments.js'
 
 /**
  * G2 authority Tier 1 (6.99.29, Codex audit of e4758a6): the verdict a parked turn's files allow, and
@@ -260,6 +260,16 @@ function localDrainVerdict(at: number): OriginVerdict {
   }
 }
 
+/** Only the original, unattempted head may enter an occupied session. */
+function manualSteerGate(deps: ThreadTurnQueueDeps, provider: string, threadId: string, row: QueuedThreadTurn): string | null {
+  const now = deps.now()
+  if (provider !== 'claude' || row.status !== 'waiting' || row.attempts !== 0 ||
+      now - row.queuedAt >= QUEUED_TURN_TTL_MS || (safeCancelHold(deps, provider, threadId) ?? 0) > now ||
+      (isTurnEndAnswerPrompt(row.prompt) && !row.turnEndSendAnyway)) return null
+  const gate = deps.occupancy(provider, threadId)
+  return gate.attachable ? null : gate.reason
+}
+
 /** What one mid-turn attempt did to its row: delivered, settled some other way, or left waiting. */
 type MidTurnOutcome = 'delivered' | 'settled' | 'held' | 'held_files'
 
@@ -268,12 +278,12 @@ type MidTurnOutcome = 'delivered' | 'settled' | 'held' | 'held_files'
  * of a busy Claude desk session through its peer inbox. Claude Code takes the frame at once (its
  * `enqueue` row is the proof `deliverLiveTurn` waits for) and folds it in at its next tool step.
  *
- * Called only by `drainThread`, only for a row the drain would otherwise hold behind a busy gate,
+ * Called by the drain or an explicit action on the existing queue head, behind a busy gate,
  * and only in FIFO order (the caller stops at the first row that holds).
  *
  * WHO MAY BE STEERED: a row never attempted (`attempts === 0`: no front-door attempt, no earlier
- * steer, no restart requeue, so nothing about it is unknown), with no files (the peer inbox
- * carries words only), on a thread the shared steer rule says can take it now.
+ * steer, no restart requeue), on a thread the shared rule says can take it now. An explicit
+ * request may prepare the ordinary file envelope and recheck the queue before entering here.
  *
  * PROVENANCE IS CHECKED HERE AS THE TURNS ROUTE CHECKS IT, because this hop does not go through
  * that front door: footer-shaped words are refused, the parked origin is carried (a single-use
@@ -296,14 +306,16 @@ async function steerHeldTurn(
   turn: QueuedThreadTurn,
   gateReason: string | null,
   deps: ThreadTurnQueueDeps,
+  prepared?: { prompt: string; attachments: string },
 ): Promise<MidTurnOutcome> {
   if (turn.status !== 'waiting' || turn.attempts !== 0) return 'held'
   const availability = midTurnAvailabilityFor(deps, provider, threadId, gateReason)
   if (!availability || !availability.available) return 'held'
   // Files never go into a running turn (the peer inbox carries words only). Checked AFTER availability, so
   // `held_files` means exactly this: the turn could have gone in now but for its files (the row's hold reason).
-  if (Array.isArray(turn.attachmentIds) && turn.attachmentIds.length > 0) return 'held_files'
-  const { clientTurnId, prompt } = turn
+  if (!prepared && Array.isArray(turn.attachmentIds) && turn.attachmentIds.length > 0) return 'held_files'
+  const { clientTurnId } = turn
+  const prompt = prepared?.prompt ?? turn.prompt
 
   const rewrite = (apply: (row: QueuedThreadTurn) => void): QueuedThreadTurn | null => {
     const latest = readQueue(provider, threadId, deps.now())
@@ -325,11 +337,11 @@ async function steerHeldTurn(
   let verdict: OriginVerdict | null = null
   if (deps.provenance) {
     if (hasFooterShapedLine(prompt)) return refuse('footer_line_refused')
-    const token = deps.provenance.issueCarry({ provider, threadId, clientTurnId, prompt })
-    const carried = token ? deps.provenance.takeCarry(token, clientTurnId, prompt) : null
+    const token = deps.provenance.issueCarry({ provider, threadId, clientTurnId, prompt: turn.prompt })
+    const carried = token ? deps.provenance.takeCarry(token, clientTurnId, turn.prompt) : null
     // No carry could be made: leave it for the front door, which decides with its own carry.
     if (carried === null) return 'held'
-    if (carried.seal !== null && !sealMatches(carried.seal, { provider, threadId, attachments: '' })) return refuse('queued_turn_tampered')
+    if (carried.seal !== null && !sealMatches(carried.seal, { provider, threadId, attachments: prepared?.attachments ?? '' })) return refuse('queued_turn_tampered')
     verdict = carried.verdict ?? localDrainVerdict(deps.now())
     if (deps.provenance.reusesTurnId(clientTurnId, { prompt, verdict, provider, sessionId: threadId }, { continues: true })) return refuse('turn_id_in_use')
   }
@@ -518,7 +530,12 @@ export async function drainThread(
       }
       // The hold reason: written only when it changes; the check time is kept in memory (2026-11-11).
       const at = deps.now()
-      if (turn.holdReason !== reason) { turn.holdReason = reason; turn.holdSince = at; persist(turn) }
+      const stillWaiting = readQueue(provider, threadId, at).find(row => row.clientTurnId === turn.clientTurnId)
+      if (stillWaiting?.status === 'waiting' && stillWaiting.holdReason !== reason) {
+        stillWaiting.holdReason = reason
+        stillWaiting.holdSince = at
+        persist(stillWaiting)
+      }
       holdCheckedAt.delete(turn.clientTurnId)
       holdCheckedAt.set(turn.clientTurnId, at)
       while (holdCheckedAt.size > HOLD_CHECKED_MAX) holdCheckedAt.delete(holdCheckedAt.keys().next().value!)
@@ -536,6 +553,11 @@ export async function drainThread(
       continue
     }
 
+    // A manual steer may still be waiting for its receipt as the occupancy gate turns free.
+    if (midTurnOrderHeld && readQueue(provider, threadId, deps.now()).some(t => t.status === 'delivering')) {
+      held += 1
+      continue
+    }
     // ATTEMPT IS RECORDED BEFORE THE CALL, and persisted. A delivery that crashes the
     // process mid-flight must not come back with its attempt count unchanged and try
     // forever; the ceiling only bounds anything if it survives the crash it is bounding.
@@ -1090,12 +1112,47 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
     return res.status(200).json(publicRow(copy, queuePosition(admitted.queue, newId)))
   })
 
+  // Act on the original ID. File resolution can yield to another edit, cancel, or delivery.
+  router.post('/agent-sessions/:provider/:threadId/queued-turns/:clientTurnId/steer', async (req, res) => {
+    res.set('Cache-Control', 'private, no-store')
+    const { provider, threadId, clientTurnId } = req.params
+    if (provider !== 'claude' || !isValidNativeThreadId(threadId) || !CLIENT_TURN_ID_RE.test(clientTurnId)) {
+      return res.status(400).json({ error: 'unsupported_target' })
+    }
+    const find = () => readQueue(provider, threadId, deps.now()).find(t => t.clientTurnId === clientTurnId)
+    const result = (row: QueuedThreadTurn) => res.json(publicRow(row, -1))
+    const original = find()
+    if (!original) return res.status(404).json({ error: 'unknown_turn' })
+    if (original.status !== 'waiting') return result(original)
+    if (original.prompt !== req.body?.expectedPrompt) return res.status(409).json({ error: 'queue_changed' })
+    const ids = original.attachmentIds ?? []
+    let prepared: { prompt: string; attachments: string } | undefined
+    if (ids.length) {
+      const composed = await composeTurnPrompt(original.prompt, ids, { maxChars: DEFAULT_MAX_PROMPT_CHARS, store: deps.turnAttachmentStore })
+      if (!composed.ok) return res.status(409).json({ error: composed.code, reasonCopy: TURN_ATTACHMENT_COPY[composed.code] })
+      const manifest = await turnAttachmentManifest(ids, deps.turnAttachmentStore)
+      if (!manifest.ok) return res.status(409).json({ error: 'file_unavailable', reasonCopy: 'A queued file could not be verified.' })
+      prepared = { prompt: composed.prompt, attachments: attachmentsDigest(manifest.manifest) }
+    }
+    const queue = readQueue(provider, threadId, deps.now())
+    const row = queue.find(t => t.clientTurnId === clientTurnId)
+    if (!row) return res.status(404).json({ error: 'unknown_turn' })
+    if (row.status !== 'waiting') return result(row)
+    if (row.prompt !== original.prompt || JSON.stringify(row.attachmentIds ?? []) !== JSON.stringify(ids)) return res.status(409).json({ error: 'queue_changed' })
+    if (queue.some(t => t.status === 'delivering') || queue.find(t => t.status === 'waiting') !== row) {
+      return res.status(409).json({ error: 'queue_order', reasonCopy: 'An earlier message is still in line.' })
+    }
+    const gateReason = manualSteerGate(deps, provider, threadId, row)
+    if (gateReason) await steerHeldTurn(provider, threadId, row, gateReason, deps, prepared)
+    const latest = find()
+    return latest ? result(latest) : res.status(404).json({ error: 'unknown_turn' })
+  })
+
   // GET — what is waiting, for the pending row on the lens.
   router.get('/agent-sessions/:provider/:threadId/queued-turns', async (req: Request, res: Response) => {
     res.set('Cache-Control', 'private, no-store')
     const provider = String(req.params.provider ?? '')
     const threadId = String(req.params.threadId ?? '')
-    const queue = readQueue(provider, threadId, deps.now())
     let native: Record<string, unknown>[] = []
     if (provider === 'codex') {
       try {
@@ -1111,7 +1168,13 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
     }
     // Re-read after the native await: delivery may have changed COS ownership.
     const current = readQueue(provider, threadId, deps.now())
-    return res.json({ turns: [...native, ...current.map(t => publicRow(t, queuePosition(current, t.clientTurnId) + native.length))] })
+    const first = current.find(t => t.status === 'waiting')
+    const reason = first && !current.some(t => t.status === 'delivering') ? manualSteerGate(deps, provider, threadId, first) : null
+    const steerable = reason && midTurnAvailabilityFor(deps, provider, threadId, reason)?.available === true
+    return res.json({ turns: [...native, ...current.map(t => ({
+      ...publicRow(t, queuePosition(current, t.clientTurnId) + native.length),
+      ...(t === first && steerable ? { steerable: true } : {}),
+    }))] })
   })
 
   // Atomic replacement: no cancel-and-requeue window, and the slot is retained.
@@ -1154,11 +1217,15 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
     if (deps.provenance && verdict && deps.provenance.reusesTurnId(id, { prompt, verdict, provider, sessionId: threadId }, { continues: true })) {
       return res.status(409).json({ error: 'turn_id_in_use', reasonCopy: TURN_ID_IN_USE_COPY })
     }
-    row.prompt = prompt
-    writeQueue(provider, threadId, queue)
-    if (deps.provenance && verdict) {
-      // Sealed to the row's files as they are now (an edit changes only the words).
-      const sealed = await sealFiles(row.attachmentIds, verdict, deps.turnAttachmentStore)
+    const sealed = deps.provenance && verdict ? await sealFiles(row.attachmentIds, verdict, deps.turnAttachmentStore) : null
+    const latest = readQueue(provider, threadId, deps.now())
+    const waiting = latest.find(t => t.clientTurnId === id)
+    if (!waiting || waiting.status !== 'waiting') return res.status(409).json({ error: 'already_delivering' })
+    if (waiting.requirePasskey || waiting.prompt !== row.prompt || (req.body.expectedPrompt !== undefined && req.body.expectedPrompt !== waiting.prompt) ||
+        JSON.stringify(waiting.attachmentIds) !== JSON.stringify(row.attachmentIds)) return res.status(409).json({ error: 'queue_changed' })
+    waiting.prompt = prompt
+    writeQueue(provider, threadId, latest, { durable: true })
+    if (deps.provenance && sealed) {
       // 6.99.31: an edit needs a fresh signature over the new words (same id, same files), or it is unvouched.
       const editVerdict = deps.provenance.acceptWebKey(sealed.verdict, { provider, sessionId: threadId, turnId: id, words: prompt, attachments: sealed.manifest })
       deps.provenance.noteQueued(provider, threadId, id, prompt, editVerdict, sealed.attachments)
@@ -1186,14 +1253,14 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
     if (!row) return res.status(404).json({ error: 'unknown_turn' })
     // A turn already handed to the adapter cannot be recalled, and saying otherwise
     // would be the one lie this whole feature exists to avoid.
-    if (row.status === 'delivering') return res.status(409).json({ error: 'already_delivering' })
+    if (row.status === 'delivering') return res.status(409).json({ error: 'already_delivering', status: row.status })
     if (row.status === 'waiting') {
       row.status = 'cancelled'
       row.settledAt = now
       writeQueue(provider, threadId, queue)
       deps.provenance?.forgetQueued(provider, threadId, clientTurnId)
     }
-    return res.json({ cancelled: true, clientTurnId, status: row.status })
+    return res.json({ cancelled: row.status === 'cancelled', clientTurnId, status: row.status })
   })
 
   return router

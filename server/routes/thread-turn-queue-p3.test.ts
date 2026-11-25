@@ -404,6 +404,57 @@ describe('Session steer (COS_SESSION_STEER): mode steer on the queued-turns POST
     })
   }
 
+  it('edits the first parked message with a file, steers that original once and cancels the second', async () => {
+    const file = 'm_' + 'a'.repeat(24)
+    const received: string[] = []
+    const d = steerDeps(async () => ({ ok: true, reason: 'delivered' }), {
+      turnAttachmentStore: {
+        resolveUsable: () => ({ path: '/fixture/chart.png', record: { ref: {
+          id: file, kind: 'user_photo', mime: 'image/png', width: 10, height: 10, createdAt: new Date().toISOString(),
+        } } }),
+        associate: async () => {}, contentSha256: async () => 'a'.repeat(64),
+      },
+      deliverLiveTurn: async request => { received.push(request.prompt); return { ok: true, reason: 'delivered' } },
+    })
+    await start(d)
+    const first = row({ prompt: 'Read the graph', attachmentIds: [file] }), second = row({ prompt: 'Later' })
+    writeQueue('claude', threadId, [first, second])
+    const a = base() + '/' + first.clientTurnId, b = base() + '/' + second.clientTurnId
+    const list = (await http('GET', base())).json.turns
+    expect(list[0]).toMatchObject({ attachments: 1, editable: true, steerable: true })
+    expect(list[1].steerable).toBeUndefined()
+    expect((await http('POST', b + '/steer', { expectedPrompt: second.prompt })).json.error).toBe('queue_order')
+    const words = 'Read the corrected graph'
+    expect((await http('PATCH', a, { expectedPrompt: first.prompt, prompt: words })).json.updated).toBe(true)
+    expect((await http('POST', a + '/steer', { expectedPrompt: first.prompt })).status).toBe(409)
+    const repeated = await Promise.all([1, 2].map(() => http('POST', a + '/steer', { expectedPrompt: words })))
+    expect(repeated.map(r => r.json.status)).toContain('delivered')
+    expect(received).toHaveLength(1)
+    expect(received[0]).toContain(words)
+    expect(received[0]).toContain('"/fixture/chart.png"')
+    expect(onDisk(first.clientTurnId)).toMatchObject({ prompt: words, attachmentIds: [file], reason: 'steered' })
+    expect(onDisk(second.clientTurnId)?.status).toBe('waiting')
+    expect((await http('DELETE', a)).json.cancelled).not.toBe(true)
+    expect((await http('DELETE', b)).json.status).toBe('cancelled')
+    await drainThread('claude', threadId, d)
+    expect(received).toHaveLength(1)
+  })
+
+  it('retains a queued entry when a live steer is unavailable and never retries an uncertain delivery', async () => {
+    let available = false
+    await start(steerDeps(async () => ({ ok: false, reason: 'unverified' }), {
+      steerProbe: () => ({ peerInbox: available, waitingOnPrompt: false }),
+    }))
+    const t = row()
+    writeQueue('claude', threadId, [t])
+    const steer = () => http('POST', base() + '/' + t.clientTurnId + '/steer', { expectedPrompt: t.prompt })
+    expect((await steer()).json.status).toBe('waiting')
+    available = true
+    expect((await steer()).json.deliveryState).toBe('unknown')
+    expect((await steer()).json.deliveryState).toBe('unknown')
+    expect(calls.filter(c => c.startsWith('deliver:'))).toHaveLength(1)
+  })
+
   it('the order: intent row (delivering, steer, stamped), then attempt pending, then the frame; 200 steered', async () => {
     process.env.COS_SESSION_STEER = '1'
     await start(steerDeps(async () => ({ ok: true, reason: 'delivered' })))

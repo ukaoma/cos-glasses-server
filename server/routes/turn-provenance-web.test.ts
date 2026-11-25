@@ -490,6 +490,30 @@ describe.skipIf(!LAN)('web origin: every delivery path delivers the words unfoot
     expect((await call(r.lan, 'GET', path, undefined, { cookie: cookie() })).body.turns[0]).toMatchObject({ prompt: WORDS })
   })
 
+  it('sends the edited original and its file over the peer socket on the paired web request', async () => {
+    const p = provenance(), live = await liveSession()
+    const r = await rig(p, {}, {
+      deliverLiveTurn: live.deliverLiveTurn, steerProbe: () => ({ peerInbox: true, waitingOnPrompt: false }),
+      continueLive: () => true, attempts: { begin: () => true, settle: () => true },
+    })
+    const path = `/api/agent-sessions/claude/${SID}/queued-turns`
+    const first = 'ctWebQFile01', second = 'ctWebQLater02'
+    const headers = webHeaders(r.lan)
+    for (const [id, attachments] of [[first, [M1]], [second, []]] as const) {
+      expect((await call(r.lan, 'POST', path, { clientTurnId: id, cosSessionId: 'cos-web-1', prompt: 'original', attachmentIds: attachments }, headers)).status).toBe(202)
+    }
+    expect((await call(r.lan, 'PATCH', path + '/' + first, { expectedPrompt: 'original', prompt: WORDS }, headers)).body.updated).toBe(true)
+    const steer = () => call(r.lan, 'POST', path + '/' + first + '/steer', { expectedPrompt: WORDS }, headers)
+    expect((await steer()).body).toMatchObject({ clientTurnId: first, status: 'delivered', reason: 'steered' })
+    expect((await steer()).body.status).toBe('delivered')
+    const composed = `${WORDS}\n\n${TURN_ATTACHMENTS_HEADING}\n- Photo "Screenshot.png" (image/jpeg, 1024x768, 215 KB): "${M1_PATH}"`
+    expect(live.frames).toEqual([composed])
+    expect(await describeG2Turn(p, first, Date.now())).toMatchObject({ via: 'drain-steer', ...WEB_RECORD, textSha256: turnTextSha256(composed) })
+    expect(readQueue('claude', SID, 10_000).find(t => t.clientTurnId === second)?.status).toBe('waiting')
+    expect((await call(r.lan, 'DELETE', path + '/' + second, undefined, headers)).body.cancelled).toBe(true)
+    writeQueue('claude', SID, [])
+  })
+
   it('steer into the running turn: the peer inbox gets the words, no footer; the parked origin is forgotten once settled', async () => {
     process.env.COS_SESSION_STEER = '1'
     const p = provenance()
