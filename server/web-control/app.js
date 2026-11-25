@@ -7564,6 +7564,7 @@
     var owner = replyPreviewOwner(options.owner);
     var kinds = ['file', 'web', 'search', 'meeting'];
     var seen = new Set(), chips = [];
+    var pictures = new Set();
     var cited = new Set();
     if (options.answerText) answerCitations(options.answerText, options.truncated).links.forEach(function (link) {
       if (cited.has(link.href)) return;
@@ -7576,6 +7577,9 @@
       if (cited.size && s.kind === 'search' && s.label === 'Search completed') return;
       var label = s.kind === 'file' ? replyFilename(s.label) : replyLabel(s.label);
       var preview = s.kind === 'file' && (options.session || owner) && replyPreviewDto(s.preview);
+      if (!preview && label && options.session && s.kind === 'file' && Array.isArray(s.imageIds)) {
+        s.imageIds.slice(0, 6).forEach(function (id) { if (typeof id === 'string' && /^ti_[a-f0-9]{64}$/.test(id)) pictures.add(id); });
+      }
       var attachment = !preview && s.kind === 'file' && options.attachment && options.attachment(s.attachment);
       var key = s.kind + '|' + label + (preview ? '|' + preview.id : attachment ? '|' + attachment : '');
       if (!label || seen.has(key)) return;
@@ -7586,8 +7590,12 @@
       chips.push('<li class="reply-source-linked"><button type="button" class="reply-source-preview" ' + action + ' aria-label="' + esc('Open ' + label) + '">' +
         '<svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg><span>' + esc(label) + '</span></button></li>');
     });
+    var images = Array.from(pictures).map(function (id, index) {
+      return { id: id, tool: 'Image', index: index + 1, total: pictures.size, state: 'available' };
+    });
+    var gallery = images.length ? readerToolsHtml({ toolImages: images }, false) : '';
     var html = chips.length ? '<details class="reply-sources"' + (options.truncated ? ' data-sources-full' : '') + (options.inspect && t.previewsOff !== true ? ' data-load-reply-sources' : '') +
-      '><summary>Sources</summary><ul class="reply-source-list" role="list" aria-label="Reply sources">' + chips.join('') + '</ul></details>' : '';
+      '><summary>Sources</summary><ul class="reply-source-list" role="list" aria-label="Reply sources">' + chips.join('') + '</ul>' + gallery + '</details>' : '';
     var card = t.previewsOff !== true && t.resultCard;
     if (card && card.kind === 'file') {
       var title = replyLabel(card.title), name = replyFilename(card.label);

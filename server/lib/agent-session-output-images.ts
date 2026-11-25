@@ -14,7 +14,7 @@ import { MAX_OUTPUT_ARTIFACT_BYTES } from './image-safety.js'
 import { getMediaStore, STAGED_TTL_MS, type MediaStore } from './media-store.js'
 import { previewFoldersSetting } from './preview-folders-setting.js'
 import { isDeniedSecretPath, SECRET_FILE_NOTICE } from './secret-path-guard.js'
-import { isPrivateSessionSourcePath, SESSION_SOURCES_PER_REPLY } from './agent-session-evidence.js'
+import { imageViewLabel, sourceCallId, isPrivateSessionSourcePath, SESSION_SOURCES_PER_REPLY } from './agent-session-evidence.js'
 import { previewErrorCode } from './preview-error-code.js'
 import { readRecentSessionTurns, SESSION_TURNS_MAX, type SessionTurn, type SessionTurnProjection } from './agent-session-turns.js'
 import {
@@ -547,18 +547,58 @@ export class AgentSessionOutputImages {
       for (const d of list) if ((d.before === true) === before) d.total = g[key]
       if (list.length) turn.toolImages = list
     }
+    // Native ImageView events identify files. A wrapped Codex call returns a batch of
+    // images without filenames, so keep its previews together instead of guessing their order.
+    const sourcePictures = new Map<string, string[]>()
+    let batch: { id: string; views: string[] } | undefined
+    const rememberPictures = (call: unknown, ids: string[]) => {
+      if (typeof call !== 'string' || !ids.length || sourcePictures.size >= SESSION_SOURCES_PER_REPLY) return
+      sourcePictures.set(call, ids)
+    }
     const withTools: SessionTurnProjection = (p, row, turn) => {
       for (const [id, meta] of toolUsesOf(p, row)) {
         uses.delete(id); uses.set(id, meta)
         while (uses.size > TOOL_USES_MAX) uses.delete(uses.keys().next().value!)
+      }
+      const payload = row.payload as Record<string, unknown> | undefined
+      if (turn?.role === 'user' || row.type === 'compacted' || payload?.type === 'task_started' || payload?.type === 'task_complete') {
+        sourcePictures.clear()
+        batch = undefined
+      }
+      if (p === 'codex' && row.type === 'response_item' && (payload?.type === 'function_call' || payload?.type === 'custom_tool_call')) {
+        batch = payload.name === 'exec' && typeof payload.call_id === 'string' ? { id: payload.call_id, views: [] } : undefined
+      }
+      if (batch && row.type === 'event_msg' && payload?.type === 'item_completed') {
+        const item = payload.item as Record<string, unknown> | undefined
+        if (item?.type === 'ImageView' && typeof item.id === 'string' && imageViewLabel(item.path) && batch.views.length < TOOL_IMAGES_PER_TURN) batch.views.push(item.id)
+        else batch = undefined
       }
       let result = project(p, row, turn)
       const found = toolResultImages(p, row, uses)
       if (found.length) {
         const key = recordKeyOf(row)
         const described = found.map((f, i) => describe(key, 'tool', i, f))
+        const ids = described.filter(d => d.state === 'available').slice(0, TOOL_IMAGES_PER_TURN).map(d => d.id)
+        if (p === 'codex' && payload?.call_id === batch?.id && batch && batch.views.length === described.length && ids.length === described.length) {
+          for (const view of batch.views) rememberPictures(view, ids)
+        } else if (p === 'codex' && described.length === 1 && described[0].tool === 'Read') {
+          rememberPictures(payload?.call_id, ids)
+        } else if (p === 'claude' && found.every(f => f.tool === 'Read')) {
+          const content = (row.message as { content?: Array<{ type?: string; tool_use_id?: string }> })?.content
+          const results = Array.isArray(content) ? content.filter(block => block?.type === 'tool_result') : []
+          if (results.length === 1) rememberPictures(results[0].tool_use_id, ids)
+        }
         if (last && last.role === 'assistant') attach(last, described, 0, false)
         else for (const d of described) { if (pending.length < TOOL_IMAGES_PER_TURN) pending.push(d); else pendingExtra++ }
+      }
+      if (payload?.type === 'custom_tool_call_output' || payload?.type === 'function_call_output') batch = undefined
+      if (result?.sources) {
+        for (const source of result.sources) {
+          if (source.kind !== 'file' || source.preview) continue
+          const ids = sourcePictures.get(sourceCallId(source) ?? '')
+          if (ids && (opts.sourcePreviews || want?.startsWith('ti_'))) source.imageIds = ids
+        }
+        sourcePictures.clear()
       }
       const attached = promptImages(p, row)
       if (attached.length) {
@@ -582,7 +622,7 @@ export class AgentSessionOutputImages {
     withTools.reset = () => {
       // readRecentSessionTurns may grow from 2 to 8 to 24 MiB. Each pass must project
       // only its own records, not attach early images to a turn discarded with the smaller window.
-      sources.clear(); files.clear(); toolSources.clear(); uses.clear(); links.clear()
+      sources.clear(); files.clear(); toolSources.clear(); uses.clear(); links.clear(); sourcePictures.clear(); batch = undefined
       codexCwd = null
       groups = new WeakMap()
       last = null; pending = []; pendingExtra = 0
@@ -743,11 +783,12 @@ export class AgentSessionOutputImages {
       const context = await this.context(provider, sessionId, transcript, imageId)
       const recent = await readRecentSessionTurns(provider, transcript, SESSION_TURNS_MAX, undefined, context.project)
       const descriptor = recent.turns.flatMap(t => t.toolImages ?? []).find(i => i.id === imageId)
-      if (!descriptor) return { status: 'not_found' }
-      if (descriptor.reason === 'too_large') return { status: 'too_large' }
-      if (descriptor.reason === 'secret_file') return { status: 'secret' }
+      const cited = recent.turns.some(t => t.sources?.some(s => s.kind === 'file' && s.imageIds?.includes(imageId)))
+      if (!descriptor && !cited) return { status: 'not_found' }
+      if (descriptor?.reason === 'too_large') return { status: 'too_large' }
+      if (descriptor?.reason === 'secret_file') return { status: 'secret' }
       const source = context.toolSources.get(imageId)
-      if (descriptor.state !== 'available' || !source) return { status: 'unavailable' }
+      if ((descriptor && descriptor.state !== 'available') || !source) return { status: 'unavailable' }
       if (source.kind === 'embedded') return decodeToolImage(source)
       const normalized = await this.workspaceImage(imageId, source.root, source.source, source.label, 'phone')
       return normalized.status === 'ok' ? normalized : normalized.status === 'busy' ? { status: 'busy' } : { status: 'unavailable' }

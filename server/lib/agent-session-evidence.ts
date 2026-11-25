@@ -91,7 +91,7 @@ function fileLabel(value: unknown, cwd?: string): FileLabel | undefined {
 }
 
 /** Codex ImageView records may carry a local file URI. Decode its path without normalizing traversal. */
-function imageViewLabel(value: unknown, cwd?: string): FileLabel | undefined {
+export function imageViewLabel(value: unknown, cwd?: string): FileLabel | undefined {
   if (typeof value !== 'string' || !value.startsWith('file:///')) return fileLabel(value, cwd)
   if (value.length > 4096 || /[?#\\]/.test(value)) return undefined
   try { return fileLabel(decodeURI(value.slice('file://'.length))) } catch { return undefined }

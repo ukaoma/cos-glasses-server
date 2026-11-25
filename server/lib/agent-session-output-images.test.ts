@@ -265,3 +265,36 @@ describe('7.0.5 QA: previewFile failures carry a code', () => {
     expect(JSON.stringify(got)).not.toContain(f.root)
   })
 })
+
+describe('recorded image sources', () => {
+  it('previews a batch of two temporary images and isolates the next turn', async () => {
+    const f = fixture()
+    const response = (payload: object) => ({ type: 'response_item', payload })
+    const view = (id: string) => ({ type: 'event_msg', payload: { type: 'item_completed',
+      item: { type: 'ImageView', id, path: 'file:///tmp/views/' + id + '.jpeg' } } })
+    const data = [1, 2].map(n => Buffer.from([255, 216, 255, n]))
+    const rows = [
+      response({ type: 'custom_tool_call', name: 'exec', call_id: 'batch' }),
+      view('first'), view('second'),
+      response({ type: 'custom_tool_call_output', call_id: 'batch', output: data.map(b => ({
+        type: 'input_image', image_url: 'data:image/jpeg;base64,' + b.toString('base64'),
+      })) }),
+      row('Reviewed both photos.', 'codex'),
+      response({ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Next question' }] }),
+      view('another'), row('No image result.', 'codex'),
+    ]
+    writeFileSync(f.transcript, rows.map(r => JSON.stringify(r)).join('\n') + '\n')
+    const ctx = await f.service.context('codex', 'session', f.transcript, undefined, { sourcePreviews: true })
+    const recent = await readRecentSessionTurns('codex', f.transcript, 10, undefined, ctx.project)
+    const sources = recent.turns[0].sources?.filter(s => s.kind === 'file')
+    expect(sources?.map(s => s.label)).toEqual(['first.jpeg', 'second.jpeg'])
+    const ids = sources?.[0].imageIds ?? []
+    expect(ids).toHaveLength(2)
+    expect(sources?.[1].imageIds).toEqual(ids)
+    for (const [i, id] of ids.entries()) {
+      expect(await f.service.toolImageContent('codex', 'session', id)).toMatchObject({ status: 'ok', bytes: data[i] })
+      expect(await f.service.toolImageContent('codex', 'other', id)).toMatchObject({ status: 'not_found' })
+    }
+    expect(recent.turns.at(-1)?.sources).toEqual([{ kind: 'file', label: 'another.jpeg' }])
+  })
+})

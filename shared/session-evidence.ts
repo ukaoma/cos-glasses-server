@@ -1,6 +1,6 @@
 /** Display metadata from a completed tool action in a session's transcript. */
 export type SessionSource =
-  | { kind: 'file'; label: string; preview?: SessionOutputLink & { state: 'available' } }
+  | { kind: 'file'; label: string; imageIds?: string[]; preview?: SessionOutputLink & { state: 'available' } }
   | { kind: 'web' | 'search' | 'meeting'; label: string }
 
 export type PreviewKind = 'image' | 'pdf' | 'html' | 'markdown' | 'text' | 'code' | 'table' | 'document' | 'slides' | 'sheet'

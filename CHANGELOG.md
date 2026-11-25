@@ -1,3 +1,7 @@
+## 7.0.76
+
+- Preview screenshots inside the Sources list in Sessions. The Duo Home Screen app uses the status-bar area when unfolded.
+
 ## 7.0.75
 
 - Open web citations directly from COS Messages or browse the pages cited in a reply under Sources. Saved replies support the same links.
