@@ -599,3 +599,27 @@ html.focus .cc-composer.chat-divider-dock[data-chat-size='full'] .cc-me { displa
   html.focus .msg-right .cc { border: 0; border-radius: 0; }
   html.focus .cc-card, html.focus .rr-main { max-width: min(100%, 78ch); }
 }
+
+/* A long inbox scrolls beneath the navigation. The open Duo has separate list and transcript scrollers. */
+@media (pointer: coarse) {
+  html.messages-inbox, html.messages-inbox body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  html.messages-inbox:not(.focus) .app-shell {
+    position: fixed; inset-inline: 0; top: var(--vv-top, 0px); height: var(--vv-h, 100dvh);
+    min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; overflow: hidden;
+  }
+  html.messages-inbox:not(.focus) .rail { position: static; min-height: 0; height: auto; overflow-y: auto; overscroll-behavior: contain; }
+  html.messages-inbox:not(.focus) .main-col { height: 100%; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+  html.messages-inbox:not(.focus) :is(.navbar, .topbar) { position: relative; flex: none; }
+  html.messages-inbox:not(.focus) .workspace { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: var(--safe-bottom); }
+}
+@media (min-width: 860px) and (pointer: coarse) {
+  html.messages-inbox:not(.focus) .workspace:has(#pane-messages > .msg-split) {
+    display: flex; flex-direction: column; padding-bottom: calc(var(--safe-bottom) + 12px);
+  }
+  html.messages-inbox:not(.focus) #pane-messages:has(> .msg-split) { flex: 1; min-height: 0; }
+  html.messages-inbox:not(.focus) .msg-split { height: 100%; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  html.messages-inbox:not(.focus) .msg-left { height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  html.messages-inbox:not(.focus) .msg-right, html.messages-inbox:not(.focus) .msg-split > .split-handle {
+    position: relative; top: auto; min-height: 0; height: 100%;
+  }
+}

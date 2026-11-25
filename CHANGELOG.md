@@ -1,3 +1,7 @@
+## 7.0.78
+
+On touch screens, scrolling Recent or All messages keeps the navigation in view. On an unfolded Duo, the message list and COS conversation scroll independently and the reply box stays visible.
+
 ## 7.0.77
 
 Control Web Sessions can edit and cancel queued follow-ups. Steer sends the first waiting message and its attached files to a running Claude session when it can accept them. The queue reports whether delivery was confirmed.

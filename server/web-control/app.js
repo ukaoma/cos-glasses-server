@@ -1122,6 +1122,7 @@
     document.documentElement.classList.remove('sx-frame');
     document.documentElement.classList.remove('sx-usage-page');
     document.documentElement.classList.remove('rd-frame');
+    document.documentElement.classList.remove('messages-inbox');
     document.documentElement.classList.remove('messages-reading');
     document.documentElement.classList.remove('pg-frame');
     if (typeof pgPlaceDrop === 'function') pgPlaceDrop();
@@ -3799,13 +3800,20 @@
     if (de && de.classList) {
       de.classList.toggle('rd-frame', on);
       var shell = $('app-shell');
+      var section = route && route.args && route.args[0];
+      var splitChat = section === 'cos' && window.matchMedia && window.matchMedia('(min-width: 860px)').matches;
+      de.classList.toggle('messages-inbox', !!(shell && !shell.classList.contains('hidden') && route && route.pane === 'messages' &&
+        (!section || section === 'all' || section === 'archive' || splitChat)));
       de.classList.toggle('messages-reading', !!(route && route.pane === 'messages' && route.args &&
         (route.args[0] === 'cos' || (route.args[0] === 'm' && route.args.length === 2)) && shell && !shell.classList.contains('hidden')));
     }
     if (!RD_FRAME.hooked && window.matchMedia) {
       RD_FRAME.hooked = true;
-      var mq = window.matchMedia('(min-width: 600px)');
-      if (mq && mq.addEventListener) mq.addEventListener('change', function () { rdFrameSync(); }); else if (mq && mq.addListener) mq.addListener(function () { rdFrameSync(); });
+      ['(min-width: 600px)', '(min-width: 860px)'].forEach(function (query) {
+        var mq = window.matchMedia(query);
+        var sync = function () { rdFrameSync(); };
+        if (mq && mq.addEventListener) mq.addEventListener('change', sync); else if (mq && mq.addListener) mq.addListener(sync);
+      });
     }
     rdPosHook();
     // A different message just opened: its place is its top until he scrolls. (This also runs when the width crosses

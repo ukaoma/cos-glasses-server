@@ -3692,6 +3692,9 @@
   function dockWide(what, v) {
     var mr = C.host;
     if (!mr || !mr.style) return false;
+    // The touch inbox already fits the visual viewport, including when its keyboard opens.
+    if (document.documentElement && document.documentElement.classList.contains('messages-inbox') &&
+        window.matchMedia('(pointer: coarse)').matches) { mr.style.maxHeight = ''; return false; }
     var a = document.activeElement;
     var keep = (what === 'open' || what === 'move') && wide() && !!a && !!mr.contains && mr.contains(a) && W.parseRoute().pane === 'messages';
     v = v || (W.viewportFit ? W.viewportFit() : null);

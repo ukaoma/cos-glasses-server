@@ -12,6 +12,7 @@ const root = process.env.QA_SOURCE || fileURLToPath(new URL('..', import.meta.ur
 const assets = path.join(root, 'server/web-control');
 const base = 'http://127.0.0.1:18987';
 const baseline = process.argv.includes('--baseline');
+const listScroll = process.argv.includes('--list-scroll');
 const output = process.env.QA_OUTPUT;
 if (output) await mkdir(output, { recursive: true });
 const pinnedRoute = '#/messages/cos';
@@ -37,6 +38,11 @@ const recent = {
     },
   ],
 };
+if (listScroll) {
+  for (let i = 0; i < 60; i++) recent.messages.push({
+    no: 1500 + i, query: 'Recent fixture ' + i, text: 'Reply ' + i, timestamp: Date.now() - i * 60000,
+  });
+}
 const sessionId = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
 const inboxItems = [
   { id: 'fi_reply', kind: 'ping', threadId: 'fi_reply', createdAt: now, source: 'cos', state: 'live',
@@ -156,6 +162,54 @@ async function run(engine, size, touch) {
         return route.fulfill({ status: 404 });
       }
     });
+    if (listScroll) {
+      await page.goto(base + '/control/#/messages');
+      const left = page.locator('#msg-left');
+      await expect(left.getByText('Recent fixture 59', { exact: true })).toBeAttached();
+      for (const width of [size.width, 449, size.width]) {
+        await page.setViewportSize({ width, height: width === 449 ? 678 : size.height });
+        const wide = width >= 860;
+        const listScroller = wide ? left : page.locator('#workspace');
+        const nav = page.locator(wide ? '.navbar' : '.topbar');
+        const rail = page.locator('.rail');
+        const chat = page.locator('#msg-right [data-cos-form="chat"]');
+        await expect(nav).toBeInViewport();
+        await expect(rail).toBeInViewport();
+        if (wide) await expect(chat).toBeInViewport();
+        const top = async el => Math.round((await el.boundingBox()).y);
+        const anchor = await top(nav), railTop = await top(rail), chatTop = wide ? await top(chat) : null;
+        const scrollMetrics = await listScroller.evaluate(el => [el.clientHeight, el.scrollHeight]);
+        assert.ok(scrollMetrics[1] > scrollMetrics[0] + 200, 'List needs an independent scroll range: ' + scrollMetrics);
+        const box = await listScroller.boundingBox();
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        for (const direction of [1, -1]) {
+          await listScroller.evaluate((el, sign) => { el.scrollTop = sign > 0 ? el.scrollHeight : 0; }, direction);
+          // Mobile WebKit's driver has no wheel input. Also try moving the document directly.
+          if (engine === chromium) await page.mouse.wheel(0, direction * 900);
+          await page.evaluate(sign => window.scrollBy(0, sign * innerHeight), direction);
+          if (direction > 0) await expect(left.locator('.cx-list .cx-row').last()).toBeInViewport();
+          else assert.equal(await listScroller.evaluate(el => el.scrollTop), 0);
+          assert.equal(await page.evaluate(() => window.scrollY), 0);
+          assert.equal(await top(nav), anchor);
+          assert.equal(await top(rail), railTop);
+          if (wide) assert.equal(await top(chat), chatTop);
+        }
+      }
+      const feed = page.locator('#msg-right [data-cos-feed]');
+      await feed.evaluate(el => { el.scrollTop = 0; });
+      const first = await feed.evaluate(el => el.scrollTop);
+      await feed.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      assert.ok(await feed.evaluate(el => el.scrollTop) > first + 100, 'Transcript also has its own scroll range');
+      assert.equal(await left.evaluate(el => el.scrollTop), 0);
+      await page.evaluate(() => { location.hash = '/messages/all'; });
+      await expect(page.locator('.msg-split')).toHaveAttribute('data-show', 'all');
+      await left.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await expect(left.locator('.cx-list .cx-row').last()).toBeInViewport();
+      await expect(page.locator('.navbar')).toBeInViewport();
+      assert.deepEqual(errors, []);
+      console.log(engine.name() + ' Messages list stayed contained across fold and unfold');
+      return;
+    }
     const press = (l) => (touch ? l.tap() : l.click());
     const heights = [];
     for (const [route, sel] of [
@@ -522,6 +576,11 @@ async function run(engine, size, touch) {
   } finally {
     await browser.close();
   }
+}
+if (listScroll) {
+  await run(webkit, { width: 951, height: 669 }, true);
+  await run(chromium, { width: 951, height: 669 }, true);
+  process.exit(0);
 }
 await run(webkit, { width: 274, height: 557 }, true);
 await run(webkit, { width: 382, height: 557 }, true);
