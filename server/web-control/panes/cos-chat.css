@@ -5,12 +5,10 @@
 .msg-split[data-show='list'] > .msg-right { display: none; }
 .msg-split[data-show='chat'] > .msg-left { display: none; }
 @media (min-width: 860px) {
-  /* Two columns from 860 px (the unfolded Duo reads like the Mac): the list left, the chat right. */
-  .msg-split { display: grid; grid-template-columns: minmax(300px, 40%) 24px minmax(0, 1fr); column-gap: 0; align-items: start; }
-  .msg-split[data-show] > .msg-left, .msg-split[data-show] > .msg-right { display: block; }
-  /* Duo tables: the divider (app.js splitKit, styled in app.css) is the 24 px column that was the gap; a dragged width
-     is a share of the split, clamped so the list keeps 240 px and the chat 440 px, room for its composer (messages.js SPLIT). */
-  .msg-split.split-sized { grid-template-columns: clamp(240px, var(--split-list-share, 40%), calc(100% - 464px)) 24px minmax(0, 1fr); }
+  /* Use the same bounds before, during and after a drag. The rail and page gutters
+     can leave much less room for these columns than the viewport width suggests. */
+  .msg-split { display: grid; grid-template-columns: clamp(240px, var(--split-list-share, 40%), calc(100% - 344px)) 24px minmax(0, 1fr); column-gap: 0; align-items: start; }
+  .msg-split[data-show] > .msg-left, .msg-split[data-show] > .msg-right { display: block; min-width: 0; }
   .msg-split > .split-handle { display: flex; top: calc(56px + var(--safe-top, 0px)); height: calc(100dvh - 72px - var(--safe-top, 0px)); }
   /* The list column is narrower than the pane: its header's buttons go under the title instead of over it. */
   .msg-left .cx-hero .cx-actions { grid-column: 1 / -1; justify-content: flex-start; }
@@ -602,6 +600,12 @@ html.focus .cc-composer.chat-divider-dock[data-chat-size='full'] .cc-me { displa
    and scrolls inside the same element across both layouts. */
 .nav-chat-actions { display: none; }
 @media (min-width: 860px) and (any-pointer: coarse) {
+  /* Widen the grab area around the visible grip. The rest of the gutter stays
+     draggable without covering row controls along the full height of either pane. */
+  .msg-split > .split-handle::before {
+    content: ''; position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
+    width: var(--chat-nav-hit); height: max(64px, var(--chat-nav-hit));
+  }
   .navbar:has(.nav-chat-actions:not([hidden])) { height: calc(var(--chat-nav-hit) + var(--safe-top) + 5px); }
   .nav-chat-actions:not([hidden]) { display: flex; align-items: center; gap: 8px; }
   .nav-chat-actions .nav-btn {

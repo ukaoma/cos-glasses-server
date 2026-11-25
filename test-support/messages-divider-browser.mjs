@@ -13,6 +13,7 @@ const assets = path.join(root, 'server/web-control');
 const base = 'http://127.0.0.1:18987';
 const baseline = process.argv.includes('--baseline');
 const tapTargets = process.argv.includes('--tap-targets');
+const resizeColumns = process.argv.includes('--resize-columns');
 const listScroll = process.argv.includes('--list-scroll');
 const output = process.env.QA_OUTPUT;
 if (output) await mkdir(output, { recursive: true });
@@ -102,7 +103,7 @@ async function run(engine, size, touch) {
         height: {get: () => innerWidth < 600 ? 678 : 539},
       });
     });
-    if (tapTargets) await ctx.addInitScript(() => {
+    if (tapTargets || resizeColumns) await ctx.addInitScript(() => {
       // Model the Duo's 85% page zoom. Coordinates below are browser CSS pixels.
       Object.defineProperty(window.visualViewport, 'scale', { get: () => 0.85 });
     });
@@ -167,6 +168,70 @@ async function run(engine, size, touch) {
         return route.fulfill({ status: 404 });
       }
     });
+    if (resizeColumns) {
+      await page.goto(base + '/control/' + pinnedRoute);
+      const handle = page.locator('#msg-handle'), list = page.locator('#msg-left');
+      const width = async () => (await list.boundingBox()).width;
+      await expect(handle).toBeVisible();
+      await expect(page.locator('[data-cos-feed]')).toBeVisible();
+      const initial = await width();
+      async function drag(delta) {
+        const r = await handle.boundingBox();
+        const x = r.x + r.width / 2 + (touch ? 23 : 0), y = r.y + r.height / 2;
+        assert.ok(await handle.evaluate((el, point) => document.elementFromPoint(...point) === el, [x, y]),
+          'The edge of the grab area must receive the gesture');
+        if (touch && engine === chromium) {
+          const cdp = await ctx.newCDPSession(page);
+          await cdp.send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{x,y}]});
+          for (let i = 1; i <= 6; i++)
+            await cdp.send('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[{x:x + delta*i/6,y}]});
+          await cdp.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+          await cdp.detach();
+        } else {
+          await page.mouse.move(x,y);
+          await page.mouse.down();
+          await page.mouse.move(x + delta,y,{steps:6});
+          await page.mouse.up();
+        }
+      }
+      await drag(45);
+      assert.ok(await width() > initial + 35, 'Right drag should widen Recent messages');
+      await drag(-90);
+      assert.ok(await width() < initial - 30, 'Left drag should widen the conversation');
+      await handle.press('End');
+      const max = await width();
+      const right = page.locator('#msg-right'), composer = right.locator('form[data-cos-form="chat"]');
+      const reader = await right.boundingBox();
+      assert.ok(Math.abs(reader.width - 320) < 2, 'Reader reaches its usable minimum');
+      for (const control of await composer.locator('textarea:visible,button:visible').all()) {
+        const rect = await control.boundingBox();
+        assert.ok(rect.x >= reader.x - 1 && rect.x + rect.width <= reader.x + reader.width + 1,
+          'Composer control stays inside the reader');
+      }
+      await handle.press('Home');
+      assert.ok(Math.abs(await width() - 240) < 2 && max - await width() > 80);
+      await handle.press('ArrowRight');
+      const saved = await width();
+      await page.reload();
+      await expect(handle).toBeVisible();
+      assert.ok(Math.abs(await width() - saved) < 2);
+      await page.setViewportSize({width:390,height:740});
+      await expect(handle).toBeHidden();
+      await page.setViewportSize(size);
+      await expect(handle).toBeVisible();
+      assert.ok(Math.abs(await width() - saved) < 2);
+      if (touch) {
+        const focus = page.locator('#nav-chat-focus');
+        await focus.tap();
+        await expect(handle).toBeHidden();
+        await focus.tap();
+        await expect(handle).toBeVisible();
+        assert.ok(Math.abs(await width() - saved) < 2);
+      }
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), size.width, touch ? 'touch layout' : 'desktop', 'divider passed');
+      return;
+    }
     if (tapTargets) {
       await page.goto(base + '/control/' + pinnedRoute);
       await expect(page.locator('[data-cos-feed]')).toBeVisible();
@@ -637,6 +702,13 @@ async function run(engine, size, touch) {
     await browser.close();
   }
 }
+if (resizeColumns) {
+  for (const width of [860, 951, 1120, 1280]) await run(webkit, {width,height:669}, true);
+  await run(chromium, {width:951,height:669}, true);
+  await run(chromium, {width:1440,height:900}, false);
+  process.exit(0);
+}
+
 if (tapTargets) {
   for (const width of [274, 382, 449, 860, 951, 1119]) {
     await run(webkit, { width, height: width < 600 ? 678 : 669 }, true);

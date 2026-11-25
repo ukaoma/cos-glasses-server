@@ -4982,11 +4982,12 @@
       } catch (_e) { /* a report never stops a drag */ }
     }
     handle.addEventListener('pointerdown', function (e) {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.isPrimary === false || (e.pointerType === 'mouse' && e.button !== 0)) return;
       if (narrow()) return;
       e.preventDefault();
       var x0 = e.clientX, start = listWidth(), moved = false, id = e.pointerId;
-      try { handle.setPointerCapture(id); } catch (_e) {}
+      var dragTarget = handle;
+      try { handle.setPointerCapture(id); } catch (_e) { dragTarget = window; }
       split.classList.add(PRE + '-dragging');
       // A column on the right grows as the pointer moves left.
       function dx(ev) { return END ? x0 - ev.clientX : ev.clientX - x0; }
@@ -4998,15 +4999,25 @@
       }
       function end(ev) {
         if (ev.pointerId !== id) return;
-        handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', end); handle.removeEventListener('pointercancel', end);
+        dragTarget.removeEventListener('pointermove', move);
+        dragTarget.removeEventListener('pointerup', end);
+        dragTarget.removeEventListener('pointercancel', end);
+        handle.removeEventListener('lostpointercapture', end);
         split.classList.remove(PRE + '-dragging');
         // The lift's own position counts: a browser may fold the last moves into it.
-        if (moved) { if (ev.type === 'pointerup') setWidth(start + dx(ev), false); save(); lastTap = 0; dragReport(); return; }
+        if (moved || (ev.type === 'pointerup' && Math.abs(dx(ev)) >= 4)) {
+          if (ev.type === 'pointerup') setWidth(start + dx(ev), false);
+          save(); lastTap = 0; dragReport();
+          return;
+        }
         if (ev.type !== 'pointerup') return;
         var now = Date.now();
         if (now - lastTap < SX_DOUBLE_MS) { lastTap = 0; reset(); } else lastTap = now;
       }
-      handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', end); handle.addEventListener('pointercancel', end);
+      dragTarget.addEventListener('pointermove', move);
+      dragTarget.addEventListener('pointerup', end);
+      dragTarget.addEventListener('pointercancel', end);
+      handle.addEventListener('lostpointercapture', end);
     });
     handle.addEventListener('dblclick', function (e) { if (narrow()) return; e.preventDefault(); reset(); });
     handle.addEventListener('keydown', function (e) {

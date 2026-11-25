@@ -1,3 +1,7 @@
+## 7.0.80
+
+Drag the center divider in Messages to give Recent messages or the conversation more room on an unfolded phone, tablet, or desktop. Your split is restored when you return from full screen.
+
 ## 7.0.79
 
 The Jump to latest and Full screen buttons in Messages have larger, zoom-aware touch targets. On phones, full-screen controls stay tappable deep in a long conversation.
