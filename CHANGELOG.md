@@ -1,3 +1,7 @@
+## 7.0.81
+
+Narrow Messages columns leave more room for the list and conversation. The Archive header shows archived days. Queued follow-ups in Sessions keep their preview readable beside the session list and place their actions underneath when space is tight.
+
 ## 7.0.80
 
 Drag the center divider in Messages to give Recent messages or the conversation more room on an unfolded phone, tablet, or desktop. Your split is restored when you return from full screen.

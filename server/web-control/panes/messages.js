@@ -288,17 +288,22 @@
 
   // ── list view ─────────────────────────────────────────
   function heroHtml() {
-    var detail;
-    if (S.recentState === 'loading' && !S.recent) detail = 'Loading…';
+    var archive = S.view === 'archive', detail;
+    if (archive) {
+      // Loading, errors and the empty archive already have their own row below the search field.
+      detail = S.daysState === 'ready' && S.days && S.days.length
+        ? S.days.length + ' archived ' + W.plural(S.days.length, 'day', 'days') : '';
+    } else if (S.recentState === 'loading' && !S.recent) detail = 'Loading…';
     else if (S.recentState === 'error') detail = S.recentError === 'signed-out' ? 'Signed out' : 'Could not load messages';
     else if (S.recent && S.recent.length) detail = S.recent.length + ' ' + W.plural(S.recent.length, 'message', 'messages') + ', newest first';
     else if (S.recent) detail = 'No messages today';
     else detail = 'Refresh to load';
     return '<header class="cx-hero" data-tint="messages">' +
       '<span class="cx-glyph"><svg class="icon"><use href="#i-messages"/></svg></span>' +
-      '<div class="cx-hero-text"><h1 class="cx-title">Recent messages</h1><p class="cx-detail-line">' + esc(detail) + '</p></div>' +
+      '<div class="cx-hero-text"><h1 class="cx-title">' + (archive ? 'Message archive' : 'Recent messages') + '</h1>' +
+      (detail ? '<p class="cx-detail-line">' + esc(detail) + '</p>' : '') + '</div>' +
       '<div class="cx-actions">' +
-        '<button type="button" class="cx-btn quiet" data-msg="handoff"' + (S.recent && S.recent.length ? '' : ' disabled') + '>Copy handoff</button>' +
+        (archive ? '' : '<button type="button" class="cx-btn quiet" data-msg="handoff"' + (S.recent && S.recent.length ? '' : ' disabled') + '>Copy handoff</button>') +
         '<button type="button" class="cx-btn quiet" data-msg="refresh"><svg class="icon"><use href="#i-refresh"/></svg>Refresh</button>' +
       '</div></header>';
   }

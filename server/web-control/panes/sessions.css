@@ -224,7 +224,7 @@
 .sx-park { margin-bottom: 10px; font-size: 12.5px; line-height: 1.45; color: var(--sub); }
 .sx-park p { margin: 0; }
 .sx-caution { margin: 6px 4px 0; font-size: 11.5px; line-height: 1.4; color: var(--tertiary); }
-.sx-queue { margin-top: 12px; display: grid; gap: 6px; }
+.sx-queue { container: session-queue / inline-size; margin-top: 12px; display: grid; gap: 6px; }
 .sx-queue-head { margin: 0 2px 2px; font-size: 12px; color: var(--accent); }
 .sx-queue-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 8px 10px; align-items: center; padding: 8px 10px; border-radius: 9px; background: var(--panel); border: 1px solid var(--panel-border); }
 .sx-queue-state { font: 700 9.5px/1.2 var(--mono); color: var(--accent); }
@@ -237,9 +237,10 @@
 .sx-dock:has(#session-queue-editor:not([hidden])) #session-form { display: none; }
 .sx-queue-refused .sx-queue-state { color: var(--sub); }
 .sx-queue-reason { display: block; margin-top: 2px; font-size: 12px; color: var(--sub); }
-@media (max-width: 599px) {
-  .sx-queue-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .sx-queue-state, .sx-queue-actions, .sx-queue-text { grid-column: 1 / -1; }
+/* The reader can be narrow even with the Duo open and the session list beside it. */
+@container session-queue (max-width: 520px) {
+  .sx-queue-row { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .sx-queue-actions { margin-top: 2px; }
 }
 @media (min-width: 760px) {
   .sx-reader-title { font-size: 24px; }

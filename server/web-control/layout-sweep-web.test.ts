@@ -108,8 +108,9 @@ describe('F1 fix 2: the Messages list header ends at its column', () => {
   })
   it('under 860 px (one column, the list is the pane) the hero keeps its bleed: the rule is only in the wide block', () => {
     const all = strip(CHAT_CSS), wide = mediaBlock(CHAT_CSS, '(min-width: 860px)')
-    expect(all.split('.msg-left .cx-hero {').length - 1).toBe(1)
-    expect(wide.includes('.msg-left .cx-hero {')).toBe(true)
+    const inlineOverride = /\.msg-left \.cx-hero \{[^}]*?(?:margin-inline|padding-inline):/g
+    expect(all.match(inlineOverride)).toEqual(wide.match(inlineOverride))
+    expect(wide.match(inlineOverride)).toHaveLength(1)
   })
 })
 

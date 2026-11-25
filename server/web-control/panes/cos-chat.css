@@ -36,6 +36,18 @@
   html.kb-chat .msg-right .cc-prep { max-height: 35%; }
 }
 
+/* Keep more of the list and conversation visible as either pane is narrowed. */
+@media (min-width: 860px) {
+  .msg-split:not([data-show='all']) > .msg-left { container: message-list / inline-size; }
+  .msg-right .cc[data-mode='drop-thread-only'] .cc-head-text { flex: 1 1 auto; }
+  .msg-right .cc[data-mode='drop-thread-only'] .cc-sub { display: none; }
+}
+@container message-list (max-width: 360px) {
+  .msg-left .cx-hero { grid-template-columns: minmax(0, 1fr); padding-block: 8px; }
+  .msg-left .cx-hero > .cx-glyph { display: none; }
+  .msg-left .cx-title { font-size: 21px; }
+}
+
 /* The header's All messages action keeps the list full-width across rotations and restores it on reload. */
 .msg-split[data-show='all'] { display: block; }
 .msg-split[data-show='all'] > .msg-right, .msg-split[data-show='all'] > .split-handle { display: none; }
