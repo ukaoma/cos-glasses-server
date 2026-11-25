@@ -321,10 +321,16 @@ async function run(engine, size, touch) {
         }
       }
       const feed = page.locator('#msg-right [data-cos-feed]');
-      await feed.evaluate(el => { el.scrollTop = 0; });
-      const first = await feed.evaluate(el => el.scrollTop);
-      await feed.evaluate(el => { el.scrollTop = el.scrollHeight; });
-      assert.ok(await feed.evaluate(el => el.scrollTop) > first + 100, 'Transcript also has its own scroll range');
+      // A fold can remount the transcript and restore its reading position asynchronously.
+      // Measure both ends on the same populated element in a single browser frame.
+      await expect.poll(() => feed.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(100);
+      const range = await feed.evaluate(el => {
+        el.scrollTop = 0;
+        const first = el.scrollTop;
+        el.scrollTop = el.scrollHeight;
+        return el.scrollTop - first;
+      });
+      assert.ok(range > 100, 'Transcript also has its own scroll range');
       assert.equal(await left.evaluate(el => el.scrollTop), 0);
       await page.evaluate(() => { location.hash = '/messages/all'; });
       await expect(page.locator('.msg-split')).toHaveAttribute('data-show', 'all');
