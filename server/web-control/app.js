@@ -30,7 +30,46 @@
       });
     }).join('');
   }
-  function md(text) {
+  // Extract links from the answer itself. Code examples and image syntax are literal.
+  // Protect the link tokens while the existing Markdown formatter escapes/styles the prose.
+  function answerCitations(text, truncated) {
+    var raw = String(text || ''), links = [], slots = [], fence = '';
+    var prefix = '\uE000ref0:';
+    for (var n = 1; raw.indexOf(prefix) >= 0; n++) prefix = '\uE000ref' + n + ':';
+    var lines = raw.split('\n');
+    var content = lines.map(function (line, index) {
+      var boundary = /^\s*(`{3,}|~{3,})/.exec(line);
+      if (boundary && (!fence || boundary[1][0] === fence[0] && boundary[1].length >= fence.length)) {
+        fence = fence ? '' : boundary[1]; return line;
+      }
+      if (fence) return line;
+      return line.replace(/(`+)[^`]*?\1|!?\[([^\]\n]+)\][ \t]*\((https?:\/\/(?:[^()\s<>]|\([^()\s<>]*\))+)\)|(https?:\/\/[^\s<>"'`]+)/gi,
+        function (token, code, title, dest, bare, offset) {
+          if (code || token[0] === '!') return token;
+          if (bare && truncated && index === lines.length - 1 && offset + token.length === line.length) return token;
+          var href = dest || bare, tail = '';
+          if (bare) {
+            href = href.replace(/[.,;:!?\]}]+$/, '');
+            var opens = (href.match(/\(/g) || []).length, closes = (href.match(/\)/g) || []).length;
+            while (closes > opens && href.endsWith(')')) { href = href.slice(0, -1); closes--; }
+            tail = token.slice(href.length);
+          }
+          if (/[\u0000-\u0020\u007f\\"<>\u202a-\u202e\u2066-\u2069]/.test(href)) return token;
+          var url;
+          try { url = new URL(href); } catch (_e) { return token; }
+          if (!/^https?:$/.test(url.protocol) || !url.hostname || url.username || url.password) return token;
+          var link = { href: url.href, label: title || href, host: url.host };
+          links.push(link);
+          slots.push('<a class="cc-citation" href="' + esc(link.href) + '" target="_blank" rel="noopener noreferrer">' + esc(link.label) + '</a>');
+          return prefix + (slots.length - 1) + '\uE001' + tail;
+        });
+    }).join('\n');
+    return { links: links, html: function () {
+      return md(content).replace(new RegExp(prefix + '(\\d+)\uE001', 'g'), function (_m, n) { return slots[Number(n)]; });
+    } };
+  }
+  function md(text, answerLinks) {
+    if (answerLinks) return answerCitations(text, answerLinks === 'preview').html();
     var fence = false;
     return esc(text).split('\n').map(function (line) {
       // A fence line opens or closes a block whose lines keep any route token as written.
@@ -7525,8 +7564,16 @@
     var owner = replyPreviewOwner(options.owner);
     var kinds = ['file', 'web', 'search', 'meeting'];
     var seen = new Set(), chips = [];
+    var cited = new Set();
+    if (options.answerText) answerCitations(options.answerText, options.truncated).links.forEach(function (link) {
+      if (cited.has(link.href)) return;
+      cited.add(link.href);
+      chips.push('<li class="reply-source-linked"><a class="reply-source-preview" href="' + esc(link.href) +
+        '" target="_blank" rel="noopener noreferrer"><span>' + esc(link.label === link.href ? link.host : link.label + ' · ' + link.host) + '</span></a></li>');
+    });
     if (Array.isArray(t.sources)) t.sources.slice(0, 8).forEach(function (s) {
       if (!s || kinds.indexOf(s.kind) < 0 || (s.kind === 'file' && t.previewsOff === true)) return;
+      if (cited.size && s.kind === 'search' && s.label === 'Search completed') return;
       var label = s.kind === 'file' ? replyFilename(s.label) : replyLabel(s.label);
       var preview = s.kind === 'file' && (options.session || owner) && replyPreviewDto(s.preview);
       var attachment = !preview && s.kind === 'file' && options.attachment && options.attachment(s.attachment);
@@ -7539,7 +7586,7 @@
       chips.push('<li class="reply-source-linked"><button type="button" class="reply-source-preview" ' + action + ' aria-label="' + esc('Open ' + label) + '">' +
         '<svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg><span>' + esc(label) + '</span></button></li>');
     });
-    var html = chips.length ? '<details class="reply-sources"' + (options.inspect && t.previewsOff !== true ? ' data-load-reply-sources' : '') +
+    var html = chips.length ? '<details class="reply-sources"' + (options.truncated ? ' data-sources-full' : '') + (options.inspect && t.previewsOff !== true ? ' data-load-reply-sources' : '') +
       '><summary>Sources</summary><ul class="reply-source-list" role="list" aria-label="Reply sources">' + chips.join('') + '</ul></details>' : '';
     var card = t.previewsOff !== true && t.resultCard;
     if (card && card.kind === 'file') {

@@ -488,13 +488,13 @@
       (when.asked ? '<span class="cx-said-who"><span aria-hidden="true">You · </span>' + when.asked + '</span>' : '<span class="cx-said-who" aria-hidden="true">You</span>') + '</div>' +
       stripHtml(a.filter(isUserAtt), true, msgKey) +
       '<div class="cx-said cos"><span class="cc-avatar" aria-hidden="true"><svg class="icon"><use href="#i-mark"/></svg></span><div class="cx-said-text"><span class="sr-only">COS said</span>' +
-      '<div class="cx-card-body md" data-hl>' + W.md(W.structureLensAnswer(String(t.text || ''))) + '</div>' +
+      '<div class="cx-card-body md" data-hl>' + W.md(W.structureLensAnswer(String(t.text || '')), true) + '</div>' +
       (extras ? '<div data-reply-extras>' + extras + '</div>' : '') +
       (when.answered ? '<span class="cx-said-who cx-said-when">' + when.answered + '</span>' : '') + '</div></div>' +
       stripHtml(a.filter(function (x) { return !isUserAtt(x); }), false, msgKey);
   }
   turnCards.replyExtras = function (t) {
-    return W.replyExtrasHtml ? W.replyExtrasHtml(t, { attachment: function (ref) {
+    return W.replyExtrasHtml ? W.replyExtrasHtml(t, { answerText: t.text, attachment: function (ref) {
       if (!ref || typeof ref.id !== 'string' || !/^m_[a-f0-9]{24}$/.test(ref.id)) return '';
       var same = atts(t).find(function (a) { return a.id === ref.id; });
       return same ? mediaUrl(same, 'phone') : '';

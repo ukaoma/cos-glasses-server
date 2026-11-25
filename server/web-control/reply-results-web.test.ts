@@ -30,11 +30,50 @@ function setup(initial: unknown = {}, saves = true) {
     esc, readerImagesHtml: () => '', toDate: () => null, sxMd: esc,
     readStore: () => store, writeStore: (_key: string, value: unknown) => { if (saves) store = value },
   }
-  return new Function('d', 'with(d){' + region(app, '  function renderTurns(', '  // A refresh never rebuilds') +
+  return new Function('d', 'with(d){' + region(app, '  function answerCitations(', '  function md(text') + region(app, '  function renderTurns(', '  // A refresh never rebuilds') +
     'return { renderTurns, replyExtrasHtml, replyResultCardsOn, setReplyResultCards, replyPreviewOwner, replyPreviewDto }; }')(deps)
 }
 
 describe('Control Web reply evidence', () => {
+  it('makes each cited page browsable inline and lists it once in Sources, in citation order', () => {
+    const md = new Function(region(app, '  function esc(s)', '  var WORDS = [') + 'return md;')()
+    const answer = [
+      '[Show details](https://events.example/shows/this-week)',
+      '[Rink hours](https://rink.example/winter_(season))',
+      '[Menu](https://bbq.example/?page=menu&day=wed)',
+      'Museum hours: https://museum.example/hours/.',
+      '[More about the show](https://events.example/shows/this-week)',
+    ].join('\n')
+    const inline = md(answer, true)
+    expect(inline.match(/class="cc-citation"/g)).toHaveLength(5)
+    expect(inline).toContain('href="https://rink.example/winter_(season)"')
+    expect(inline).toContain('href="https://bbq.example/?page=menu&amp;day=wed"')
+    expect(inline).toContain('https://museum.example/hours/</a>.')
+    const drawer = setup().replyExtrasHtml({ sources: [{ kind: 'search', label: 'Search completed' }, metadata.sources[0]] }, { answerText: answer })
+    expect([...drawer.matchAll(/href="([^"]+)"/g)].map(m => m[1])).toEqual([
+      'https://events.example/shows/this-week', 'https://rink.example/winter_(season)',
+      'https://bbq.example/?page=menu&amp;day=wed', 'https://museum.example/hours/',
+    ])
+    expect(drawer).toContain('Show details · events.example')
+    expect(drawer).toContain('release notes.md')
+    expect(drawer).not.toContain('Search completed')
+  })
+
+  it('leaves code, embedded images, unsupported destinations and clipped addresses as text', () => {
+    const md = new Function(region(app, '  function esc(s)', '  var WORDS = [') + 'return md;')()
+    const answer = [
+      '`[example](https://code.example/)`', '~~~', 'https://fence.example/', '~~~',
+      '![Picture](https://image.example/p.png)', '[bad](javascript:alert(1))',
+      '[credentials](https://name:password@example.com/)', 'https://example.com/part',
+    ].join('\n')
+    expect(md(answer, 'preview')).not.toContain('<a ')
+    expect(md('[<button>](https://ok.example)', true)).toContain('&lt;button&gt;</a>')
+    expect(md('[Meeting](cos-route:meetings/live/meeting_123)', true)).toContain('href="#/meetings/live/meeting_123"')
+    expect(setup().replyExtrasHtml({ sources: [{ kind: 'search', label: 'Search completed' }] }, {
+      answerText: answer, truncated: true,
+    })).toContain('data-sources-full><summary>Sources</summary>')
+  })
+
   it('shows source chips after the assistant answer, with the file card off by default', () => {
     const ui = setup()
     const html = ui.renderTurns([
@@ -95,7 +134,7 @@ describe('Control Web reply evidence', () => {
     const live = new Function('W', 'esc', 'C',
       region(chat, '  var REPLY_SOURCE_PREVIEWS', '  function recoverAnswer(') +
       region(chat, '  function takeReplyExtras(', '  // 7.0.2 (A6') + 'return { take, askReplyExtras };')(
-      W, esc, { hist: { entries: [] } },
+      W, esc, { hist: { full: {}, entries: [] } },
     )
     const individual = turnCards({ query: 'Make a report', text: 'The report is ready.', ...metadata }, '5')
     expect(individual).toContain('The report is ready.')
@@ -118,7 +157,7 @@ describe('Control Web reply evidence', () => {
     const ui = setup()
     const entries: unknown[] = []
     const extras = new Function('W', 'C', region(chat, '  var REPLY_SOURCE_PREVIEWS', '  function recoverAnswer(') + 'return askReplyExtras;')(
-      { replyExtrasHtml: ui.replyExtrasHtml }, { hist: { entries } },
+      { replyExtrasHtml: ui.replyExtrasHtml }, { hist: { full: {}, entries } },
     )
     const ask = { status: 'completed', cid: 'retry', gen: 2, threadOnly: true, response: 'Still the original answer.' }
     const finished = { id: 't:retry', clientJobId: 'retry', kind: 'chat', status: 'completed', generation: 2, sources: metadata.sources }
@@ -184,7 +223,7 @@ describe('Control Web reply evidence', () => {
       getAttribute: (key: string) => key === 'data-hist' ? generic.id : key === 'data-reply-generation' ? String(generation) : null,
       querySelector: (selector: string) => selector === '.reply-sources[open]' ? open.open && open : {},
     }
-    const C = { hist: { entries: [generic] }, asks: [], host: { querySelectorAll: () => [row] } }
+    const C = { hist: { full: {}, entries: [generic] }, asks: [], host: { querySelectorAll: () => [row] } }
     const painted: string[] = [], requests: string[] = []
     let complete: (body: unknown) => void = () => {}
     const api = (endpoint: string) => { requests.push(endpoint); return new Promise(resolve => { complete = resolve }) }

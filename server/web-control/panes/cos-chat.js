@@ -1080,7 +1080,7 @@
   // The finished answer as Markdown, its lens-plain inline lists on their own lines first (structureLensAnswer); while it
   // streams, plain words, so a half-written "**bold" never shows its stars.
   function answerHtml(a) {
-    if (a.response) return W.md(W.structureLensAnswer(a.response));
+    if (a.response) return W.md(W.structureLensAnswer(a.response), true);
     if (!a.partial) return '';
     return '<p>' + esc(a.partial.replace(/\*\*|__|`|^#+\s*/gm, '')).replace(/\n{2,}/g, '</p><p>').replace(/\n/g, '<br>') + '</p>';
   }
@@ -1232,12 +1232,15 @@
         !Array.isArray(e.sources) || !e.sources.some(function (s) { return s && s.kind === 'file'; })) return '';
     return e.id + '|' + e.generation;
   }
-  function pinnedReplyExtras(t, entry) {
+  function pinnedReplyExtras(t, entry, answerText) {
+    var whole = entry && Object.prototype.hasOwnProperty.call(C.hist.full, entry.id);
+    var text = answerText || (whole ? C.hist.full[entry.id] : entry && entry.answer) || '';
+    var truncated = !answerText && !whole && entry && entry.full !== true && !!text && (entry.answerChars == null || entry.answerChars > text.length);
     var key = replySourceKey(entry), saved = key && REPLY_SOURCE_PREVIEWS.get(key);
-    if (!saved || !saved.owner || t.previewsOff === true) return W.replyExtrasHtml(t, { inspect: !!key });
+    if (!saved || !saved.owner || t.previewsOff === true) return W.replyExtrasHtml(t, { inspect: !!key, answerText: text, truncated: truncated });
     var other = (Array.isArray(t.sources) ? t.sources : []).filter(function (s) { return s && s.kind !== 'file'; }).slice(0, 7);
     var sources = saved.sources.slice(0, 8 - other.length).concat(other);
-    return W.replyExtrasHtml({ sources: sources, resultCard: t.resultCard }, { owner: saved.owner, inspect: true });
+    return W.replyExtrasHtml({ sources: sources, resultCard: t.resultCard }, { owner: saved.owner, inspect: true, answerText: text, truncated: truncated });
   }
   function askReplyExtras(a) {
     if (a.status !== 'completed' || !W.replyExtrasHtml) return '';
@@ -1250,7 +1253,7 @@
     return pinnedReplyExtras(entry ? {
       sources: extras.sources || entry.sources, resultCard: extras.resultCard || entry.resultCard,
       previewsOff: extras.previewsOff === true || entry.previewsOff === true
-    } : extras, entry);
+    } : extras, entry, a.response);
   }
   function recoverAnswer(a) {
     if (a.recovered || a.recovering) return Promise.resolve();
@@ -2112,12 +2115,13 @@
     var fs = C.hist.fullState[e.id] || '';
     // 7.0.39 candidate 2: a chat whose job did not finish keeps only the start of its partial answer; there is no rest.
     var ended = !e.status || e.status === 'completed';
-    var more = ended && !whole && fs !== 'gone' && e.full !== true && !!text && (e.answerChars == null || Number(e.answerChars) > text.length);
+    var clipped = !whole && e.full !== true && !!text && (e.answerChars == null || Number(e.answerChars) > text.length);
+    var more = ended && fs !== 'gone' && clipped;
     var t = clockOnly(e.at);
     // Lead 10:09: one persistent thread, so no numbered titles. The answer says who spoke, COS, and when; a message number
     // the chat had is quiet text beside the time ("#12"), so he can match it to Recent. None is drawn when there is none.
     var no = Number.isInteger(e.messageNo) && e.messageNo > 0 ? '<span class="cc-hist-no">#' + e.messageNo + '</span> ' : '';
-    var body = text ? W.md(W.structureLensAnswer(text))
+    var body = text ? W.md(W.structureLensAnswer(text), clipped ? 'preview' : true)
       : '<span class="cc-wait">' + (e.status === 'running' ? 'COS is answering.' : e.status === 'failed' ? failedWords(e)
         : e.status === 'interrupted' ? 'This ask was stopped before it finished.' : 'This answer was not kept.') + '</span>';
     var acts = fs === 'gone' ? '<span class="cc-fine">Only the start of this answer was kept.</span>' : more ? '<button type="button" class="link-btn cc-text-btn" data-cos="hist-full" data-id="' + esc(e.id) + '"' + (fs === 'loading' ? ' disabled' : '') + '>' +
@@ -2241,7 +2245,12 @@
     if (!el || !e) return;
     var box = document.createElement('div'); box.innerHTML = histHtml(e);
     var card = box.querySelector('[data-hist]');
-    if (card) el.replaceWith(card);
+    if (card) {
+      var open = el.querySelector('.reply-sources[open]');
+      var sources = open && card.querySelector('.reply-sources');
+      if (sources) sources.open = true;
+      el.replaceWith(card);
+    }
   }
   // Near the top of the history: read the page before it. The chat column scrolls on its own from 860 px, the page below.
   function onHistScroll() {
@@ -2792,7 +2801,12 @@
     }, function () { if (REPLY_SOURCE_PREVIEWS.get(key) === pending) REPLY_SOURCE_PREVIEWS.delete(key); });
   }
   document.addEventListener('toggle', function (e) {
-    if (e.target && e.target.tagName === 'DETAILS') hydrateReplySources(e.target);
+    if (!e.target || e.target.tagName !== 'DETAILS') return;
+    if (e.target.open && e.target.isConnected && e.target.hasAttribute('data-sources-full')) {
+      var card = e.target.closest('[data-hist]'), id = card && card.getAttribute('data-hist');
+      if (id && !C.hist.fullState[id] && !Object.prototype.hasOwnProperty.call(C.hist.full, id)) loadFull(id);
+    }
+    hydrateReplySources(e.target);
   }, true);
   function replaceChatReplies(feed, html) {
     var open = new Set();
