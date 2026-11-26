@@ -59,6 +59,23 @@ describe('Control Web reply evidence', () => {
     expect(drawer).not.toContain('Search completed')
   })
 
+  it('opens a bare tailnet preview inline in Sessions and Messages while preserving surrounding text', () => {
+    const { sxMd, md } = new Function(region(app, '  function esc(s)', '  var WORDS = [') +
+      region(app, '  function sxInline(s)', '  // YOU and ASSISTANT') + 'return {sxMd, md};')()
+    const url = 'http://100.108.149.114:8811/review/review.html'
+    const query = 'https://studio.example.ts.net/review/a__b__c?one=1&two=2'
+    const text = 'D is ready to review at ' + url + ' until tonight. Open [the alternatives](' + query +
+      '). Also (' + url + '). Example: \`' + url + '\`'
+    for (const html of [sxMd(text), md(text, true)]) {
+      expect(html.match(/<a /g)).toHaveLength(3)
+      expect(html).toContain('href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + '</a> until tonight')
+      expect(html).toContain('href="' + query.replace('&', '&amp;') + '"')
+      expect(html).toContain('</a>). Example: <code>' + url + '</code>')
+    }
+    expect(sxMd('~~~\n' + url + '\n~~~')).not.toContain('<a ')
+    expect(sxMd('[private](https://name:pass@studio.example.ts.net/review)')).not.toContain('<a ')
+  })
+
   it('leaves code, embedded images, unsupported destinations and clipped addresses as text', () => {
     const md = new Function(region(app, '  function esc(s)', '  var WORDS = [') + 'return md;')()
     const answer = [

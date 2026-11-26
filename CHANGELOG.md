@@ -1,3 +1,7 @@
+## 7.0.88
+
+Web addresses in session replies open with one tap, including private preview links.
+
 ## 7.0.87
 
 Opening an HTML review waits briefly when image thumbnails are loading.

@@ -64,8 +64,8 @@
           return prefix + (slots.length - 1) + '\uE001' + tail;
         });
     }).join('\n');
-    return { links: links, html: function () {
-      return md(content).replace(new RegExp(prefix + '(\\d+)\uE001', 'g'), function (_m, n) { return slots[Number(n)]; });
+    return { links: links, html: function (render) {
+      return (render || md)(content).replace(new RegExp(prefix + '(\\d+)\uE001', 'g'), function (_m, n) { return slots[Number(n)]; });
     } };
   }
   function md(text, answerLinks) {
@@ -7584,7 +7584,6 @@
     s = s.replace(/\[([^\]\n]*)\]\(cos-file:(\d{1,2})\)/g, function (_m, words, n) {
       return links && Number(n) < links ? '<span class="rm-link-slot" data-reader-link="' + Number(n) + '">' + words + '</span>' : words;
     });
-    s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
     s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/__([^_\n]+)__/g, '<strong>$1</strong>');
     s = s.replace(/(^|[^*\w])\*([^*\s][^*\n]*?)\*(?!\w)/g, '$1<em>$2</em>');
     s = s.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
@@ -7598,7 +7597,11 @@
     // links: the turn's card list. Only a real list turns markers into slots (the count bounds the indexes).
     var held = sxInline.links;
     sxInline.links = Array.isArray(links) && links.length ? Math.min(20, links.length) : null;
-    try { return sxMdBody(text); } finally { sxInline.links = held; }
+    try {
+      // Parse links before escaping or styling. Punctuation stays in the sentence and URL characters stay in the href.
+      if (/https?:\/\//i.test(text)) return answerCitations(text, false).html(sxMdBody);
+      return sxMdBody(text);
+    } finally { sxInline.links = held; }
   }
   function sxMdBody(text) {
     var lines = esc(String(text || '')).replace(/\r\n?/g, '\n').split('\n');
