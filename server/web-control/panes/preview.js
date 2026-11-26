@@ -111,8 +111,8 @@
     text.appendChild(element('span', 'pv-chip-label', String(words || f.label).slice(0, 120)));
     text.appendChild(element('span', 'pv-chip-meta', metaWords(f)));
     var card = { el: el, f: f, url: '', generation: 0 };
-    if (open && f.kind === 'pdf' && parts(f).indexOf('thumb') >= 0) {
-      el.className += ' has-thumb'; lead = element('span', 'pv-thumb', 'PDF'); lead.setAttribute('aria-hidden', 'true'); card.thumb = lead;
+    if (open && (f.kind === 'pdf' || f.kind === 'image') && parts(f).indexOf('thumb') >= 0) {
+      el.className += ' has-thumb'; lead = element('span', 'pv-thumb', badge(f)); lead.setAttribute('aria-hidden', 'true'); card.thumb = lead;
     }
     el.appendChild(lead); el.appendChild(text);
     if (open) el.addEventListener('click', function () { onOpen(f, el); });

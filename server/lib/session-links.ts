@@ -100,6 +100,16 @@ export function linkCardWords(label: string, name: string, target: string): stri
 
 export const LINK_SCAN_CHARS = 128 * 1024
 
+// Assistants also hand off builds as a single path in backticks, or as a path on
+// its own line. Only recognize a directory-qualified visual artifact. Examples,
+// commands, filename suffixes and web addresses stay ordinary text.
+function visualFileToken(target: string, start: number, end: number): LinkToken | null {
+  if (target.length > 4096 || !/\.(?:html?|png|jpe?g|webp|hei[cf]|avif|pdf)$/i.test(target)) return null
+  if (!/^(?:\/(?!\/)|~\/|\.\.?\/|[\p{L}\p{N}_.-]+\/)/u.test(target)) return null
+  if (/[^\p{L}\p{M}\p{N} _~./()+-]/u.test(target) || /\s\/|\s--?\S/.test(target)) return null
+  return { target, label: baseName(target), start, end }
+}
+
 /**
  * `[label](target)` tokens in reply text, never `![..](..)` (images have their own scanner). Bounded like the image
  * scanner: inert inside fences, inline code, indented blocks and comments; the label has no brackets or newline; the
@@ -108,16 +118,38 @@ export const LINK_SCAN_CHARS = 128 * 1024
 export function linkTokens(raw: string, scanChars = LINK_SCAN_CHARS): LinkToken[] {
   const text = raw.slice(0, scanChars)
   const out: LinkToken[] = []
-  let fence = '', inline = 0
+  let fence = '', inline = 0, inlineStart = 0
   for (let i = 0; i < text.length; i++) {
     if (i === 0 || text[i - 1] === '\n') {
       if (!fence && /^(?: {4}| {0,3}\t)/.test(text.slice(i, i + 4))) { i = text.indexOf('\n', i); if (i < 0) break; continue }
       const m = /^( {0,3})(`{3,}|~{3,})/.exec(text.slice(i, i + 80))
       if (m) { if (!fence) fence = m[2]; else if (m[2][0] === fence[0] && m[2].length >= fence.length) fence = ''; i = text.indexOf('\n', i); if (i < 0) break; continue }
+      if (!fence && !inline) {
+        const lineEnd = text.indexOf('\n', i)
+        const end = lineEnd < 0 ? text.length : lineEnd
+        if (end - i <= 4100) {
+          const line = text.slice(i, end).trimEnd()
+          const prefix = /^ {0,3}(?:[-*+] |\d+\. )?/.exec(line)![0].length
+          const token = visualFileToken(line.slice(prefix), i + prefix, i + line.length)
+          if (token) { out.push(token); i = end; continue }
+        }
+      }
     }
     if (fence) continue
     if (text[i] === '\\') { i++; continue }
-    if (text[i] === '`') { let n = 1; while (text[i + n] === '`') n++; if (!inline) inline = n; else if (inline === n) inline = 0; i += n - 1; continue }
+    if (text[i] === '`') {
+      let n = 1
+      while (text[i + n] === '`') n++
+      if (!inline) { inline = n; inlineStart = i }
+      else if (inline === n) {
+        if (n === 1 && i - inlineStart <= 4097) {
+          const token = visualFileToken(text.slice(inlineStart + 1, i), inlineStart, i + 1)
+          if (token) out.push(token)
+        }
+        inline = 0
+      }
+      i += n - 1; continue
+    }
     if (inline) continue
     if (text.startsWith('<!--', i)) { const end = text.indexOf('-->', i + 4); if (end < 0) break; i = end + 2; continue }
     if (text[i] !== '[' || text[i - 1] === '!') continue

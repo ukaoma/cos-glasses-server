@@ -1,3 +1,7 @@
+## 7.0.86
+
+Sessions opens local HTML reviews and visual files referenced by path in assistant replies. Linked images show thumbnails in the conversation.
+
 ## 7.0.85
 
 On unfolded touch screens, Messages uses the available width for the conversation in split and full screen. The reply dock reaches the bottom edge with room for the home indicator.

@@ -678,7 +678,7 @@
     imageRequest(W.preview.url(scope, card.f.id, 'thumb'), function () { return scope.alive && generation === card.generation; }, false).then(function (blob) {
       if (!scope.alive || generation !== card.generation) return;
       if (!blob || !blob.size) throw new Error('No thumbnail');
-      revoke(card); card.url = URL.createObjectURL(new Blob([blob], { type: 'image/png' }));
+      revoke(card); card.url = URL.createObjectURL(new Blob([blob], { type: card.f.kind === 'image' ? 'image/jpeg' : 'image/png' }));
       t.textContent = ''; var img = element('img'); img.alt = ''; img.src = card.url; t.appendChild(img);
     }).catch(function (err) {
       if (!scope.alive || generation !== card.generation) return;
@@ -689,7 +689,7 @@
         return;
       }
       // No Quick Look picture on this Mac: an honest card, never a broken image.
-      t.textContent = 'PDF'; t.title = 'No preview image';
+      t.textContent = card.f.kind === 'image' ? 'Image' : 'PDF'; t.title = 'No preview image';
     });
   }
   function mountLinks(host, scope) {

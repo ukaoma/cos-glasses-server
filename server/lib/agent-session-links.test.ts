@@ -62,6 +62,25 @@ function expectNoPaths(value: unknown, top: string) {
 }
 
 describe('link cards in the session detail', () => {
+  it('opens an existing review page and image when the reply gives local paths in backticks or as a list', async () => {
+    const f = fixture(t => {
+      writeFileSync(join(t.sub, 'screen.jpg'), 'image fixture')
+      return [claudeSaid([
+        'See `' + join(t.sub, 'report.html') + '`.',
+        '- ./screen.jpg',
+        'Also [same](./screen.jpg). Suffix: `_light.jpg`. Command: `open ./screen.jpg`.',
+        '```', './ignore.html', '```',
+        '    ./example.jpg', '<!-- `./hidden.jpg` -->',
+      ].join('\n'), t.sub)]
+    })
+    const [turn] = await f.turns()
+    expect(turn.outputLinks?.map(c => [c.name, c.state])).toEqual([['report.html', 'available'], ['screen.jpg', 'available']])
+    expect(turn.text).toContain('See [report.html](cos-file:0).')
+    expect(turn.text).toContain('- [screen.jpg](cos-file:1)')
+    expectNoPaths(turn, f.top)
+    const read = await f.service.previewFile('claude', 'session', turn.outputLinks![0].id)
+    expect(read.status === 'ok' && read.bytes.toString()).toBe('<h1>Report</h1>')
+  })
   it('Claude: each local link becomes a card where it sits; the text keeps the words, never the path', async () => {
     const f = fixture(t => [claudeSaid([
       'Plan: [the plan](operations/personal/wk45_2026/PLAN.md), code [server.ts:2](server.ts:2), table [data](data.csv).',
