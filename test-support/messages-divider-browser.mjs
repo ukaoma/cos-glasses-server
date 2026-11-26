@@ -14,6 +14,7 @@ const base = 'http://127.0.0.1:18987';
 const baseline = process.argv.includes('--baseline');
 const tapTargets = process.argv.includes('--tap-targets');
 const resizeColumns = process.argv.includes('--resize-columns');
+const checkEdges = process.argv.includes('--unfolded-edges');
 const listScroll = process.argv.includes('--list-scroll');
 const output = process.env.QA_OUTPUT;
 if (output) await mkdir(output, { recursive: true });
@@ -168,6 +169,51 @@ async function run(engine, size, touch) {
         return route.fulfill({ status: 404 });
       }
     });
+    if (checkEdges) {
+      await page.goto(base + '/control/' + pinnedRoute);
+      const reader = page.locator('#msg-right'), toggle = page.locator('#nav-chat-focus');
+      await expect(reader.locator('[data-cos-feed]')).toBeVisible();
+      // WebKit automation has no physical cutout. Exercise the same CSS variables
+      // that the Home Screen app gets from the device, including after refolding.
+      await page.evaluate(() => {
+        document.documentElement.style.setProperty('--safe-right', '80px');
+        document.documentElement.style.setProperty('--safe-bottom', '30px');
+      });
+      async function measure(mode) {
+        const box = await reader.boundingBox(), nav = await toggle.boundingBox();
+        const rightGap = Math.round(size.width - box.x - box.width);
+        const bottomGap = Math.round(size.height - box.y - box.height);
+        console.log(engine.name(), size.width, mode, { rightGap, bottomGap });
+        const margin = mode === 'full' ? 0 : 10;
+        assert.ok(rightGap >= -1 && rightGap <= margin, 'Unused space at right edge');
+        assert.ok(bottomGap >= -1 && bottomGap <= margin, 'Unused space below composer');
+        assert.ok(nav.x + nav.width <= size.width - 80, 'Header control under system status');
+        const card = reader.locator('.cc-line.cos .cc-card').last();
+        const cardGap = await card.evaluate(el =>
+          el.parentElement.getBoundingClientRect().right - el.getBoundingClientRect().right);
+        assert.ok(Math.abs(cardGap) < 2, 'The answer stops short of its transcript column');
+        const ask = reader.locator('form[data-cos-form="chat"] .cc-ask');
+        await expect(ask).toBeVisible();
+        const button = await ask.boundingBox();
+        assert.ok(button.y + button.height <= size.height - 29, 'Ask under home indicator');
+        assert.ok(await ask.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }), 'Ask is covered');
+      }
+      await measure('split');
+      await toggle.tap();
+      await expect(page.locator('html')).toHaveClass(/\bfocus\b/);
+      await measure('full');
+      await toggle.tap();
+      await page.setViewportSize({width:382,height:678});
+      await expect(toggle).toBeHidden();
+      await page.setViewportSize(size);
+      await expect(toggle).toBeVisible();
+      await measure('split');
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (resizeColumns) {
       await page.goto(base + '/control/' + pinnedRoute);
       const handle = page.locator('#msg-handle'), list = page.locator('#msg-left');
@@ -708,6 +754,15 @@ async function run(engine, size, touch) {
     await browser.close();
   }
 }
+if (checkEdges) {
+  for (const engine of [webkit, chromium]) {
+    for (const size of [{width:951,height:669}, {width:1119,height:787}, {width:1430,height:1000}]) {
+      await run(engine, size, true);
+    }
+  }
+  process.exit(0);
+}
+
 if (resizeColumns) {
   for (const width of [860, 951, 1120, 1280]) await run(webkit, {width,height:669}, true);
   await run(chromium, {width:951,height:669}, true);

@@ -631,12 +631,15 @@ html.focus .cc-composer.chat-divider-dock[data-chat-size='full'] .cc-me { displa
   html.focus .msg-split { display: block; }
   html.focus .main-col { position: fixed; inset-inline: 0; top: var(--vv-top, 0px); height: var(--vv-h, 100dvh); display: flex; flex-direction: column; }
   html.focus .navbar { position: static; flex: none; }
-  html.focus .workspace { padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left); flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+  html.focus .workspace { padding: 0 0 0 var(--safe-left); flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
   html.focus #pane-messages { flex: 1; min-height: 0; max-width: none; }
   html.focus .msg-split, html.focus .msg-right { height: 100%; min-height: 0; }
   html.focus .msg-right { position: static; }
   html.focus .msg-right .cc { border: 0; border-radius: 0; }
-  html.focus .cc-card, html.focus .rr-main { max-width: min(100%, 78ch); }
+  .msg-right .cc-head, .msg-right .cc-composer { padding-right: max(16px, var(--safe-right)); }
+  .msg-right .cc-buttons { max-width: 100%; flex-wrap: wrap; }
+  html:not(.kb-up) .msg-right .cc-reply-dock { padding-bottom: var(--safe-bottom); background: var(--panel); }
+  .msg-right .cc-card, .msg-right .rr-main { max-width: none; }
 }
 
 /* A long inbox scrolls beneath the navigation. The open Duo has separate list and transcript scrollers. */
@@ -656,6 +659,12 @@ html.focus .cc-composer.chat-divider-dock[data-chat-size='full'] .cc-me { displa
     display: flex; flex-direction: column; padding-bottom: calc(var(--safe-bottom) + 12px);
   }
   html.messages-inbox:not(.focus) #pane-messages:has(> .msg-split) { flex: 1; min-height: 0; }
+  /* Keep device insets on the controls that need them. Applying them to the
+     whole column leaves an empty stripe beside every message and below the dock. */
+  html.messages-inbox:not(.focus) .workspace:has(#pane-messages > .msg-split:not([data-show='all'])) {
+    padding: 8px 8px 0 max(12px, var(--safe-left));
+  }
+  html.messages-inbox #pane-messages:has(> .msg-split:not([data-show='all'])) { max-width: none; }
   html.messages-inbox:not(.focus) .msg-split { height: 100%; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
   html.messages-inbox:not(.focus) .msg-left { height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   html.messages-inbox:not(.focus) .msg-right, html.messages-inbox:not(.focus) .msg-split > .split-handle {

@@ -1,3 +1,7 @@
+## 7.0.85
+
+On unfolded touch screens, Messages uses the available width for the conversation in split and full screen. The reply dock reaches the bottom edge with room for the home indicator.
+
 ## 7.0.84
 
 Sessions shows Send with file or Queue with file for attached drafts, with a turn-end hint while busy. Uploaded files and draft text can return after a tab reload. File names appear in queue entries and on the delivered message in the transcript.
