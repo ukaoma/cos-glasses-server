@@ -4863,6 +4863,93 @@
     go('sessions');
   }
 
+  function wireSessionStart(form) {
+    var dialog = $('session-start-dialog'), model = $('session-start-model'), prompt = $('session-start-prompt');
+    var submit = $('session-start-submit'), cancel = $('session-start-cancel'), status = $('session-start-status');
+    var receipt = $('session-start-receipt'), sending = false, attempt = null, lastJob = '', opens = 0;
+    function paint() {
+      submit.disabled = sending || !model.value || !prompt.value.trim();
+      cancel.disabled = sending;
+      prompt.readOnly = sending;
+      model.disabled = sending || !model.options.length;
+    }
+    function open() {
+      if (dialog.open) return;
+      var generation = ++opens, chosen = model.value;
+      model.replaceChildren();
+      status.textContent = 'Checking available assistants…';
+      paint();
+      dialog.showModal();
+      ensurePane('work', 10000).then(function (work) {
+        return work.sessionModels(true).then(function (models) {
+          if (!dialog.open || generation !== opens) return;
+          if (!models) throw new Error('Could not read the assistants on this Mac. Close and reopen to try again.');
+          models.filter(function (m) { return m.available && (m.provider === 'claude' || m.provider === 'codex'); })
+            .forEach(function (m) { model.add(new Option(m.title, m.id)); });
+          model.value = Array.from(model.options).some(function (o) { return o.value === chosen; }) ? chosen : work.defaultSessionModel(models);
+          status.textContent = model.value ? '' : 'No Claude or Codex model is available on this Mac.';
+          paint();
+        });
+      }).catch(function (err) { if (generation === opens) status.textContent = err.message; });
+    }
+    function showJob(job, id, pass) {
+      if (lastJob !== id || !job || job.clientJobId !== id || job.generation !== 1) return;
+      var native = job.provider === 'claude' ? job.cliSessionId : job.provider === 'codex' ? job.codexThreadId : '';
+      if (native && job.providerOwnershipConfirmedAt && ['running', 'answer_ready', 'completed'].includes(job.status)) {
+        var link = document.createElement('a');
+        link.href = '#/sessions/' + encodeURIComponent(job.provider) + '/' + encodeURIComponent(native);
+        link.textContent = 'Open session';
+        receipt.replaceChildren(link);
+        return;
+      }
+      if (['failed', 'interrupted', 'canceled'].includes(job.status)) {
+        receipt.textContent = job.error && job.error.message || 'The session ended before it could open.';
+        return;
+      }
+      receipt.textContent = job.status === 'completed' ? 'Session finished.' : 'Session requested. Waiting for the assistant…';
+      if (job.status === 'completed') return;
+      if (pass >= 8) { receipt.textContent = 'Session requested. Refresh the list to check its progress.'; return; }
+      setTimeout(function () {
+        if (lastJob !== id) return;
+        api('/api/query-jobs/by-client/' + id + '?generation=1').then(function (data) {
+          showJob(data.job, id, pass + 1);
+        }, function () { if (lastJob === id) receipt.textContent = 'Session requested. Refresh the list to check its progress.'; });
+      }, Math.min(1000 * (pass + 1), 5000));
+    }
+    cancel.onclick = function () { dialog.close(); };
+    dialog.addEventListener('cancel', function (e) { if (sending) e.preventDefault(); });
+    form.addEventListener('input', paint);
+    form.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var words = prompt.value.trim(), picked = model.value;
+      if (sending || !words || !picked) return;
+      if (!attempt || words !== attempt.query || picked !== attempt.model) {
+        attempt = { clientJobId: webJobId(), generation: 1, query: words, model: picked };
+        if (!picked.startsWith('codex-')) attempt.sessionName = words.split(/\r?\n/)[0].slice(0, 70);
+      }
+      sending = true; paint(); status.textContent = 'Starting session…';
+      try {
+        // Like Mac work-new, leave the conversation ID to the server. Reuse the admission ID on a retry.
+        if (!attempt.messageEra) {
+          var counter = await api('/api/message-counter');
+          if (!counter.era) throw new Error('Could not read the current message counter. Try again.');
+          attempt.messageEra = counter.era;
+        }
+        var data = await api('/api/query-jobs', { method: 'POST', body: attempt, timeoutMs: 30000 });
+        if (!data.job || data.job.clientJobId !== attempt.clientJobId || data.job.generation !== 1) throw new Error('Could not confirm the session. Retry to check the same request.');
+        lastJob = attempt.clientJobId;
+        receipt.hidden = false; showJob(data.job, lastJob, 0);
+        attempt = null; prompt.value = ''; dialog.close(); loadSessions(true);
+      } catch (err) {
+        if (err.code === 'message_era_mismatch') delete attempt.messageEra;
+        status.textContent = err.message || 'Could not confirm the session. Try again.';
+      } finally { sending = false; paint(); }
+    });
+    return open;
+  }
+  var startSessionForm = $('session-start-form');
+  var openSessionStart = startSessionForm && wireSessionStart(startSessionForm);
+
   // Pane-level events for this pane's own controls (data-sx). Sends, Stop, Fork and the queue
   // keep their data-action names, which the shared listener handles.
   var sxPane = $('pane-sessions');
@@ -4872,6 +4959,7 @@
       var t = e.target.closest('[data-sx]');
       if (!t || !sxPane.contains(t)) return;
       var act = t.getAttribute('data-sx'), rd = state.reading;
+      if (act === 'start-session' && openSessionStart) return openSessionStart();
       if (act === 'view') { sxViewMenu(false); return setSessionsView(t.getAttribute('data-view'), t.id === 'sessions-plan-companion'); }
       if (act === 'view-menu') return sxViewMenu();
       // The build after 7.0.43: Go to the question lands on the card's top (its question first), not the card's end.

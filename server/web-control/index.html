@@ -323,10 +323,12 @@
                   </div>
                   <div class="sx-tools sx-tools-line">
                     <p class="sx-quiet hidden" id="sessions-quiet"></p>
+                    <button type="button" class="cx-btn quiet sx-start-session" data-sx="start-session">Start a session</button>
                     <button type="button" class="cx-btn quiet sx-new-folder hidden" id="sessions-new-folder" data-sx="new-folder">New folder</button>
                     <select id="sessions-sort" class="field sx-select" aria-label="Sort"><option value="updated">Updated</option><option value="opened">Opened</option></select>
                   </div>
                   <button type="button" id="sessions-plan-companion" data-sx="view" data-view="usage" hidden>Compare plans ›</button>
+                  <p id="session-start-receipt" class="sx-quiet" role="status" hidden></p>
                   <p class="sx-org-note hidden" id="sessions-org-note" role="status"></p>
                 </div>
                 <p class="cx-note sx-hint hidden" id="sessions-hint"></p>
@@ -369,6 +371,18 @@
 
   </div>
 
+  <dialog id="session-start-dialog" aria-labelledby="session-start-heading">
+    <form id="session-start-form">
+      <h2 id="session-start-heading">Start a session</h2>
+      <label>Assistant<select id="session-start-model" class="field" required></select></label>
+      <label>First message<textarea id="session-start-prompt" class="field" rows="3" maxlength="32000" required></textarea></label>
+      <p id="session-start-status" role="status" class="sx-quiet"></p>
+      <div class="session-start-actions">
+        <button type="button" class="cx-btn quiet" id="session-start-cancel">Cancel</button>
+        <button type="submit" class="cx-btn primary" id="session-start-submit" disabled>Start session</button>
+      </div>
+    </form>
+  </dialog>
   <div id="section-menu" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-label="Sections">
     <div class="sheet">
       <p class="menu-host"><span class="dot ok" data-host-dot></span><span id="host-name">Connecting</span></p>

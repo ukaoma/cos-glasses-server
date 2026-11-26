@@ -2809,6 +2809,8 @@
   });
 
   W.registerPane('work', {
+    sessionModels: loadWorkModels,
+    defaultSessionModel: defaultNewModel,
     load: function (args) {
       // #/work/sort (the Today home's "From today's meetings" link): open Sort on today's group, and leave the list's
       // own address in history so Back returns to where the link was.

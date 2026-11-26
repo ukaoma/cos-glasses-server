@@ -1116,3 +1116,17 @@ html.sx-frame.kb-up .sx-dock #session-files:has(#session-file-timing:not([hidden
     max-height: max(44px, min(4.5em, calc(var(--vv-h, 600px) * 0.17)));
   }
 }
+
+.sx-start-session, #session-start-dialog button { min-height: 44px; }
+#session-start-dialog {
+  inset-block: var(--vv-top, 0px) var(--vv-below, 0px);
+  width: min(26rem, calc(100% - 2rem)); max-height: min(90dvh, var(--vv-h, 90dvh)); box-sizing: border-box;
+  overflow-y: auto; padding: 1rem; border: 1px solid var(--panel-border); border-radius: 14px;
+  background: var(--panel); color: var(--ink);
+}
+#session-start-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+#session-start-form, #session-start-form label { display: grid; gap: .5rem; }
+#session-start-form { gap: .85rem; }
+#session-start-form h2, #session-start-status { margin: 0; }
+#session-start-form textarea, #session-start-form select { width: 100%; box-sizing: border-box; font-size: var(--composer-field-size, 16px) !important; }
+.session-start-actions { display: flex; justify-content: flex-end; gap: .5rem; }
