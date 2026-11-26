@@ -1,3 +1,7 @@
+## 7.0.89
+
+Session menus open immediately and return focus on dismissal. Send and attachment controls give feedback on press, including in reduced motion. Opening a gallery image or linked image keeps its thumbnail visible while the full preview loads.
+
 ## 7.0.88
 
 Web addresses in session replies open with one tap, including private preview links.

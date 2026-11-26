@@ -12,6 +12,7 @@
     secret_file: 'Not shown: this file may hold secrets.', unavailable: 'This image is temporarily unavailable. Retry in a moment.', too_large: 'Too large to show here.' };
   var style = document.createElement('style');
   style.textContent = '.rm-item{display:flex;flex-direction:column;gap:6px;max-width:180px}.rm-label,.rm-status{font:12px/1.4 var(--body);color:var(--sub);overflow-wrap:anywhere}.rm-label{color:var(--text)}.rm-item .cx-thumb{cursor:pointer}.rm-view{position:fixed;inset:0;z-index:10000;background:var(--bg,#171717);color:var(--text,#fff);display:flex;flex-direction:column;padding: max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));gap:16px}.rm-view-head{display:flex;align-items:center;justify-content:space-between;gap:16px}.rm-view-label{margin:0;overflow-wrap:anywhere;font:16px/1.4 var(--body)}.rm-view-body{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px}.rm-view img{max-width:100%;max-height:100%;object-fit:contain}.rm-view-nav{display:flex;align-items:center;justify-content:center;gap:16px}.rm-view-step{min-width:44px;min-height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center}.rm-view-step:disabled{opacity:.35}.rm-view-count{min-width:64px;text-align:center;font:14px/1.4 var(--body);color:var(--sub);font-variant-numeric:tabular-nums}.rm-viewing{overflow:hidden!important}.rm-files{display:flex;flex-direction:column;gap:8px;margin-top:10px}.rm-file{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:10px 12px;border:1px solid var(--panel-border);border-radius:12px;background:var(--panel);max-width:560px}.rm-file-icon{grid-row:1/span 2;display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:10px;background:var(--bg);border:1px solid var(--panel-border);font:600 11px/1 var(--body);letter-spacing:.04em;color:var(--sub)}.rm-file-name{font:500 14px/1.35 var(--body);color:var(--text);overflow-wrap:anywhere;min-width:0}.rm-file-meta{font:12px/1.4 var(--body);color:var(--sub);grid-column:2;min-width:0}.rm-file-acts{grid-column:3;grid-row:1/span 2;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.rm-file-acts .cx-btn{min-height:44px}.rm-file .rm-status{grid-column:1/-1}.rm-file.off{opacity:.78}.rm-view-acts{display:flex;gap:8px;align-items:center}.rm-text{flex:1;min-height:0;width:100%;overflow:auto;margin:0;padding:12px;border:1px solid var(--panel-border);border-radius:10px;background:var(--panel);color:var(--ink);font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}.rm-frame{flex:1;min-height:0;width:100%;border:1px solid var(--panel-border);border-radius:10px;background:#fff}.rm-tools{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 2px;align-items:flex-start}.rm-tools.before{margin:2px 0 10px}.rm-tool{display:flex;flex-direction:column;gap:4px;width:132px;min-width:0}.rm-tool-thumb{display:flex;align-items:center;justify-content:center;width:132px;height:88px;padding:0;overflow:hidden;border:1px solid var(--panel-border);border-radius:10px;background:var(--panel);color:var(--sub);font:12px/1.3 var(--body);cursor:pointer;text-align:center}.rm-tool-thumb:disabled{cursor:default}.rm-tool-thumb:focus-visible{outline:2px solid var(--accent,currentColor);outline-offset:2px}.rm-tool-thumb img{width:100%;height:100%;object-fit:cover;object-position:top center;display:block}.rm-tool-cap{display:flex;justify-content:space-between;gap:6px;font:12px/1.3 var(--body);min-width:0}.rm-tool-name{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rm-tool-pos{color:var(--sub);white-space:nowrap}.rm-tool .rm-status{font-size:11.5px}.rm-tool-more{display:flex;align-items:center;justify-content:center;width:88px;height:88px;border:1px dashed var(--panel-border);border-radius:10px;color:var(--sub);font:13px/1.3 var(--body)}@media (max-width:599px){.rm-tool{width:104px}.rm-tool-thumb{width:104px;height:72px}.rm-tool-more{width:72px;height:72px}}@media (max-width:599px){.rm-file{grid-template-columns:40px minmax(0,1fr)}.rm-file-icon{width:40px;height:40px}.rm-file-acts{grid-column:1/-1;grid-row:auto;justify-content:flex-start}}';
+  style.textContent += '.rm-view-body > .rm-loading-image{flex:1 1 0%;width:100%;min-height:0;object-fit:contain}';
   document.head.appendChild(style);
 
   function element(tag, cls, text) {
@@ -209,6 +210,17 @@
     p.setAttribute('stroke-width', '2'); p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round');
     svg.appendChild(p); return svg;
   }
+  // Keep the selected image visible while the larger copy travels from the Mac.
+  // Its thumbnail URL remains owned by the reader and needs no extra request or revoke here.
+  function showLoadingImage(body, thumbnailUrl) {
+    body.textContent = '';
+    if (thumbnailUrl) {
+      var img = element('img', 'rm-loading-image');
+      img.alt = ''; img.src = thumbnailUrl; body.appendChild(img);
+    }
+    var note = element('p', 'rm-status', thumbnailUrl ? 'Loading full image…' : 'Loading image…');
+    note.setAttribute('role', 'status'); body.appendChild(note);
+  }
   function openViewer(scope, item) {
     if (!scope.alive || item.active === false) return;
     var had = viewer; closeViewer(false, true);
@@ -247,9 +259,12 @@
     }
     function load(i, shown) {
       var it = set[i], t = target(i);
-      if (shown) { body.textContent = ''; body.appendChild(status(it.unavailable || 'Loading image…')); }
-      if (it.unavailable) { t.state = 'failed'; return; }
+      if (it.unavailable) {
+        if (shown) { body.textContent = ''; body.appendChild(status(it.unavailable)); }
+        t.state = 'failed'; return;
+      }
       if (t.url) { if (shown) draw(i, t.url); return; }
+      if (shown) showLoadingImage(body, it.url);
       if (t.state === 'loading') return;
       // A preload that failed is tried again when he gets to it.
       if (t.state === 'failed' && !shown) return;
@@ -640,7 +655,7 @@
     close.focus();
     return true;
   }
-  function openPreview(scope, dto, opener, findOpener) {
+  function openPreview(scope, dto, opener, findOpener, thumbnailUrl) {
     var f = W.preview && W.preview.clean(dto);
     if (!f) return;
     if (!findOpener && f.kind === 'html' && f.state === 'available' && openInlineDesign(scope, f, opener)) return;
@@ -659,6 +674,7 @@
     var generation = v.generation;
     W.preview.render({
       body: body, acts: acts,
+      showLoadingImage: function () { showLoadingImage(body, thumbnailUrl); },
       alive: function () { return viewer === v && v.generation === generation && scope.alive; },
       request: function (u, foreground, type) { return imageRequest(u, function () { return viewer === v && scope.alive; }, foreground !== false, type); },
       setUrl: function (u) { revoke(v); v.url = u; }, url: function () { return v.url; }
@@ -703,7 +719,7 @@
       Array.prototype.slice.call(list.querySelectorAll('[data-reader-link]')).forEach(function (slot) {
         var n = Math.floor(Number(slot.getAttribute('data-reader-link')));
         var dto = n >= 0 && n < dtos.length ? dtos[n] : null;
-        var card = dto && W.preview.chip(scope, dto, slot.textContent, function (f, el) { openPreview(scope, f, el); });
+        var card = dto && W.preview.chip(scope, dto, slot.textContent, function (f, el) { openPreview(scope, f, el, null, card.url); });
         if (!card) return;
         record.items.push(card); card.open = card.el;
         slot.textContent = ''; slot.appendChild(card.el);

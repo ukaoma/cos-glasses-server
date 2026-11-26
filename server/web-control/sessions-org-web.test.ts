@@ -74,6 +74,36 @@ describe('the folder read', () => {
 })
 
 describe('the menus', () => {
+  it('drops the dismissed menu from interaction immediately and gives a rapid reopen to the new trigger', () => {
+    let focused: unknown
+    const aria: Record<string, string> = {}
+    const first = { focus: () => { focused = first } }
+    const pop = {
+      inert: false, innerHTML: '', style: {}, setAttribute() {},
+      contains: (node: unknown) => node === first, querySelector: () => first,
+      classList: { add() {}, remove() {} },
+    }
+    const makeButton = (name: string) => ({
+      setAttribute: (_: string, value: string) => { aria[name] = value },
+      focus: () => { focused = name },
+      getBoundingClientRect: () => ({ right: 120, top: 12, bottom: 56 }),
+    })
+    const doc = { get activeElement() { return focused } }
+    const helpers = slice(APP, '  function sxPopClose()', '  function sxOrgClick(')
+    const ui = new Function('$', 'SXF', 'document', 'window',
+      helpers + 'return {open: sxPopOpen, close: sxPopClose};')(
+      (id: string) => id === 'sessions-pop' ? pop : null, { pop: null }, doc, { innerWidth: 449, innerHeight: 797 })
+    const a = makeButton('a'), b = makeButton('b')
+    ui.open(a, 'Pin', 'Session')
+    expect(focused).toBe(first)
+    ui.close()
+    expect([pop.inert, aria.a, focused]).toEqual([true, 'false', 'a'])
+    ui.open(b, 'Rename', 'Folder')
+    expect([pop.inert, pop.innerHTML, aria.b, focused]).toEqual([false, 'Rename', 'true', first])
+    focused = 'outside'
+    ui.close()
+    expect(focused).toBe('outside')
+  })
   it('a row: Pin, Move to folder, Rename', () => {
     const html = kit().k.rowMenu({ provider: 'claude', session_id: 'a' }, 'claude|a', false)
     expect([...html.matchAll(/data-sx="([a-z-]+)"[^>]*>([^<]+)</g)].map(m => m[2])).toEqual(['Pin', 'Move to folder', 'Rename'])

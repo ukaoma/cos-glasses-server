@@ -4403,9 +4403,12 @@
     var btn = $('sessions-view-btn'), menu = $('sessions-view-menu');
     if (!btn || !menu) return;
     if (open == null) open = menu.classList.contains('hidden');
+    if (open && SXF.pop) sxPopClose();
+    if (!open && menu.contains(document.activeElement)) btn.focus({ preventScroll: true });
+    menu.inert = !open;
     menu.classList.toggle('hidden', !open);
     btn.setAttribute('aria-expanded', String(open));
-    if (open) { var first = menu.querySelector('[role="menuitem"]'); if (first && first.focus) first.focus(); }
+    if (open) { var first = menu.querySelector('[role="menuitem"]'); if (first) first.focus({ preventScroll: true }); }
   }
   function sxListWatch() {
     var col = $('sessions-list-col');
@@ -4426,11 +4429,27 @@
     // The row and folder menu lives on <body> (outside this pane): its items are handled here; a tap outside closes it.
     document.addEventListener('click', function (e) {
       var item = e.target.closest && e.target.closest('#sessions-pop [data-sx]');
-      if (item) { e.stopPropagation(); return sxOrgClick(item.getAttribute('data-sx'), item); }
+      if (item) { e.stopPropagation(); if (SXF.pop) sxOrgClick(item.getAttribute('data-sx'), item); return; }
       if (SXF.pop && !(e.target.closest && (e.target.closest('#sessions-pop') || e.target.closest('[data-sx="row-menu"],[data-sx="folder-menu"]')))) sxPopClose();
     }, true);
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && SXF.pop) { var b = SXF.pop; sxPopClose(); if (b && b.focus) b.focus(); } });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { var menu = $('sessions-view-menu'); if (menu && !menu.classList.contains('hidden')) { sxViewMenu(false); var b = $('sessions-view-btn'); if (b) b.focus(); } } });
+    document.addEventListener('keydown', function (e) {
+      var menu = SXF.pop ? $('sessions-pop') : $('sessions-view-menu');
+      if (!menu || menu.classList.contains('hidden') || e.defaultPrevented) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (SXF.pop) sxPopClose(); else sxViewMenu(false);
+        return;
+      }
+      if (!menu.contains(e.target) || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+      var items = Array.from(menu.querySelectorAll('button[role^="menuitem"]:not(:disabled)'));
+      if (!items.length) return;
+      e.preventDefault();
+      var index = items.indexOf(e.target);
+      if (e.key === 'Home') index = 0;
+      else if (e.key === 'End') index = items.length - 1;
+      else index = (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items[index].focus({ preventScroll: true });
+    });
   }
   // ── folders, COS pins and rename (7.0.23, step 2b-2; S1's organizer, contract at 469a334) ──
   // One store on the Mac (GET/POST/PATCH/DELETE /api/session-folders, PATCH /api/agent-sessions/:p/:id/organizer),
@@ -4511,21 +4530,29 @@
   }
   // One small menu at a time, under its button, inside the visible frame; Escape or a tap outside closes it.
   function sxPopClose() {
-    var pop = $('sessions-pop'); if (pop) { pop.classList.add('hidden'); pop.innerHTML = ''; }
-    if (SXF.pop && SXF.pop.setAttribute) SXF.pop.setAttribute('aria-expanded', 'false');
+    var pop = $('sessions-pop'), btn = SXF.pop;
+    if (btn) {
+      btn.setAttribute('aria-expanded', 'false');
+      if (pop && pop.contains(document.activeElement)) btn.focus({ preventScroll: true });
+    }
     SXF.pop = null;
+    // Keep the painted items for the CSS exit; inert drops their focus and hit targets immediately.
+    if (pop) { pop.inert = true; pop.classList.add('hidden'); }
   }
   function sxPopOpen(btn, html, label) {
+    var viewMenu = $('sessions-view-menu');
+    if (viewMenu && !viewMenu.classList.contains('hidden')) sxViewMenu(false);
     var pop = $('sessions-pop');
     if (!pop) { pop = document.createElement('div'); pop.id = 'sessions-pop'; pop.className = 'sx-menu sx-pop hidden'; pop.setAttribute('role', 'menu'); document.body.appendChild(pop); }
     if (SXF.pop && SXF.pop !== btn && SXF.pop.setAttribute) SXF.pop.setAttribute('aria-expanded', 'false');
     pop.setAttribute('aria-label', label || 'Menu');
+    pop.inert = false;
     pop.innerHTML = html; pop.classList.remove('hidden');
     SXF.pop = btn; btn.setAttribute('aria-expanded', 'true');
     var r = btn.getBoundingClientRect(), w = pop.offsetWidth || 220, h = pop.offsetHeight || 160, vw = window.innerWidth || 0, vh = window.innerHeight || 0;
     pop.style.left = Math.max(8, Math.min(r.right - w, vw - w - 8)) + 'px';
     pop.style.top = (r.bottom + 4 + h > vh - 8 ? Math.max(8, r.top - 4 - h) : r.bottom + 4) + 'px';
-    var first = pop.querySelector('[role^="menuitem"]'); if (first && first.focus) first.focus();
+    var first = pop.querySelector('[role^="menuitem"]'); if (first) first.focus({ preventScroll: true });
   }
   function sxOrgClick(act, t) {
     var key = t.getAttribute('data-key') || '', id = t.getAttribute('data-id') || '', s = key ? sxRowByKey(key) : null;

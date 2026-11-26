@@ -273,7 +273,8 @@
   }
 
   function renderImage(v, scope, f) {
-    status(v, 'Loading image…');
+    if (v.showLoadingImage) v.showLoadingImage();
+    else status(v, 'Loading image…');
     var gif = !NORMALIZED.test(f.name);
     v.request(url(scope, f.id, gif ? 'raw' : 'inline'), true, 'blob').then(function (blob) {
       if (!v.alive()) return;
