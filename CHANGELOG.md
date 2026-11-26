@@ -1,3 +1,7 @@
+## 7.0.93
+
+Start a Claude or Codex session directly from Sessions and open its thread once the assistant starts. Includes the Duo keyboard fixes for Sessions and Messages from 7.0.92 and the Today, queue and HTML preview improvements from 7.0.91.
+
 ## 7.0.90
 
 Touch feedback on composer buttons follows held touches and clears when the gesture ends or is canceled.
