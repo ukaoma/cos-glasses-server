@@ -1,3 +1,7 @@
+## 7.0.90
+
+Touch feedback on composer buttons follows held touches and clears when the gesture ends or is canceled.
+
 ## 7.0.89
 
 Session menus open immediately and return focus on dismissal. Send and attachment controls give feedback on press, including in reduced motion. Opening a gallery image or linked image keeps its thumbnail visible while the full preview loads.

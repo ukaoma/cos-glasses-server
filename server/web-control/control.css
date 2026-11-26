@@ -165,7 +165,7 @@
   }
 }
 :is(#session-form, #pane-messages form)
-:is(#session-send:enabled, .pa-go:enabled, .cc-ask:enabled, .cc-drop:enabled, #rr-send:enabled, .cc-attach:not(.full):has(input:enabled)):active {
+:is(#session-send:enabled, .pa-go:enabled, .cc-ask:enabled, .cc-drop:enabled, #rr-send:enabled, .cc-attach:not(.full):has(input:enabled)):is(:active, [data-contact]) {
   box-shadow: inset 0 0 0 2px currentColor;
   transform: none;
   transition: none;

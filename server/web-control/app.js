@@ -10947,6 +10947,42 @@
     if (!window.requestAnimationFrame) { lrApply(); return; }
     LR.frame = window.requestAnimationFrame(lrApply);
   }
+  // Touch UAs can defer :active until a click. Paint contact without capturing the pointer,
+  // cancelling native gestures, or handling the action here.
+  (function composerPressFeedback() {
+    var held = null;
+    var passive = { capture: true, passive: true };
+    function clear() {
+      if (held) held.control.removeAttribute('data-contact');
+      held = null;
+    }
+    function finish(e) {
+      if (held && e.pointerId === held.id) clear();
+    }
+    document.addEventListener('pointerdown', function (e) {
+      if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+      clear();
+      if (!e.isPrimary || e.button !== 0 || !e.target.closest) return;
+      var control = e.target.closest('#session-send, .pa-go, .cc-ask, .cc-drop, #rr-send, .cc-attach');
+      if (!control || !control.closest('#session-form, #pane-messages form') ||
+          !control.matches('button:enabled, label:not(.full):has(input:enabled)')) return;
+      held = { control: control, id: e.pointerId, x: e.clientX, y: e.clientY };
+      control.setAttribute('data-contact', '');
+    }, passive);
+    document.addEventListener('pointermove', function (e) {
+      if (!held || held.id !== e.pointerId) return;
+      if (Math.hypot(e.clientX - held.x, e.clientY - held.y) > 10 ||
+          !held.control.contains(document.elementFromPoint(e.clientX, e.clientY))) clear();
+    }, passive);
+    document.addEventListener('pointerup', finish, passive);
+    document.addEventListener('pointercancel', finish, passive);
+    document.addEventListener('lostpointercapture', finish, passive);
+    document.addEventListener('scroll', clear, passive);
+    document.addEventListener('visibilitychange', function () { if (document.hidden) clear(); });
+    window.addEventListener('blur', clear);
+    window.addEventListener('pagehide', clear);
+  })();
+
   // iOS can blur the textarea on mousedown and remove a keyboard-only control
   // before its click. Keep focus until the button receives the actual activation.
   function keyboardAction(e) {
