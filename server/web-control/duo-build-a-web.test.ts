@@ -275,6 +275,16 @@ describe('7.0.2 A1: layout reports from every pane, numbers and fixed labels onl
     expect(kb.map(c => c.what)).toEqual(['kb-open', 'kb-close', 'kb-open', 'kb-close', 'kb-open', 'kb-close'])
     expect(new Set(kb.map(c => JSON.stringify(c.data))).size, 'each line differs').toBe(6)
   })
+  it('sizes the unfocused field for the resting page scale and holds it while the caret pans', () => {
+    const p = page({ w: 1119, h: 787 })
+    p.vv.scale = 0.85
+    p.resize(787)
+    expect(p.props['--composer-field-size']).toBe('19px')
+    p.focus()
+    p.vv.scale = 1
+    p.resize(323, 323, 464)
+    expect(p.props['--composer-field-size']).toBe('19px')
+  })
   it('--vv-* are written only when they change (a pinch or pan fires every frame)', () => {
     const p = page({ w: 382, h: 557 })
     p.focus(); p.resize(266)

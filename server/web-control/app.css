@@ -685,6 +685,7 @@ button.keyboard-dismiss {
   /* 7.0.17 (Miles 2026-11-10, Duo web app zooming): the same floor for any element that types without being a field.
      None exists in Control Web today (work.js only names the selector); this keeps a future editor from zooming. */
   [contenteditable]:not([contenteditable='false']) { font-size: 16px !important; }
+  #pane-sessions textarea, #pane-messages textarea { font-size: var(--composer-field-size, 16px) !important; }
 }
 /* 7.0.17 (Miles 2026-11-10: "a lot of zooming in and out as I'm opening and closing keyboard"; the Duo's own breadcrumb
    showed vvs=2.12 with the keyboard down, a double-tap zoom fitting a column). manipulation keeps pan and pinch and

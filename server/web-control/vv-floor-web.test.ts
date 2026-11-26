@@ -64,6 +64,25 @@ describe('viewportFit: a visible height under 80 px is no reading', () => {
     expect(v.layoutH, 'the layout height is kept while typing').toBe(787)
     expect([v.top, v.height, v.vv]).toEqual([0, 380, false])
   })
+  it('keeps the reply inside the panned viewport when focus changes the Duo from 85% to 100%', () => {
+    const win = duo({ height: 787 })
+    const k = fitKit(win)
+    win.__doc.documentElement.clientWidth = 1119
+    k.fit()
+    win.__doc.activeElement = { tagName: 'TEXTAREA' }
+    win.innerWidth = 951
+    win.innerHeight = 323
+    Object.assign(win.visualViewport, { scale: 1, height: 323, offsetTop: 464 })
+    expect(k.fit()).toMatchObject({ layoutH: 787, top: 464, height: 323, inset: 464 })
+    win.__doc.documentElement.clientWidth = 951
+    expect(k.fit()).toMatchObject({ layoutH: 787, top: 464, height: 323, inset: 464 })
+    win.visualViewport.height = 0
+    expect(k.fit()).toMatchObject({ top: 464, height: 323, inset: 464, bad: true })
+    win.__doc.activeElement = null
+    Object.assign(win, { innerWidth: 1119, innerHeight: 787 })
+    Object.assign(win.visualViewport, { scale: 0.85, height: 787, offsetTop: 0 })
+    expect(k.fit()).toMatchObject({ top: 0, height: 787, inset: 0 })
+  })
   it('the floor is 80 and 80 itself is a reading', () => {
     const k = fitKit(duo({ height: 80, offsetTop: 0 }))
     expect(k.MIN).toBe(80)

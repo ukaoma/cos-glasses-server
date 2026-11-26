@@ -10335,7 +10335,8 @@
     // A turn always changes the width. The orientation type is not read: an engine that derives it from the viewport's
     // aspect flips it when the keyboard shrinks a web view wider than it is then tall (WebKit, 382x266), which would
     // throw away the very height the keyboard is measured against.
-    var w = window.innerWidth || 0;
+    // The root stays 1119 CSS px wide when iOS pans to the caret and innerWidth drops to 951.
+    var w = (de && de.clientWidth) || window.innerWidth || 0;
     if (w !== VP.w) { VP.w = w; VP.maxH = 0; VP.free = 0; }
     if (!zoomed) {
       var coarse = !window.matchMedia || !!window.matchMedia('(any-pointer: coarse)').matches;
@@ -10349,6 +10350,12 @@
         if (!VP.free) VP.free = inner;
         VP.maxH = Math.max(VP.typing ? VP.maxH : VP.free, inner);
         VP.layoutH = Math.max(inner, Math.min(VP.maxH, VP.free + VP_SLACK_PX));
+        // During focus, the root can still be full height even on the first sample after a
+        // width change. A real visual viewport at a positive offset proves this much is in use.
+        if (vv && vv.offsetTop > 0 && de && de.clientHeight) {
+          var visibleH = vv.height >= VV_MIN_PX ? vv.height : inner;
+          VP.layoutH = Math.max(VP.layoutH, Math.min(de.clientHeight, Math.round(vv.offsetTop + visibleH)));
+        }
       }
       VP.typing = typing;
     }
@@ -10358,10 +10365,14 @@
     if (!(vv.height >= VV_MIN_PX)) {
       VP.badReads++;
       if (!VP.bad) { VP.bad = true; VP.badN++; }
-      return { layoutH: H, top: 0, height: Math.round(inner) || H, inset: 0, below: 0, dock: 0, scale: 1, zoomed: false, vv: false, bad: true };
+      // iOS can briefly report zero height while still panned to a focused field.
+      // Keep the visible origin only to the extent that the layout actually has room for it.
+      var fallbackH = Math.round(inner) || H;
+      var fallbackTop = VP.typing && !zoomed ? Math.min(Math.max(0, Math.round(vv.offsetTop || 0)), Math.max(0, H - fallbackH)) : 0;
+      return { layoutH: H, top: fallbackTop, height: fallbackH, inset: fallbackTop, below: 0, dock: 0, scale: 1, zoomed: false, vv: false, bad: true };
     }
     VP.bad = false;
-    var inset = Math.max(0, Math.round(H - vv.height * scale));
+    var inset = Math.max(0, Math.round(H - vv.height * (zoomed ? scale : 1)));
     var top, height;
     if (!zoomed) { top = Math.max(0, Math.round(vv.offsetTop || 0)); height = Math.min(Math.round(vv.height), H); }
     else { height = H - inset; top = Math.min(Math.max(0, Math.round(vv.offsetTop || 0)), inset); }
@@ -10951,13 +10962,23 @@
     LR.frame = 0;
     var v = viewportFit(), de = document.documentElement;
     zoomCrumb(v);
+    // At 85% page scale a 16 CSS px field is only 13.6 px on screen. Set the
+    // resting size before focus and hold it through keyboard animations.
+    var vv = window.visualViewport;
+    if (vv && vv.scale > 0 && !vpTyping() && de && de.style && lrMatch('(any-pointer: coarse)')) {
+      var font = Math.ceil(16 / Math.min(1, Math.max(0.5, vv.scale)));
+      if (font !== LR.fieldFont) {
+        LR.fieldFont = font;
+        de.style.setProperty('--composer-field-size', font + 'px');
+      }
+    }
     // Written only when they change: a pinch or pan fires this every frame, and each write restyles the page.
     var box = v.top + '|' + v.height + '|' + v.dock, moved = box !== LR.box;
     if (moved && de && de.style && de.style.setProperty) {
       LR.box = box;
       de.style.setProperty('--vv-top', v.top + 'px'); de.style.setProperty('--vv-h', v.height + 'px'); de.style.setProperty('--vv-below', v.dock + 'px');
     }
-    var up = !!(v.vv && v.inset >= KB_UP_PX && vpTyping());
+    var up = !!((v.vv || (v.bad && v.top > 0)) && v.inset >= KB_UP_PX && vpTyping());
     if (de && de.classList) {
       de.classList.toggle('kb-up', up);
       // Standalone WebKit can keep its smaller viewport after a fold. Let CSS use the full
