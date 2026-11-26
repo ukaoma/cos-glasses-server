@@ -4569,7 +4569,7 @@ describe('QA 6.99.29 final: the Sessions reader', () => {
     pg.kit.loadQueue('claude', SID)
     await flush()
     const html = pg.els['session-queue']!.innerHTML
-    expect(html).toContain('1 follow-up queued.')
+    expect(html).toContain('1 queued follow-up')
     expect(html).toContain('the video one')
     expect(html).toContain('Not sent: its words, files or session changed.')
     expect(html).toContain('old one')

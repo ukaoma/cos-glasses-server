@@ -1098,3 +1098,7 @@ button.sx-gh[aria-expanded='false'] .chev { transform: rotate(-45deg); }
 #session-form.has-turn-files #session-send { display: inline-flex; justify-content: center; }
 #session-file-timing { margin: 0; font-size: 13px; color: var(--sub); }
 html.sx-frame.kb-up .sx-dock #session-files:has(#session-file-timing:not([hidden])) { max-height: 74px; }
+
+.sx-turn.user { border-inline-end: 3px solid var(--accent); }
+.sx-turn.assistant .who { letter-spacing: .06em; }
+#session-queue .sx-queue { border-inline-start: 3px solid var(--accent); padding-inline-start: 10px; }

@@ -2326,6 +2326,24 @@
       if (w) { if (w.textContent !== when) w.textContent = when; }
       else el.innerHTML = storyMarkup(text, when);
     }
+    var action = $('today-brief-action');
+    if (action) {
+      var active = TODAY.working || [];
+      // A review link must come from the actual session. A list summary can end halfway through a URL.
+      var line = active.length === 1 ? String(active[0].discussion_summary || '') : '';
+      var preview = /https?:\/\//i.test(line) && answerCitations(line, line.endsWith('…')).links.find(function (link) {
+        return /\.html?$/i.test(new URL(link.href).pathname);
+      });
+      var show = kind === 'brief' && TODAY.sessionsState === 'answered' && active.length > 0;
+      action.hidden = !show;
+      if (show) {
+        var key = active.length === 1 && splitSessionId(active[0].provider, active[0].session_id || active[0].id);
+        action.href = preview ? preview.href : key && key.id ? '#/sessions/' + encodeURIComponent(key.provider) + '/' + encodeURIComponent(key.id) : '#/sessions';
+        action.target = preview ? '_blank' : '_self';
+        action.rel = preview ? 'noopener noreferrer' : '';
+        action.textContent = preview ? 'Open HTML preview' : key && key.id ? 'Open ' + sessionTitle(active[0]) : 'View active sessions';
+      }
+    }
     storyHold(el);
   }
   // Every minute while Today is on screen: "Updated N min ago" moves on, and an unchanged Today asks again once its
@@ -5981,7 +5999,7 @@
         r.queueEditGone = true;
       }
       if (!waiting.length && !notSent.length) { box.innerHTML = ''; r.queueHtml = ''; return; }
-      var html = '<div class="sx-queue">' + (waiting.length ? '<p class="sx-queue-head">' + (waiting.length === 1 ? '1 follow-up queued. It sends when this session is available.' : waiting.length + ' follow-ups queued. They send in order when this session is available.') + '</p>' : '') +
+      var html = '<div class="sx-queue">' + (waiting.length ? '<p class="sx-queue-head">' + (waiting.length === 1 ? '1 queued follow-up' : waiting.length + ' queued follow-ups') + '</p>' : '') +
         waiting.map(function (t) {
           var manageable = canManageQueued(r, t);
           var why = sxQueueWhy(t);
@@ -7790,9 +7808,20 @@
     var seen = new Set(), chips = [];
     var pictures = new Set();
     var cited = new Set();
+    var artifact = '';
+    function artifactContent(title, type) {
+      return '<svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg><span><strong>' +
+        esc(title) + '</strong><small>' + esc(type) + '</small></span>';
+    }
     if (options.answerText) answerCitations(options.answerText, options.truncated).links.forEach(function (link) {
       if (cited.has(link.href)) return;
       cited.add(link.href);
+      var path = new URL(link.href).pathname;
+      if (!artifact && t.previewsOff !== true && /\.html?$/i.test(path)) {
+        var title = link.label === link.href ? path.split('/').pop() : link.label;
+        artifact = '<a class="reply-artifact" href="' + esc(link.href) + '" target="_blank" rel="noopener noreferrer">' +
+          artifactContent(title, 'HTML preview · ' + link.host) + '</a>';
+      }
       chips.push('<li class="reply-source-linked"><a class="reply-source-preview" href="' + esc(link.href) +
         '" target="_blank" rel="noopener noreferrer"><span>' + esc(link.label === link.href ? link.host : link.label + ' · ' + link.host) + '</span></a></li>');
     });
@@ -7811,6 +7840,9 @@
       if (!preview && !attachment) { chips.push('<li>' + esc(label) + '</li>'); return; }
       var action = preview ? 'data-action="open-reply-source" data-reply-preview="' + esc(JSON.stringify({ preview: preview, owner: owner })) + '"' :
         'data-msg="att-open" data-href="' + esc(attachment) + '"';
+      if (!artifact && !options.session && preview && preview.kind === 'html') {
+        artifact = '<button type="button" class="reply-artifact" ' + action + '>' + artifactContent(label, 'HTML preview') + '</button>';
+      }
       chips.push('<li class="reply-source-linked"><button type="button" class="reply-source-preview" ' + action + ' aria-label="' + esc('Open ' + label) + '">' +
         '<svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg><span>' + esc(label) + '</span></button></li>');
     });
@@ -7818,7 +7850,7 @@
       return { id: id, tool: 'Image', index: index + 1, total: pictures.size, state: 'available' };
     });
     var gallery = images.length ? readerToolsHtml({ toolImages: images }, false) : '';
-    var html = chips.length ? '<details class="reply-sources"' + (options.truncated ? ' data-sources-full' : '') + (options.inspect && t.previewsOff !== true ? ' data-load-reply-sources' : '') +
+    var html = chips.length ? artifact + '<details class="reply-sources"' + (options.truncated ? ' data-sources-full' : '') + (options.inspect && t.previewsOff !== true ? ' data-load-reply-sources' : '') +
       '><summary>Sources</summary><ul class="reply-source-list" role="list" aria-label="Reply sources">' + chips.join('') + '</ul>' + gallery + '</details>' : '';
     var card = t.previewsOff !== true && t.resultCard;
     if (card && card.kind === 'file') {

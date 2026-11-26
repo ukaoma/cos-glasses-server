@@ -59,6 +59,17 @@ describe('Control Web reply evidence', () => {
     expect(drawer).not.toContain('Search completed')
   })
 
+  it('promotes one real HTML artifact above Sources, respecting clipping and previews off', () => {
+    const ui = setup(), url = 'https://review.example/design.html'
+    const options = { answerText: '[Folded view](' + url + ') and ' + url }
+    const html = ui.replyExtrasHtml({}, options)
+    expect(html.match(/class="reply-artifact"/g)).toHaveLength(1)
+    expect(html.indexOf('reply-artifact')).toBeLessThan(html.indexOf('reply-sources'))
+    expect(html).toContain('Folded view</strong>')
+    expect(ui.replyExtrasHtml({ previewsOff: true }, options)).not.toContain('reply-artifact')
+    expect(ui.replyExtrasHtml({}, { answerText: url, truncated: true })).not.toContain('reply-artifact')
+  })
+
   it('opens a bare tailnet preview inline in Sessions and Messages while preserving surrounding text', () => {
     const { sxMd, md } = new Function(region(app, '  function esc(s)', '  var WORDS = [') +
       region(app, '  function sxInline(s)', '  // YOU and ASSISTANT') + 'return {sxMd, md};')()

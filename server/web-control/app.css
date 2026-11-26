@@ -6,6 +6,15 @@
 @font-face { font-family: 'Fraunces'; src: url('/control/fonts/Fraunces.ttf') format('truetype'); font-weight: 400 700; font-style: normal; font-display: swap; }
 @font-face { font-family: 'JetBrains Mono'; src: url('/control/fonts/JetBrainsMono.ttf') format('truetype'); font-weight: 400 600; font-style: normal; font-display: swap; }
 
+#today-story .story-lead { font-weight: 600; }
+.brief-action:not([hidden]) { display: inline-flex; align-items: center; width: fit-content; min-height: 44px; max-width: 100%; overflow-wrap: anywhere; color: var(--accent); text-underline-offset: 3px; font-weight: 600; }
+.reply-artifact { display: flex; align-items: center; gap: 10px; margin-block: 10px; padding: 10px 12px; width: fit-content; max-width: 100%; min-height: 44px; border: 1px solid var(--btn-border); border-radius: 10px; background: var(--panel); color: var(--ink); font: inherit; text-align: start; text-decoration: none; }
+.reply-artifact .icon { width: 20px; height: 20px; flex: none; color: var(--accent); }
+.reply-artifact span { min-width: 0; overflow-wrap: anywhere; }
+.reply-artifact strong, .reply-artifact small { display: block; }
+.reply-artifact small { color: var(--sub); }
+
+
 :root {
   --sent-bubble-fill: color-mix(in srgb, var(--gold) 22%, var(--panel));
   --sent-bubble-edge: color-mix(in srgb, var(--gold) 35%, transparent);
