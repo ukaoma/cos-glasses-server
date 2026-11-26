@@ -1102,3 +1102,17 @@ html.sx-frame.kb-up .sx-dock #session-files:has(#session-file-timing:not([hidden
 .sx-turn.user { border-inline-end: 3px solid var(--accent); }
 .sx-turn.assistant .who { letter-spacing: .06em; }
 #session-queue .sx-queue { border-inline-start: 3px solid var(--accent); padding-inline-start: 10px; }
+
+/* Keep the action row visible alongside a draft and an attachment while typing.
+   Files and long drafts scroll inside their own rows on short keyboards. */
+@media (any-pointer: coarse) {
+  html.sx-frame.kb-up .sx-docked:has(#session-form.has-turn-files) .sx-body {
+    min-height: min(var(--sx-floor), max(0px, calc(var(--vv-h, 600px) - 270px)));
+  }
+  html.sx-frame.kb-up .sx-docked #session-form.has-turn-files #session-files {
+    max-height: var(--rail-hit, 52px);
+  }
+  html.sx-frame.kb-up .sx-docked #session-form.has-turn-files #session-input {
+    max-height: max(44px, min(4.5em, calc(var(--vv-h, 600px) * 0.17)));
+  }
+}
