@@ -31,6 +31,17 @@ async function serve(opts: { file?: () => unknown; enabled?: boolean; thumb?: un
 const url = (part: string, q = '') => `/preview/agent-sessions/claude/session/${ID}/content?part=${part}${q}`
 
 describe('preview routes', () => {
+  it('opens the sandboxed review when an image thumbnail briefly occupied its read slot', async () => {
+    let reads = 0
+    const s = await serve({ file: () => ++reads === 1 ? { status: 'busy' } : ok('review.html', 'html', '<h1>Gallery</h1>') })
+    try {
+      const r = await fetch(s.base + url('html'))
+      expect(r.status).toBe(200)
+      expect(r.headers.get('content-security-policy')).toBe(HTML_SAFE_CSP)
+      expect(await r.text()).toContain('<h1>Gallery</h1>')
+      expect(reads).toBe(2)
+    } finally { s.close() }
+  })
   it('previews off answers 403 before anything is read, for meta and every part', async () => {
     const s = await serve({ enabled: false, file: () => ok('a.md', 'markdown', '# a') })
     for (const path of [`/preview/agent-sessions/claude/session/${ID}/meta`, url('raw'), url('text'), url('thumb')]) {

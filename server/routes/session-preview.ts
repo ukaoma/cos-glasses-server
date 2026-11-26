@@ -12,6 +12,7 @@
  * Every refusal or failure but a missing id logs one line (`logPreviewRefusal`): reason code, provider, part, kind.
  */
 import { Router, type Request, type Response } from 'express'
+import { setTimeout as delay } from 'node:timers/promises'
 import { agentSessionOutputImages } from '../lib/agent-session-output-images.js'
 import { sessionFilesSetting } from '../lib/session-files-setting.js'
 import { previewFoldersSetting, folderDisplay, type PreviewFoldersStore } from '../lib/preview-folders-setting.js'
@@ -125,7 +126,18 @@ export function createSessionPreviewRouter(deps: SessionPreviewDeps = {}): Route
     if (!PREVIEW_PARTS.includes(part)) { answer(res, 400, 'preview_part', at); return }
     at.part = part
     try {
-      const found = await previews.previewFile(g.provider, g.sessionId, g.id)
+      let found = await previews.previewFile(g.provider, g.sessionId, g.id)
+      // The sandboxed page navigates directly and cannot use the card fetcher's
+      // retry handler. Give visible HTML a chance to load as thumbnails finish.
+      if (found.status === 'busy' && (part === 'html' || part === 'html-run')) {
+        for (const ms of [100, 250, 500, 1000, 2000]) {
+          await delay(ms)
+          if (res.destroyed) return
+          if (!enabled()) { answer(res, 403, 'previews_off', at); return }
+          found = await previews.previewFile(g.provider, g.sessionId, g.id)
+          if (found.status !== 'busy') break
+        }
+      }
       if (found.status !== 'ok') { refuse(res, found.status, { ...at, detail: found.reason }); return }
       at.kind = found.kind
       if (!partsFor(found.kind, found.name).includes(part)) { answer(res, 400, 'preview_part', at); return }

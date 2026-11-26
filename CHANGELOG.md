@@ -1,3 +1,7 @@
+## 7.0.87
+
+Opening an HTML review waits briefly when image thumbnails are loading.
+
 ## 7.0.86
 
 Sessions opens local HTML reviews and visual files referenced by path in assistant replies. Linked images show thumbnails in the conversation.
