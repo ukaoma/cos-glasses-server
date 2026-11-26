@@ -333,6 +333,14 @@ describe('POST .../queued-turns with attachmentIds', () => {
     expect(JSON.stringify(list)).not.toContain(M1)
   })
 
+  it('returns only display names on the queued file receipt', async () => {
+    await startQueue(fakeStore().store)
+    await park({ clientTurnId: 'ct-files-receipt', attachmentIds: [M1, M2] })
+    const list = await (await fetch(`${qBase}/api/agent-sessions/claude/${qThread}/queued-turns`)).json() as any
+    expect(list.turns[0].attachmentNames).toEqual(['Screenshot 2026-11-07.png', 'notes.pdf'])
+    expect(JSON.stringify(list)).not.toContain('/Users/')
+  })
+
   it('without files the row is the old row: no attachmentIds key, no attachments count, store never touched', async () => {
     await startQueue(untouchable)
     expect((await park({ clientTurnId: 'ct-park-0002' })).status).toBe(202)

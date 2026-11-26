@@ -1,3 +1,7 @@
+## 7.0.84
+
+Sessions shows Send with file or Queue with file for attached drafts, with a turn-end hint while busy. Uploaded files and draft text can return after a tab reload. File names appear in queue entries and on the delivered message in the transcript.
+
 ## 7.0.83
 
 On touch screens, the Sessions reply field includes a paperclip in the compact composer and while the keyboard is open. Choose photos or files from the same picker used in the expanded composer.

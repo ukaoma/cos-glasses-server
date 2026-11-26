@@ -1,3 +1,4 @@
+import { fileReceipt, fileReceiptName } from '../lib/turn-file-receipt.js'
 // Routes and drainer for turns spoken at a busy thread.
 //
 // WHY THE DRAINER CALLS THE SERVER'S OWN ROUTES OVER LOOPBACK, which looks odd until
@@ -177,6 +178,7 @@ export function publicRow(turn: QueuedThreadTurn, position: number): Record<stri
     ...(turn.requirePasskey && turn.deliveryState ? { deliveryState: turn.deliveryState } : {}),
     ...(turn.reason === 'passkey_required' ? { reasonCopy: queuedTurnReasonCopy(turn.reason) } : {}),
     owner: 'cos',
+    ...(turn.attachmentNames?.length ? { attachmentNames: turn.attachmentNames } : {}),
     preview: turn.prompt.length > 80 ? `${turn.prompt.slice(0, 79)}…` : turn.prompt,
     ...(turn.reason ? { reason: turn.reason } : {}),
     ...(turn.settledAt ? { settledAt: turn.settledAt } : {}),
@@ -951,10 +953,12 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
 
     // 11/07: every file must be readable now, and is kept past the 4 hour staged TTL while the turn waits. A file
     // that is gone refuses the park here, where the words are still in the box, never later at the drain.
+    let attachmentNames: string[] = []
     if (attach.ids.length > 0) {
       const store = deps.turnAttachmentStore ?? defaultTurnAttachmentStore()
       const kept = await keepTurnAttachments(attach.ids, `session-turn:${clientTurnId}`, store)
       if (!kept.ok) return res.status(409).json({ error: kept.code, attachmentError: kept.code, reasonCopy: TURN_ATTACHMENT_COPY[kept.code] })
+      attachmentNames = kept.names
     }
 
     const now = deps.now()
@@ -966,7 +970,7 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
       ...(continueNoteAcknowledged(req.headers[CONTINUE_NOTE_HEADER]) ? { continueNoteAck: true as const } : {}),
       // X1 (7.0.38): the Send anyway mark rides with the row to its drain, and only on words that need it.
       ...(sendAnyway && isTurnEndAnswerPrompt(prompt) ? { turnEndSendAnyway: true as const } : {}),
-      ...(attach.ids.length > 0 ? { attachmentIds: attach.ids } : {}),
+      ...(attach.ids.length > 0 ? { attachmentIds: attach.ids, attachmentNames } : {}),
     }
 
     // Held in memory with the words' hash, sealed to this provider, thread and these files (each id
@@ -1086,7 +1090,7 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
       queuedAt: now, status: 'waiting', attempts: 0,
       ...(original.continueNoteAck === true ? { continueNoteAck: true as const } : {}),
       // 11/07: Send again sends the same files; the turns route refuses it there if one has gone.
-      ...(Array.isArray(original.attachmentIds) && original.attachmentIds.length > 0 ? { attachmentIds: [...original.attachmentIds] } : {}),
+      ...(Array.isArray(original.attachmentIds) && original.attachmentIds.length > 0 ? { attachmentIds: [...original.attachmentIds], attachmentNames: original.attachmentNames } : {}),
       resendOf: original.clientTurnId,
     }
     const admitted = admitToQueue(queue, copy)
@@ -1160,9 +1164,11 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
           // G2 authority Tier 1: the lens and the web show (and edit) the words, never the verify footer.
           const plain = plainQueueText(row)
           const text = plain === null ? null : stripG2TurnFooter(plain).text
+          const files = text && fileReceipt(text) || null
+          const words = files ? files.words : text
           return { clientTurnId: `codex-native:${row.id}`, status: 'waiting', position, queuedAt: 0,
-            attempts: 0, preview: text?.slice(0, 80) ?? 'Message with attachments · manage in Codex',
-            ...(text !== null ? { prompt: text } : {}), editable: text !== null, owner: 'codex' }
+            attempts: 0, preview: words?.slice(0, 80) ?? 'Message with attachments · manage in Codex',
+            ...(words !== null ? { prompt: words } : {}), ...(files ? { attachmentNames: files.names, attachments: files.names.length } : {}), editable: words !== null, owner: 'codex' }
         })
       } catch { return res.status(503).json({ error: 'native_queue_unavailable' }) }
     }
@@ -1171,10 +1177,19 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
     const first = current.find(t => t.status === 'waiting')
     const reason = first && !current.some(t => t.status === 'delivering') ? manualSteerGate(deps, provider, threadId, first) : null
     const steerable = reason && midTurnAvailabilityFor(deps, provider, threadId, reason)?.available === true
-    return res.json({ turns: [...native, ...current.map(t => ({
-      ...publicRow(t, queuePosition(current, t.clientTurnId) + native.length),
-      ...(t === first && steerable ? { steerable: true } : {}),
-    }))] })
+    const rows = current.map(t => {
+      const row = publicRow(t, queuePosition(current, t.clientTurnId) + native.length)
+      if (t === first && steerable) row.steerable = true
+      // Older queue rows predate stored names. Use only metadata from files already on this turn.
+      if (t.status === 'waiting' && t.attachmentIds?.length && !t.attachmentNames?.length) {
+        try {
+          const store = deps.turnAttachmentStore ?? defaultTurnAttachmentStore()
+          row.attachmentNames = t.attachmentIds.map(id => fileReceiptName(store.resolveUsable(id).record.ref.label || 'File'))
+        } catch { /* An expired upload still has its original attachment count. */ }
+      }
+      return row
+    })
+    return res.json({ turns: [...native, ...rows] })
   })
 
   // Atomic replacement: no cancel-and-requeue window, and the slot is retained.
@@ -1195,14 +1210,27 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
       try {
         // G2 authority Tier 1: the edit replaces the text in the Codex app's own queue, so it is a
         // delivery of its own, under an id minted here (the native row id is not ours).
-        let sent = prompt
-        if (deps.provenance) {
-          const verdict = deps.provenance.originOf(req)
-          const editId = `cnedit-${randomBytes(12).toString('hex')}`
-          sent = deps.provenance.footed(prompt, editId, verdict, provider)
-          deps.provenance.record({ turnId: editId, prompt, verdict, provider, sessionId: threadId, via: 'codex-native-edit' })
+        const nativeQueue = deps.nativeQueue ?? nativeQueueControl
+        const nativeId = id.slice(13)
+        let words = prompt
+        let withFiles = false
+        if (req.body.keepFiles === true) {
+          const existing = (await nativeQueue.list(threadId)).find(row => row.id === nativeId)
+          const raw = existing && plainQueueText(existing)
+          const receipt = raw && fileReceipt(stripG2TurnFooter(raw).text)
+          if (!receipt || receipt.words !== req.body.expectedPrompt) return res.status(409).json({ error: 'queue_changed' })
+          words += receipt.appendix
+          withFiles = true
         }
-        await (deps.nativeQueue ?? nativeQueueControl).update(threadId, id.slice(13), sent)
+        let sent = words
+        if (deps.provenance) {
+          const origin = deps.provenance.originOf(req)
+          const verdict = withFiles ? unvouched(origin, 'retained_native_files') : origin
+          const editId = `cnedit-${randomBytes(12).toString('hex')}`
+          sent = deps.provenance.footed(words, editId, verdict, provider)
+          deps.provenance.record({ turnId: editId, prompt: words, verdict, provider, sessionId: threadId, via: 'codex-native-edit' })
+        }
+        await nativeQueue.update(threadId, nativeId, sent)
         return res.json({ updated: true })
       } catch { return res.status(409).json({ error: 'queue_edit_unconfirmed' }) }
     }

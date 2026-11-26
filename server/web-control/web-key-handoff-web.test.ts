@@ -1405,7 +1405,7 @@ describe('7.0.51 item 3: what the plain Send parks, holds, wraps or asks about i
     expect(settle.split('phoneBusyPaint(r)').length - 1).toBe(1)
     expect(settle.indexOf('r.live.working = working;')).toBeLessThan(settle.indexOf('phoneBusyPaint(r)'))
     expect(settle).toContain("if (was !== working && typeof phoneBusyPaint === 'function') phoneBusyPaint(r);")
-    expect(APP.split('phoneBusyPaint(').length - 1).toBe(2)   // the definition and that one call
+    expect(APP).toContain("if (st === 'none' && form.classList.contains('has-turn-files')) phoneBusyPaint(r);")
   })
   it('a reader at least 560 px wide puts the request beside the conversation; a narrower one keeps it above the words', async () => {
     for (const [w, beside] of [[560, true], [1000, true], [559, false], [470, false]] as const) {

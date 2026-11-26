@@ -39,12 +39,15 @@ for (const engine of [webkit, chromium]) {
     const attachmentId = 'm_0123456789abcdef01234567';
     const handoffs = [];
     let signedMessages = false;
+    let fileReceiptPhase = 'draft';
+    let busyFileSession = true;
+    let uploads = 0;
     let probes = 0;
     await context.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin === signerOrigin) return route.fulfill({ contentType: 'text/plain', body: 'Fixture signer' });
       if (url.origin !== origin) return route.abort();
-      if (signedMessages && url.pathname === '/api/health') return route.fulfill({ json: { status: 'ok', webKeySigner: 1 } });
+      if (signedMessages && url.pathname === '/api/health') return route.fulfill({ json: { ...responses['/api/health'], webKeySigner: 1 } });
       if (signedMessages && url.pathname === '/api/web-key/status') return route.fulfill({ json: { ok: true, activeKeys: 1 } });
       if (signedMessages && url.pathname === '/api/web-key/handoff') {
         handoffs.push(route.request().postDataJSON());
@@ -54,13 +57,14 @@ for (const engine of [webkit, chromium]) {
         return route.fulfill({ status: 201, json: { ok: true, signerUrl: signerOrigin + '/#h=' + 'a'.repeat(24), returnTag: 'b'.repeat(24) } });
       }
       if (url.pathname === '/api/media/file') {
-        assert.equal(route.request().headers()['x-cos-filename'], 'review.txt');
+        uploads++;
+        assert.equal(route.request().headers()['x-cos-filename'], 'review.png');
         return route.fulfill({ status: 201, json: { attachment: { id: attachmentId } } });
       }
       if (url.pathname.endsWith('/attachability')) {
         probes++;
         const queue = url.pathname.includes('/codex/');
-        return route.fulfill({ json: { attachable: true, ownerCount: signedMessages ? 0 : 1, ...(queue ? { delivery: 'codex_queue' } : {}) } });
+        return route.fulfill({ json: { attachable: true, ownerCount: signedMessages ? 0 : 1, ...(queue && busyFileSession ? { delivery: 'codex_queue' } : {}) } });
       }
       if (url.pathname.endsWith('/attach') && route.request().method() === 'POST') {
         return route.fulfill({ status: 201, json: { attached: true, bindingId: 'fixture', epoch: 1 } });
@@ -70,6 +74,15 @@ for (const engine of [webkit, chromium]) {
         submissions.push(turn.prompt);
         submittedFiles.push(turn.attachmentIds || []);
         return route.fulfill({ json: { outcome: 'queued' } });
+      }
+      if (url.pathname === '/api/agent-sessions/codex/fold-fixture/queued-turns') {
+        const turns = fileReceiptPhase === 'queued' ? [{ owner: 'codex', status: 'waiting', position: 0,
+          preview: 'Queue once', attachmentNames: ['review.png'] }] : [];
+        return route.fulfill({ json: { turns } });
+      }
+      if (url.pathname === '/api/agent-sessions/codex/fold-fixture') {
+        return route.fulfill({ json: { ...session, provider: 'codex', recent_turns: fileReceiptPhase === 'delivered'
+          ? [{ role: 'user', text: 'Queue once', receivedFiles: ['review.png'] }] : session.recent_turns } });
       }
       if (url.pathname.startsWith('/api/')) return route.fulfill({ json: responses[url.pathname] || {} });
       if (!url.pathname.startsWith('/control/')) return route.fulfill({ status: 404 });
@@ -195,15 +208,45 @@ for (const engine of [webkit, chromium]) {
           document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
       }), 'Keyboard-open paperclip receives taps at width ' + width);
     }
+    signedMessages = true;
+    await page.reload();
+    await page.getByRole('button', { name: /Queue with passkey/ }).waitFor();
+    await field.fill('Queue once');
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), picker.tap()]);
-    await chooser.setFiles({ name: 'review.txt', mimeType: 'text/plain', buffer: Buffer.from('fold fixture') });
+    await chooser.setFiles({ name: 'review.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yafkAAAAASUVORK5CYII=', 'base64') });
+    await page.locator('#session-files .cc-chip.ready').waitFor();
+    await page.getByRole('button', { name: 'Queue with file', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: /Queue with passkey/ }).isVisible(), false);
+    const away = await context.newPage();
+    await away.bringToFront();
+    await page.setViewportSize({ width: 1119, height: 787 });
+    await page.bringToFront();
+    await away.close();
+    await page.reload();
     await page.locator('#session-files .cc-chip.ready').waitFor();
     assert.equal(await field.inputValue(), 'Queue once');
+    assert.equal(uploads, 1);
+    busyFileSession = false;
+    await page.reload();
+    await page.getByRole('button', { name: 'Send with file', exact: true }).waitFor();
+    busyFileSession = true;
+    await page.reload();
+    await page.getByRole('button', { name: 'Queue with file', exact: true }).waitFor();
+    await page.getByText('Delivers when the current turn ends.', {exact:true}).waitFor();
+    fileReceiptPhase = 'queued';
     await page.locator('#session-send').click();
     await page.waitForFunction(() => document.getElementById('session-input').value === '');
     assert.deepEqual(submissions, [draft, 'Queue once']);
     assert.equal(await confirm.count(), 0);
     assert.deepEqual(submittedFiles, [[], [attachmentId]]);
+    await page.reload();
+    await page.locator('#session-queue').getByText('review.png', {exact:true}).waitFor();
+    assert.equal(await page.getByText('Delivered · review.png', {exact:true}).count(), 0);
+    assert.equal(await page.locator('#session-files .cc-chip.ready').count(), 0);
+    fileReceiptPhase = 'delivered';
+    await page.reload();
+    await page.locator('#session-turns').getByText('Delivered · review.png', {exact:true}).waitFor();
+    assert.equal(uploads, 1);
     // Start a fresh reader so it learns the enrolled-phone capability during normal boot.
     signedMessages = true;
     await page.goto('about:blank');

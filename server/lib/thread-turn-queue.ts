@@ -130,6 +130,7 @@ export interface QueuedThreadTurn {
    * the words alone, so the pending row and its preview never show a path. Absent on a turn without files.
    */
   attachmentIds?: string[]
+  attachmentNames?: string[]
   /**
    * 2026-11-11 (S1, Miles's note held 08:01): WHY a `waiting` row is held, as a short code the drain decided, and
    * since when that code has held (epoch ms). Written only when the code CHANGES, never per sweep, so a held row

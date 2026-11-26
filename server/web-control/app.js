@@ -5904,6 +5904,9 @@
     });
   }
   // Control's queue line for a parked turn (Models.swift 1655): Next, 2nd in line, 3rd in line.
+  function sxReceiptFiles(names) {
+    return Array.isArray(names) ? names.join(' · ') : '';
+  }
   function sxQueueLine(t) {
     var p = Number(t.position);
     if (!(p >= 0)) return 'Waiting';
@@ -5955,14 +5958,16 @@
         waiting.map(function (t) {
           var manageable = canManageQueued(r, t);
           var why = sxQueueWhy(t);
-          if (t.steerable && t.attachments) why = t.attachments === 1 ? '1 file attached.' : t.attachments + ' files attached.';
+          if (!t.attachmentNames && t.attachments && !why) why = t.attachments === 1 ? '1 file attached.' : t.attachments + ' files attached.';
           function action(name, label) {
             return '<button type="button" class="cx-btn quiet" data-action="' + name + '" data-turn-key="' + esc(t.clientTurnId) + '">' + label + '</button>';
           }
           if (t.owner === 'codex') why = 'Use Codex on your Mac to steer this message.';
+          var filenames = sxReceiptFiles(t.attachmentNames);
           var actions = manageable ? (t.steerable ? action('steer-queued', 'Steer') : '') +
             (t.editable && typeof t.prompt === 'string' ? action('edit-queued', 'Edit') : '') + action('unqueue', 'Cancel') : '';
           return '<div class="sx-queue-row"><span class="sx-queue-state">' + esc(sxQueueLine(t)) + '</span><span class="sx-queue-text">' + esc(t.preview || t.prompt || 'Message') +
+            (filenames ? '<span class="sx-queue-reason">' + esc(filenames) + '</span>' : '') +
             (why ? '<span class="sx-queue-reason">' + esc(why) + '</span>' : '') + '</span>' +
             (actions ? '<span class="sx-queue-actions">' + actions + '</span>' : '') + '</div>';
         }).join('') +
@@ -6112,7 +6117,7 @@
   function sxRepaint(r) {
     sxSettle(r);
     if (r.view) { if (typeof r.view.stateChanged === 'function') r.view.stateChanged(r); else r.view.verdict(r); return; }
-    if (state.reading === r) { paintActivity(r); renderVerdict(r); }
+    if (state.reading === r) { paintActivity(r); renderVerdict(r); if (typeof paintSessionFileAction === 'function') paintSessionFileAction(r); }
   }
   function sessionStatus(text, kind, actionHtml) {
     var el = $('session-status'); if (!el) return;
@@ -6136,6 +6141,7 @@
     var r = state.reading, input = $('session-input');
     if (!r || !input) return;
     var k = unsentKey(r.provider, r.id);
+    if (typeof saveSessionFileDraft === 'function' && READER_FILES) saveSessionFileDraft(r, READER_FILES[r.provider + '|' + r.id]);
     if (input.value.trim()) SX_UNSENT[k] = input.value; else delete SX_UNSENT[k];
   }
   function unsentRestore(r) {
@@ -6188,7 +6194,7 @@
   }
   function heldBubble(key) { return document.querySelector('#session-turns .turn.pending[data-held-key="' + key.replace(/[^A-Za-z0-9_-]/g, '') + '"]'); }
   function renderHeld(r) {
-    r.held.forEach(function (h) { if (!h.cancelled && !heldBubble(h.key)) showPendingTurn(h.text, 'sends after this reply', h.key); });
+    r.held.forEach(function (h) { if (!h.cancelled && !heldBubble(h.key)) showPendingTurn(h.text, h.files && h.files.length ? 'queued · ' + h.files.map(function (f) { return f.name; }).join(' · ') : 'sends after this reply', h.key); });
   }
 
   // Where the send path below reports: the reader's own page by default. Today's overlay (panes/today-actions.js)
@@ -6214,14 +6220,51 @@
   var READER_FILES = {};
   function readerKit() { var c = window.COSWeb && window.COSWeb.cosChat; return c && c.attach ? c.attach : null; }
   function readerFilesOn() { var k = readerKit(); return !!(k && k.turnFiles() > 0 && state.reading); }
+  // Save only references to completed uploads in this tab. The stable turn key makes
+  // a retry after a reload the same submission, even if the response was lost.
+  function saveSessionFileDraft(r, box) {
+    var input = $('session-input');
+    if (!box) return;
+    var key = 'cos.session.file-draft.' + unsentKey(r.provider, r.id);
+    try {
+      if (!box.atts.length || box.atts.some(function (f) { return f.state !== 'ready'; })) { sessionStorage.removeItem(key); return; }
+      if (!input || state.reading !== r) return;
+      var refs = box.atts.map(function (f) { return { mediaId: f.mediaId, name: f.name, size: f.size, kind: f.kind, mime: f.mime, keptAt: f.keptAt }; });
+      var draft = draftFor(input.value.trim(), r, refs.map(function (f) { return f.mediaId; }));
+      sessionStorage.setItem(key, JSON.stringify({ text: input.value, turnKey: draft.key, files: refs }));
+    } catch (_e) { /* The in-memory draft still works when tab storage is unavailable. */ }
+  }
+  function restoreSessionFileDraft(r, kit, box) {
+    var key = 'cos.session.file-draft.' + unsentKey(r.provider, r.id), input = $('session-input');
+    if (!input || state.reading !== r) return;
+    try {
+      var saved = JSON.parse(sessionStorage.getItem(key) || 'null');
+      if (!saved || typeof saved.text !== 'string' || !Array.isArray(saved.files) || saved.files.length > kit.max) return;
+      if (input.value && input.value !== saved.text) return;
+      if (!input.value) { input.value = saved.text; autoGrow(input); }
+      if (!saved.files.every(function (f) { return f && f.mediaId && f.keptAt > Date.now() - HELD_FILE_KEEP_MS; })) {
+        sessionStorage.removeItem(key); sessionStatus('Your draft is back. Attach the expired files again.', 'error'); return;
+      }
+      r.draft = { key: saved.turnKey, text: saved.text.trim(), ids: saved.files.map(function (f) { return f.mediaId; }) };
+      kit.restore(box, saved.files);
+    } catch (_e) { /* Tab restoration is best effort. */ }
+  }
   function readerBox(r) {
     var kit = readerKit(); if (!kit || !r) return null;
     var key = r.provider + '|' + r.id;
-    if (!READER_FILES[key]) READER_FILES[key] = kit.box({
-      changed: function (box) { if (state.reading && READER_FILES[state.reading.provider + '|' + state.reading.id] === box) paintReaderFiles(); },
-      removed: function () { sessionStatus(''); },
-      signedOut: function () { sessionStatus('This browser was signed out. Your message and files are kept. Sign in, then tap Retry on each file.', 'error'); }
-    }, { anyBytes: kit.turnFileBytes() });
+    if (!READER_FILES[key]) {
+      READER_FILES[key] = kit.box({
+        changed: function (box) {
+          var active = state.reading;
+          var visible = active && READER_FILES[active.provider + '|' + active.id] === box;
+          saveSessionFileDraft(visible ? active : r, box);
+          if (visible) paintReaderFiles();
+        },
+        removed: function () { sessionStatus(''); },
+        signedOut: function () { sessionStatus('This browser was signed out. Your message and files are kept. Sign in, then tap Retry on each file.', 'error'); }
+      }, { anyBytes: kit.turnFileBytes() });
+      restoreSessionFileDraft(r, kit, READER_FILES[key]);
+    }
     if (!READER_FILES[key].anyBytes && !READER_FILES[key].atts.length && kit.turnFileBytes()) READER_FILES[key].anyBytes = kit.turnFileBytes();
     return READER_FILES[key];
   }
@@ -6236,6 +6279,20 @@
     if (!kit || !box || !box.atts.length) return 'none';
     return kit.pending(box) ? 'waiting' : kit.failed(box) ? 'failed' : 'ready';
   }
+  function paintSessionFileAction(r) {
+    var form = $('session-form'), send = $('session-send'), box = READER_FILES[r.provider + '|' + r.id];
+    if (!form || !send || state.reading !== r) return;
+    var st = readerFilesState(box), files = st !== 'none';
+    var busy = !!((r.live && r.live.working) || (r.gate && r.gate.busy) || (r.verdict && r.verdict.reason === 'native_target_busy'));
+    form.classList.toggle('has-turn-files', files);
+    var timing = $('session-file-timing');
+    if (timing) timing.hidden = !(files && busy);
+    if (files) {
+      var suffix = box.atts.length === 1 ? ' with file' : ' with files';
+      send.textContent = st === 'waiting' ? 'Uploading' : (busy ? 'Queue' : 'Send') + suffix;
+      if (!r.sending) send.disabled = st === 'waiting';
+    }
+  }
   function paintReaderFiles() {
     var kit = readerKit(), r = state.reading, slot = $('session-clip'), list = $('session-files');
     if (!slot || !list) return;
@@ -6244,7 +6301,7 @@
     if (slot.getAttribute('data-mode') !== mode) { slot.innerHTML = kit.cameraHtml('data-sx-file') + kit.clipHtml('data-sx-file', { any: box.anyBytes }); slot.setAttribute('data-mode', mode); }
     Array.prototype.forEach.call(slot.querySelectorAll('.cc-attach'), function (l) { l.classList.toggle('full', full); });
     Array.prototype.forEach.call(slot.querySelectorAll('[data-sx-file]'), function (i) { i.disabled = full || !!r.sending; });
-    list.innerHTML = kit.chipsHtml(box, 'data-action') + (box.atts.length ? '<p class="att-limit">' + esc(kit.limitLine(box)) + '</p>' : '');
+    list.innerHTML = (box.atts.length ? '<p id="session-file-timing" hidden>Delivers when the current turn ends.</p>' : '') + kit.chipsHtml(box, 'data-action') + (box.atts.length ? '<p class="att-limit">' + esc(kit.limitLine(box)) + '</p>' : '');
     list.classList.toggle('hidden', !box.atts.length);
     // QA 7.0.0: the "Working right now" note depends on whether files go with the message (sxParkLine).
     if (r && r.verdict) renderVerdict(r);
@@ -6254,6 +6311,9 @@
     var send = $('session-send'), forkBtn = form.querySelector('[data-action="fork-session"]');
     if (send) { send.disabled = st === 'waiting'; send.textContent = st === 'waiting' ? 'Uploading' : 'Send'; }
     if (forkBtn) forkBtn.disabled = st === 'waiting';
+    // Removing the last chip restores the eligible text-only passkey action.
+    if (st === 'none' && form.classList.contains('has-turn-files')) phoneBusyPaint(r);
+    paintSessionFileAction(r);
   }
   function addReaderFiles(list) {
     var kit = readerKit(), r = state.reading; if (!kit || !r || !readerFilesOn() || !list || !list.length) return;
@@ -6272,6 +6332,9 @@
     if (!went || !went.length) return;
     r.held.forEach(function (h) { if (!h.files && h.text === text && (h.ids || []).join(',') === ids.join(',')) h.files = went; });
     saveHeld(r);
+    var entry = r.held.find(function (h) { return h.text === text && (h.ids || []).join(',') === ids.join(','); });
+    var bubble = entry && heldBubble(entry.key);
+    if (bubble) bubble.querySelector('.who').textContent = 'You, queued · ' + went.map(function (f) { return f.name; }).join(' · ');
   }
   // The Mac keeps a file no turn took for 4 hours (lib/turn-file-store.ts, and the media store's own rule); this
   // trusts a file for 5 minutes less. Past that it says the file has gone rather than offer one the send would refuse.
@@ -6303,7 +6366,9 @@
     if (fst === 'waiting') { sessionStatus('A file is still uploading. ' + (fork ? 'Fork' : 'Send') + ' when it finishes.'); return; }
     if (fst === 'failed') { sessionStatus('A file did not upload. Retry it or remove it.', 'error'); return; }
     var fileIds = fst === 'ready' ? readerKit().ids(fb) : [];
-    if (fileIds.length && !fork) opts = Object.assign({}, opts || {}, { attachmentIds: fileIds });
+    if (fileIds.length && !fork) opts = Object.assign({}, opts || {}, {
+      attachmentIds: fileIds, fileNames: fb.atts.filter(function (f) { return fileIds.indexOf(f.mediaId) >= 0; }).map(function (f) { return f.name; })
+    });
     // Control's caution (SessionChatVerdict.caution): another app holds this session and looks
     // idle, so the first send asks before it writes. A fork writes to a copy and never asks.
     if (!fork && r.verdict && r.verdict.caution && !r.cautionAck) { r.cautionAsk = true; r.cautionVia = 'plain'; renderVerdict(r); return; }
@@ -6393,10 +6458,10 @@
         var b = t.body || {};
         if (t.status >= 200 && t.status < 300 && (b.outcome === 'queued' || b.outcome === 'completed')) {
           if (opts.held) settleHeld(r, opts.held, 'sent');
-          else { view.pending(r, draft.text, b.replayed ? 'already sent' : 'sent'); view.clear(r, draft.text); }
+          else { view.pending(r, draft.text, !r.view && draft.ids && draft.ids.length ? 'queued for the session · ' + sxReceiptFiles(opts.fileNames) : b.replayed ? 'already sent' : 'sent'); view.clear(r, draft.text); }
           // 7.0.38 (lead 08:0x): whether it is in the session now (completed) or only accepted (queued), for "Answered".
-          r.lastTurn = { key: draft.key, outcome: b.outcome, via: b.via || '' };
-          view.status(r, b.replayed ? 'Already sent. Watching for the reply.' : 'Sent. Watching for the reply.');
+          r.lastTurn = { key: draft.key, outcome: b.outcome, via: b.via || '', files: !!(draft.ids && draft.ids.length) };
+          view.status(r, !r.view && draft.ids && draft.ids.length ? 'Submitted with files. Waiting for the session to confirm.' : b.replayed ? 'Already sent. Watching for the reply.' : 'Sent. Watching for the reply.');
           view.watch(r, at.binding.bindingId, draft.key);
           // 6.99.29: a turn that went live is in the open session, which now works on it.
           if (b.outcome === 'completed' && b.via === 'live') { sxNoteGate(r, true); try { sxRepaint(r); } catch (_e) {} }
@@ -6791,6 +6856,7 @@
     if (view.form.__paCard) view.send.textContent = why && why.queue ? 'Queue as message only' : 'Send as message only';
     else view.send.textContent = why && why.queue ? 'Queue message' : 'Send';
     phoneArrange(view);
+    if (view.prefix === 'session' && typeof paintSessionFileAction === 'function') paintSessionFileAction(r);
     if (view.prefix === 'session' && typeof sxDockApply === 'function') sxDockApply();   // Approve enabled or not decides the hold
     // The reader's park note gives way to this one (renderVerdict reads sxPaOn), drawn again now the composer is on.
     if (view.prefix === 'session' && state.reading === r && typeof renderVerdict === 'function') renderVerdict(r);
@@ -7094,7 +7160,7 @@
     saveHeld(r);
     var bubble = heldBubble(h.key);
     if (how === 'sent') {
-      if (bubble) { bubble.removeAttribute('data-held-key'); bubble.querySelector('.who').textContent = 'You, sent'; }
+      if (bubble) { bubble.removeAttribute('data-held-key'); bubble.querySelector('.who').textContent = h.ids && h.ids.length ? 'You, submitted with files' : 'You, sent'; }
       if (h.cancelled) sessionStatus('Too late to stop it: that message had already gone.');
     } else if (how === 'parked') {
       if (bubble) { bubble.removeAttribute('data-held-key'); bubble.querySelector('.who').textContent = 'You, waiting in line'; }
@@ -7126,7 +7192,7 @@
       if (b.queued === true || b.error === 'duplicate_turn') {
         rememberParked(r, draft.key);
         if (opts.held) settleHeld(r, opts.held, 'parked');
-        else { view.pending(r, draft.text, 'waiting in line'); view.clear(r, draft.text); }
+        else { view.pending(r, draft.text, opts.fileNames && opts.fileNames.length ? 'queued · ' + sxReceiptFiles(opts.fileNames) : 'waiting in line'); view.clear(r, draft.text); }
         view.status(r, b.error === 'duplicate_turn' ? 'Already waiting to send.' : (b.landsAt === 'next_step' ? 'The session is busy. Yours lands at its next step.' : b.position ? 'The session is busy. Yours is #' + (b.position + 1) + ' in line and sends on its own.' : 'The session is busy. Yours sends next, on its own.'));
         view.queue(r);
         // 6.99.29: "The session is busy" is the gate's word as of now; the card shows the same. Last, and
@@ -7155,7 +7221,7 @@
           clearInterval(state.turnPoll); refreshTurns(provider, id);
           // 6.99.29: a turn delivered LIVE is in the open session, which is now working on it; only a
           // COS child's finished turn is the end of the work. Either way the one state settles it.
-          if (s.body.via === 'live') { sxNoteGate(r, true); sessionStatus('Sent into the open session.'); }
+          if (s.body.via === 'live') { sxNoteGate(r, true); sessionStatus(provider === 'codex' && r.lastTurn && r.lastTurn.files ? 'Accepted by Codex. Waiting for the message to appear in the thread.' : 'Sent into the open session.'); }
           else { r.stoppedAt = Date.now(); sessionStatus('Done.'); }
           setLive({}); var st = $('session-state'); if (st) st.textContent = r.live && r.live.working ? 'Working now' : 'Open';
           if (s.body.via !== 'live') replyEnded(r);
@@ -7373,7 +7439,7 @@
       if (!r.queueEdit || r.queueEdit.clientTurnId !== key || !$('session-queue-draft')) return;
       var words = $('session-queue-draft').value;
       if (!words.trim()) { queueNotice('Enter a message to save.'); return; }
-      opts = { method: 'PATCH', body: { prompt: words, expectedPrompt: r.queueEdit.prompt } };
+      opts = { method: 'PATCH', body: { prompt: words, expectedPrompt: r.queueEdit.prompt, ...(row.owner === 'codex' && row.attachmentNames ? { keepFiles: true } : {}) } };
     } else if (action === 'steer-queued') {
       if (!row.steerable) return;
       if (r.queueEdit && r.queueEdit.clientTurnId === key) { queueNotice('Save or discard your edits before steering.'); return; }
@@ -7796,7 +7862,7 @@
   // One turn's identity, for telling which turns a refresh brought that the page already shows.
   function sxTurnSig(t) {
     var text = String(t.text || t.content || '').trim();
-    return (String(t.role || '').toLowerCase() === 'user' ? 'u' : 'a') + '|' + (t.at || '') + '|' + text.length + '|' + text.slice(0, 48) + '|' + readerImagesHtml(t) + (sxMd.linksAttr ? sxMd.linksAttr(t) : '');
+    return (String(t.role || '').toLowerCase() === 'user' ? 'u' : 'a') + '|' + (t.at || '') + '|' + text.length + '|' + text.slice(0, 48) + '|' + (t.receivedFiles || []).join('|') + '|' + readerImagesHtml(t) + (sxMd.linksAttr ? sxMd.linksAttr(t) : '');
   }
   function sxTurnHtml(t) {
     var role = String(t.role || '').toLowerCase() === 'user' ? 'user' : 'assistant';
@@ -7809,7 +7875,7 @@
     return '<div class="turn ' + role + ' sx-turn" data-sig="' + esc(sxTurnSig(t)) + '"><span class="who"><span>' + (role === 'user' ? 'YOU' : 'ASSISTANT') + '</span>' +
       (at ? '<time class="sx-turn-when" datetime="' + at.toISOString() + '" title="' + esc(at.toLocaleString()) + '">' + esc(when) + '</time>' : role === 'assistant' ? '<span class="sx-turn-when">Time unavailable</span>' : '') + '</span>' +
       // A YOU turn shows only its attached images (and the previews-off mark); never a reply's outputs.
-      (role === 'user' ? '<div class="sx-plain">' + esc(text) + '</div>' + readerImagesHtml(t, { part: 'user' })
+      (role === 'user' ? '<div class="sx-plain">' + esc(text) + '</div>' + (t.receivedFiles && t.receivedFiles.length ? '<div class="sx-queue-reason">Delivered · ' + esc(sxReceiptFiles(t.receivedFiles)) + '</div>' : '') + readerImagesHtml(t, { part: 'user' })
         : readerImagesHtml(t, { part: 'before' }) + '<div class="sx-md"' + (sxMd.linksAttr ? sxMd.linksAttr(t) : '') + '>' + (t.checklist ? checklistMarkdown(t, text) : sxMd(text, t.outputLinks)) + '</div>' +
           '<div data-reply-extras>' + replyExtrasHtml(t, { session: true }) + '</div>' + readerImagesHtml(t, { part: 'after' })) + '</div>';
   }

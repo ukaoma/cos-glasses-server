@@ -1,3 +1,4 @@
+import { TURN_ATTACHMENTS_HEADING } from '../lib/turn-file-receipt.js'
 // The queue routes and the drainer, against a real express server and real files.
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 
@@ -477,6 +478,14 @@ describe('queue editing and Codex ownership', () => {
     expect((await http('GET', path)).json.turns[0]).toMatchObject({ clientTurnId: 'codex-native:native-one', prompt: 'whole message', owner: 'codex', editable: true })
     expect((await http('PATCH', `${path}/codex-native:native-one`, { prompt: 'changed' })).json.updated).toBe(true)
     expect(native[0].input[0].text).toBe('changed')
+    const appendix = '\n\n' + TURN_ATTACHMENTS_HEADING + '\n- Photo "review.png" (image/png, 1 KB): "/Users/test/private/review.png"'
+    native[0].input[0].text += appendix
+    const withFile = (await http('GET', path)).json.turns[0]
+    expect(withFile).toMatchObject({ prompt: 'changed', attachmentNames: ['review.png'], status: 'waiting' })
+    expect(JSON.stringify(withFile)).not.toContain('/Users/')
+    expect((await http('PATCH', `${path}/codex-native:native-one`, { prompt: 'edited', expectedPrompt: 'changed', keepFiles: true })).json.updated).toBe(true)
+    expect(native[0].input[0].text).toBe('edited' + appendix)
+
     expect((await http('DELETE', `${path}/codex-native:native-one`)).json.status).toBe('cancelled')
     expect((await http('PATCH', `${path}/codex-native:native-one`, { prompt: 'duplicate?' })).status).toBe(409)
     expect(readQueue('codex', threadId, clock)).toEqual([])

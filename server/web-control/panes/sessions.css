@@ -1092,3 +1092,9 @@ button.sx-gh[aria-expanded='false'] .chev { transform: rotate(-45deg); }
     margin-inline-start: calc(var(--compact-file-hit) + 6px); min-width: 0;
   }
 }
+
+#session-form.has-turn-files [data-phone-offer],
+#session-form.has-turn-files [data-phone-busy] { display: none !important; }
+#session-form.has-turn-files #session-send { display: inline-flex; justify-content: center; }
+#session-file-timing { margin: 0; font-size: 13px; color: var(--sub); }
+html.sx-frame.kb-up .sx-dock #session-files:has(#session-file-timing:not([hidden])) { max-height: 74px; }

@@ -24,6 +24,7 @@
 // lens already renders replies through (lines kept, fences and harness tags out, 4,000
 // characters with a visible ellipsis).
 
+import { fileReceipt } from './turn-file-receipt.js'
 import { deriveChecklist, type SessionChecklist } from './session-checklist.js'
 import { basename } from 'node:path'
 import { cursorReplyKey, cursorReplyTimes } from './cursor-reply-times.js'
@@ -46,6 +47,7 @@ import { withoutTurnFooter } from './turn-footer.js'
 
 export interface SessionTurn {
   role: 'user' | 'assistant'
+  receivedFiles?: string[]
   text: string
   /** The provider’s recorded time for this message, when available. */
   at?: string
@@ -112,9 +114,10 @@ const NOT_TYPED_BY_THE_USER = /^\s*(?:\[Request interrupted by user|# AGENTS\.md
 function shaped(role: SessionTurn['role'], raw: string, at: string | undefined): SessionTurn | null {
   if (isWrapperPrompt(raw)) return null
   if (role === 'user' && NOT_TYPED_BY_THE_USER.test(raw)) return null
-  const text = latestAssistantReply(raw)
+  const receipt = role === 'user' ? fileReceipt(raw) : null
+  const text = latestAssistantReply(receipt ? receipt.words : raw)
   if (!text) return null
-  return at ? { role, text, at } : { role, text }
+  return { role, text, ...(at ? { at } : {}), ...(receipt ? { receivedFiles: receipt.names } : {}) }
 }
 
 /**
