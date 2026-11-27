@@ -1,4 +1,4 @@
-import { fileReceipt, fileReceiptName } from '../lib/turn-file-receipt.js'
+import { receiptLines, uploadIdInReceipt, fileReceipt, fileReceiptName } from '../lib/turn-file-receipt.js'
 // Routes and drainer for turns spoken at a busy thread.
 //
 // WHY THE DRAINER CALLS THE SERVER'S OWN ROUTES OVER LOOPBACK, which looks odd until
@@ -1152,13 +1152,6 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
     const latest = find()
     return latest ? result(latest) : res.status(404).json({ error: 'unknown_turn' })
   })
-
-  function receiptLines(files: NonNullable<ReturnType<typeof fileReceipt>>): string[] {
-    return files.appendix.trimEnd().split('\n').slice(-files.names.length)
-  }
-  function uploadIdInReceipt(line: string): string | undefined {
-    return /\/(m_[a-f0-9]{24})\/(?:file\/)?[^/]+"$/.exec(line)?.[1]
-  }
 
   // The client names only a queue entry and a file position. Re-read its ownership on every open.
   router.get('/agent-sessions/:provider/:threadId/queued-turns/:clientTurnId/images/:slot', async (req, res) => {

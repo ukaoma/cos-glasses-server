@@ -174,7 +174,7 @@ describe('the reader opens at the newest turn and stays there until the person s
     // The build after 7.0.43: the open's first frame goes to the newest line unless a question card is drawn
     // (reader-open-question-web.test.ts).
     expect(APP).toContain("if (turns.length) { if (typeof sxToNewest === 'function') sxToNewest(); else window.scrollTo(0, document.documentElement.scrollHeight); }")
-    expect(slice(APP, '  function showPendingTurn(text, note, heldKey) {', '\n  }\n')).toContain("if (typeof sxToNewest === 'function') sxToNewest();")
+    expect(slice(APP, '  function showPendingTurn(text, note, heldKey, files) {', '\n  }\n')).toContain("if (typeof sxToNewest === 'function') sxToNewest();")
     expect(APP).toContain("if (body && typeof SX_PIN === 'object' && SX_PIN.body === body) { sxPinApply(body); return; }")
   })
 })

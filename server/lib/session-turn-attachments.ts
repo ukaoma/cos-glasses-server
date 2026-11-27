@@ -1,4 +1,4 @@
-import { fileReceiptName, TURN_ATTACHMENTS_HEADING } from './turn-file-receipt.js'
+import { uploadIdInReceipt, receiptLines, type fileReceipt, fileReceiptName, TURN_ATTACHMENTS_HEADING } from './turn-file-receipt.js'
 // Files with a turn into a Claude or Codex session on this Mac (Miles, 2026-11-07: "Sometimes I need to pass context
 // via a screenshot, photo or file").
 //
@@ -132,6 +132,22 @@ export function turnAttachmentLine(ref: MediaAttachmentRef, path: string): strin
   const facts = [ref.mime, category === 'image' && ref.width && ref.height ? `${ref.width}x${ref.height}` : '', sizeWords(ref.bytes)].filter(Boolean).join(', ')
   return `- ${what}${name ? ` ${quoted(name)}` : ''}${facts ? ` (${facts})` : ''}: ${quoted(path)}`
 }
+
+/** Recover a photo from a generated COS receipt, never from a filename or a transcript-supplied path. */
+export function receivedPhotos(receipt: NonNullable<ReturnType<typeof fileReceipt>>, store?: TurnAttachmentStore): { mediaId: string; name: string }[] {
+  return receiptLines(receipt).flatMap((line, slot) => {
+    if (!line.startsWith('- Photo ')) return []
+    const id = uploadIdInReceipt(line)
+    if (!id) return []
+    try {
+      store ??= defaultTurnAttachmentStore()
+      const { record, path } = store.resolveUsable(id)
+      if (turnAttachmentLine(record.ref, path) !== line) return []
+      return [{ mediaId: id, name: receipt.names[slot] }]
+    } catch { return [] } // A removed upload still has its display-only filename.
+  })
+}
+
 
 export type ComposedTurn = { ok: true; prompt: string; ids: string[] } | { ok: false; code: string }
 

@@ -6572,6 +6572,20 @@
     if (typeof c !== 'string' || !/^[a-z0-9_]{1,48}$/.test(c)) return '';
     return Object.prototype.hasOwnProperty.call(SX_HOLD_WORDS, c) ? SX_HOLD_WORDS[c] : 'Waiting for this session to be free.';
   }
+  function sessionPhotosHtml(photos) {
+    var cards = (photos || []).map(function (p) {
+      return '<button type="button" class="sx-photo-card" data-image-preview="' + esc(p.url) + '" data-image-name="' + esc(p.name) + '" aria-label="Preview ' + esc(p.name) + '"><img loading="lazy" decoding="async" alt="" src="' + esc(p.url) + '"><span>' + esc(p.name) + '</span></button>';
+    }).join('');
+    return cards ? '<span class="sx-photo-strip">' + cards + '</span>' : '';
+  }
+  function uploadedPhotosHtml(files) {
+    return sessionPhotosHtml((files || []).filter(function (f) {
+      return (!f.kind || f.kind === 'photo') && /^m_[a-f0-9]{24}$/.test(f.mediaId);
+    }).map(function (f) { return { name: f.name, url: '/api/media/' + f.mediaId + '/content?variant=draft-image' }; }));
+  }
+  function queuePhotoUrl(provider, id, key, slot) {
+    return sessionPath(provider, id, '/queued-turns/' + encodeURIComponent(key) + '/images/' + slot);
+  }
   function loadQueue(provider, id) {
     var r = state.reading;
     if (!r || r.id !== id || r.provider !== provider) return;
@@ -6605,10 +6619,13 @@
           }
           if (t.owner === 'codex') why = 'Use Codex on your Mac to steer this message.';
           var filenames = sxReceiptFiles(t.attachmentNames);
+          var photos = (t.imageSlots || []).filter(function (i) { return t.attachmentNames && t.attachmentNames[i]; }).map(function (i) {
+            return { name: t.attachmentNames[i], url: queuePhotoUrl(provider, id, t.clientTurnId, i) };
+          });
           var actions = manageable ? (t.steerable ? action('steer-queued', 'Steer') : '') +
             (t.editable && typeof t.prompt === 'string' ? action('edit-queued', 'Edit') : '') + action('unqueue', 'Cancel') : '';
           return '<div class="sx-queue-row" data-queue-key="' + esc(t.clientTurnId) + '"><span class="sx-queue-state">' + esc(sxQueueLine(t)) + '</span><span class="sx-queue-text">' + esc(t.preview || t.prompt || 'Message') +
-            (filenames ? '<span class="sx-queue-reason">' + esc(filenames) + '</span>' : '') +
+            (filenames ? '<span class="sx-queue-reason">' + esc(filenames) + '</span>' : '') + (photos.length ? sessionPhotosHtml(photos) : '') +
             (why ? '<span class="sx-queue-reason">' + esc(why) + '</span>' : '') + '</span>' +
             (actions ? '<span class="sx-queue-actions">' + actions + '</span>' : '') + '</div>';
         }).join('') +
@@ -6858,19 +6875,19 @@
   }
   // Your words show in the conversation the moment the Mac accepts them; the next refresh of
   // the transcript replaces the bubble with the real turn.
-  function showPendingTurn(text, note, heldKey) {
+  function showPendingTurn(text, note, heldKey, files) {
     var box = $('session-turns'); if (!box) return;
     var ph = box.querySelector('.reader-placeholder'); if (ph) ph.remove();
     var el = document.createElement('div');
     el.className = 'turn user pending';
     if (heldKey) el.setAttribute('data-held-key', heldKey);
-    el.innerHTML = '<span class="who">You, ' + esc(note) + '</span>' + md(text);
+    el.innerHTML = '<span class="who">You, ' + esc(note) + '</span>' + md(text) + (files && files.length ? uploadedPhotosHtml(files) : '');
     box.appendChild(el);
     requestAnimationFrame(function () { if (typeof sxToNewest === 'function') sxToNewest(); else window.scrollTo(0, document.documentElement.scrollHeight); });
   }
   function heldBubble(key) { return document.querySelector('#session-turns .turn.pending[data-held-key="' + key.replace(/[^A-Za-z0-9_-]/g, '') + '"]'); }
   function renderHeld(r) {
-    r.held.forEach(function (h) { if (!h.cancelled && !heldBubble(h.key)) showPendingTurn(h.text, h.files && h.files.length ? 'queued · ' + h.files.map(function (f) { return f.name; }).join(' · ') : 'sends after this reply', h.key); });
+    r.held.forEach(function (h) { if (!h.cancelled && !heldBubble(h.key)) showPendingTurn(h.text, h.files && h.files.length ? 'queued · ' + h.files.map(function (f) { return f.name; }).join(' · ') : 'sends after this reply', h.key, h.files); });
   }
 
   // Where the send path below reports: the reader's own page by default. Today's overlay (panes/today-actions.js)
@@ -6879,7 +6896,7 @@
   // the gates around it (sendSessionTurn), the turn watch (watchTurn) and the refusal box (renderVerdict).
   var READER_VIEW = {
     status: function (r, text, kind, actionHtml) { sessionStatus(text, kind, actionHtml); },
-    pending: function (r, text, note) { showPendingTurn(text, note); },
+    pending: function (r, text, note, files) { showPendingTurn(text, note, null, files); },
     clear: function (r, text) { clearBoxOf(text, r); },
     verdict: function (r) { renderVerdict(r); },
     hold: function (r, draft) { holdUntilReplyEnds(r, draft); },
@@ -7010,7 +7027,11 @@
     saveHeld(r);
     var entry = r.held.find(function (h) { return h.text === text && (h.ids || []).join(',') === ids.join(','); });
     var bubble = entry && heldBubble(entry.key);
-    if (bubble) bubble.querySelector('.who').textContent = 'You, queued · ' + went.map(function (f) { return f.name; }).join(' · ');
+    if (bubble) {
+      bubble.querySelector('.who').textContent = 'You, queued · ' + went.map(function (f) { return f.name; }).join(' · ');
+      var photos = uploadedPhotosHtml(went);
+      if (photos && !bubble.querySelector('.sx-photo-strip')) bubble.insertAdjacentHTML('beforeend', photos);
+    }
   }
   // The Mac keeps a file no turn took for 4 hours (lib/turn-file-store.ts, and the media store's own rule); this
   // trusts a file for 5 minutes less. Past that it says the file has gone rather than offer one the send would refuse.
@@ -7043,7 +7064,8 @@
     if (fst === 'failed') { sessionStatus('A file did not upload. Retry it or remove it.', 'error'); return; }
     var fileIds = fst === 'ready' ? readerKit().ids(fb) : [];
     if (fileIds.length && !fork) opts = Object.assign({}, opts || {}, {
-      attachmentIds: fileIds, fileNames: fb.atts.filter(function (f) { return fileIds.indexOf(f.mediaId) >= 0; }).map(function (f) { return f.name; })
+      attachmentIds: fileIds, fileNames: fb.atts.filter(function (f) { return fileIds.indexOf(f.mediaId) >= 0; }).map(function (f) { return f.name; }),
+      photos: fb.atts.filter(function (f) { return f.kind === 'photo' && fileIds.indexOf(f.mediaId) >= 0; }).map(function (f) { return { name: f.name, mediaId: f.mediaId }; })
     });
     // Control's caution (SessionChatVerdict.caution): another app holds this session and looks
     // idle, so the first send asks before it writes. A fork writes to a copy and never asks.
@@ -7134,7 +7156,7 @@
         var b = t.body || {};
         if (t.status >= 200 && t.status < 300 && (b.outcome === 'queued' || b.outcome === 'completed')) {
           if (opts.held) settleHeld(r, opts.held, 'sent');
-          else { view.pending(r, draft.text, !r.view && draft.ids && draft.ids.length ? 'queued for the session · ' + sxReceiptFiles(opts.fileNames) : b.replayed ? 'already sent' : 'sent'); view.clear(r, draft.text); }
+          else { view.pending(r, draft.text, !r.view && draft.ids && draft.ids.length ? 'queued for the session · ' + sxReceiptFiles(opts.fileNames) : b.replayed ? 'already sent' : 'sent', opts.photos); view.clear(r, draft.text); }
           // 7.0.38 (lead 08:0x): whether it is in the session now (completed) or only accepted (queued), for "Answered".
           r.lastTurn = { key: draft.key, outcome: b.outcome, via: b.via || '', files: !!(draft.ids && draft.ids.length) };
           view.status(r, !r.view && draft.ids && draft.ids.length ? 'Submitted with files. Waiting for the session to confirm.' : b.replayed ? 'Already sent. Watching for the reply.' : 'Sent. Watching for the reply.');
@@ -7868,7 +7890,7 @@
       if (b.queued === true || b.error === 'duplicate_turn') {
         rememberParked(r, draft.key);
         if (opts.held) settleHeld(r, opts.held, 'parked');
-        else { view.pending(r, draft.text, opts.fileNames && opts.fileNames.length ? 'queued · ' + sxReceiptFiles(opts.fileNames) : 'waiting in line'); view.clear(r, draft.text); }
+        else { view.pending(r, draft.text, opts.fileNames && opts.fileNames.length ? 'queued · ' + sxReceiptFiles(opts.fileNames) : 'waiting in line', opts.photos); view.clear(r, draft.text); }
         view.status(r, b.error === 'duplicate_turn' ? 'Already waiting to send.' : (b.landsAt === 'next_step' ? 'The session is busy. Yours lands at its next step.' : b.position ? 'The session is busy. Yours is #' + (b.position + 1) + ' in line and sends on its own.' : 'The session is busy. Yours sends next, on its own.'));
         view.queue(r);
         // 6.99.29: "The session is busy" is the gate's word as of now; the card shows the same. Last, and
@@ -8137,7 +8159,7 @@
       r.queueEdit = row;
       var files = (row.attachmentNames || []).map(function (name, index) {
         if (!(row.imageSlots || []).includes(index)) return '<span>' + esc(name) + '</span>';
-        var url = sessionPath(r.provider, r.id, '/queued-turns/' + encodeURIComponent(key) + '/images/' + index);
+        var url = queuePhotoUrl(r.provider, r.id, key, index);
         return '<button type="button" class="cx-btn cc-queue-image" data-image-preview="' + esc(url) + '" data-image-name="' + esc(name) + '">Preview ' + esc(name) + '</button>';
       }).join('');
       box.innerHTML = '<label for="session-queue-draft">Edit queued message</label><textarea id="session-queue-draft" rows="3"></textarea>' +
@@ -8191,7 +8213,7 @@
     // 6.99.35: "Show files and images your sessions make" is off (Settings, Privacy). The server sent no names, only this mark.
     if (turn && turn.previewsOff === true) return part === 'before' ? '' : '<p class="rm-status rm-off">Previews are off. Turn them on in Settings, Privacy.</p>';
     if (part === 'before') return readerToolsHtml(turn, true);
-    if (part === 'user') return readerToolsHtml(turn, false);
+    if (part === 'user') return (turn.receivedPhotos && turn.receivedPhotos.length ? uploadedPhotosHtml(turn.receivedPhotos) : '') + readerToolsHtml(turn, false);
     var head = part === 'after' ? '' : readerToolsHtml(turn, true);
     var images = turn && Array.isArray(turn.outputImages) ? turn.outputImages.filter(function (x) {
       return x && /^ai_[a-f0-9]{64}$/.test(x.id || '') && (x.state === 'available' || x.state === 'unavailable');
@@ -8595,7 +8617,7 @@
   // One turn's identity, for telling which turns a refresh brought that the page already shows.
   function sxTurnSig(t) {
     var text = String(t.text || t.content || '').trim();
-    return (String(t.role || '').toLowerCase() === 'user' ? 'u' : 'a') + '|' + (t.at || '') + '|' + text.length + '|' + text.slice(0, 48) + '|' + (t.receivedFiles || []).join('|') + '|' + readerImagesHtml(t) + (sxMd.linksAttr ? sxMd.linksAttr(t) : '');
+    return (String(t.role || '').toLowerCase() === 'user' ? 'u' : 'a') + '|' + (t.at || '') + '|' + text.length + '|' + text.slice(0, 48) + '|' + (t.receivedFiles || []).join('|') + '|' + (t.receivedPhotos || []).map(function (p) { return p.mediaId; }).join('|') + '|' + readerImagesHtml(t) + (sxMd.linksAttr ? sxMd.linksAttr(t) : '');
   }
   function sxTurnHtml(t) {
     var role = String(t.role || '').toLowerCase() === 'user' ? 'user' : 'assistant';

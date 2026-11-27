@@ -21,3 +21,11 @@ export function fileReceipt(text: string): { words: string; names: string[]; app
 export function fileReceiptName(label: string): string {
   return (label.split(/[\\/]/).pop() || 'File').replace(/[\u0000-\u001f\u007f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 120) || 'File'
 }
+
+export function receiptLines(files: NonNullable<ReturnType<typeof fileReceipt>>): string[] {
+  return files.appendix.trimEnd().split('\n').slice(-files.names.length)
+}
+
+export function uploadIdInReceipt(line: string): string | undefined {
+  return /\/(m_[a-f0-9]{24})\/(?:file\/)?[^/]+"$/.exec(line)?.[1]
+}

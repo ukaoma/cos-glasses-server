@@ -1,3 +1,7 @@
+## 7.0.99
+
+Open the photos you sent from the pending Sessions bubble, queue list, or delivered user turn. Stored COS uploads also appear when reopening older threads.
+
 ## 7.0.98
 
 Tap an image attachment card in a draft or queued edit, then swipe through that message’s images in order. Previous and Next also work with a keyboard.
