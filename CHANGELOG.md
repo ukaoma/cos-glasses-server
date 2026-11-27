@@ -1,3 +1,7 @@
+## 7.0.95
+
+Today shows the brief’s age beneath its summary. Session drawers use short input hints that fit beside the photo, attachment and Send controls on the Duo.
+
 ## 7.0.94
 
 Session Usage keeps the four-provider comparison, forecast charts, reset calculations, filters, totals and optional Sessions readout. A failed refresh keeps the last measured reading and dates it. Today labels when its brief was updated.

@@ -2382,7 +2382,7 @@ describe('6.99.26: the waiting sheet offers only an answer that can reach the se
     expect(h.els['ta-meta']!.innerHTML).toContain('Answer it in a reply below, or open the session.')
     expect(h.els['ta-meta']!.innerHTML).not.toContain('Mac&#39;s prompt')
     expect(h.els['ta-foot']!.hidden).toBe(false)
-    expect(h.els['ta-foot']!.innerHTML).toContain('placeholder="Reply to this session"')
+    expect(h.els['ta-foot']!.innerHTML).toContain('placeholder="Reply" aria-label="Reply to this session"')
   })
 })
 

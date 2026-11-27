@@ -2513,7 +2513,7 @@
       requestBrief(m);
       var brief = briefShown();
       askBox(brief);
-      if (brief) { if (brief.state === 'stale') el.className = 'story brief-stale'; write(el, 'brief', brief.text, briefWhen(brief, m)); said([], true); return; }
+      if (brief) { write(el, 'brief', brief.text, briefWhen(brief, m)); said([], true); return; }
     }
     var first = '';
     if (m.sessionsWaiting > 0) first = countWord(m.sessionsWaiting) + ' ' + plural(m.sessionsWaiting, 'session is', 'sessions are') + ' waiting on you';

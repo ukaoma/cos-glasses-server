@@ -961,10 +961,11 @@
 
   function composerHtml(kind) {
     var label = kind === 'run' ? 'Send a note to this session' : 'Reply to this session';
+    var hint = kind === 'run' ? 'Add a note' : 'Reply';
     return '<div id="ta-verdict"></div>' +
       '<form class="composer ta-composer" id="ta-form">' +
         '<div class="cc-chips ta-files hidden" id="ta-files"></div>' +
-        '<textarea id="ta-input" rows="1" placeholder="' + esc(label) + '" aria-label="' + esc(label) + '" enterkeyhint="send"></textarea>' +
+        '<textarea id="ta-input" rows="1" placeholder="' + hint + '" aria-label="' + esc(label) + '" enterkeyhint="send"></textarea>' +
         '<div class="composer-actions"><span id="ta-clip" class="ta-clip"></span><button type="submit" class="btn primary small" id="ta-send">Send</button></div>' +
       '</form>' +
       '<p class="status-line" id="ta-status" role="status" aria-live="polite"></p>';
