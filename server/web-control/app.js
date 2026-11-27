@@ -11874,8 +11874,16 @@
           Math.abs(w - window.innerWidth) > 2 || Math.abs(h - window.innerHeight) > 2) return null;
       var large = lrProbe('height:100lvh', 'h');
       if (!large) return null;
-      var posture = [w, vv.scale, screen.width, screen.height, screen.orientation && screen.orientation.type || window.orientation].join('/');
-      return { posture: posture, h: h, large: large, invalidVisual: invalidVisual };
+      var orientation = screen.orientation && screen.orientation.type || window.orientation;
+      var posture = [w, vv.scale, screen.width, screen.height, orientation].join('/');
+      var missing = large - h;
+      // On the Duo after an app switch the three positive window heights can all be
+      // 691 while 100lvh stays 787. Its screen still describes the folded panel.
+      var unfoldedGap = !invalidVisual && missing >= 32 && missing <= large * .25 &&
+        h < w && vv.scale < 1 && w * vv.scale > Math.max(screen.width, screen.height) + 2 &&
+        lrProbe('padding-top:env(safe-area-inset-top)', 'paddingTop') === 0;
+      return { posture: posture, orientation: orientation, landscape: w > h, h: h, large: large,
+        invalidVisual: invalidVisual, unfoldedGap: unfoldedGap };
     }
     function remember(m) { if (m && !m.invalidVisual && Math.abs(m.large - m.h) <= 2) baseline = m; }
     function record(stage, m) {
@@ -11936,11 +11944,13 @@
       function check() {
         lrFit();
         var m = measure();
+        var unfolded = first && m && first.unfoldedGap && m.unfoldedGap && Math.abs(first.large - m.large) <= 2 &&
+          (!baseline || !baseline.landscape || baseline.orientation === m.orientation);
         if (!attempted && first && m && first.posture === m.posture && Math.abs(m.h - first.h) <= 2 &&
-            (first.invalidVisual || m.invalidVisual || (shortAgain(first) && shortAgain(m))) && handset()) {
+            (unfolded || first.invalidVisual || m.invalidVisual || (shortAgain(first) && shortAgain(m))) && handset()) {
           attempted = true;
           if (restoreFit()) {
-            record(first.invalidVisual || m.invalidVisual ? 'invalid-height' : 'retry', m);
+            record(first.invalidVisual || m.invalidVisual ? 'invalid-height' : unfolded ? 'unfolded-gap' : 'retry', m);
             later(function () {
               var after = measure();
               var outcome = !after || after.posture !== m.posture ? 'unmeasurable' :
@@ -11959,7 +11969,9 @@
       later(check, 460);
       later(function () { record('settled', check()); }, 960);
     }
-    remember(measure());
+    var initial = measure();
+    remember(initial);
+    if (initial && initial.unfoldedGap && !document.hidden) { sleeping = true; wake(); }
     document.addEventListener('visibilitychange', function () { if (document.hidden) sleep(); else wake(); });
     window.addEventListener('pagehide', sleep);
     window.addEventListener('pageshow', function (e) { if (e.persisted) wake(); });

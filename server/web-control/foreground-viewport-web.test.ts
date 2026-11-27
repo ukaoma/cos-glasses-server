@@ -64,6 +64,38 @@ describe('standalone viewport after foreground', () => {
       expect(x.meta.content).toBe(original)
     }
   })
+  function foldedToShort(x: ReturnType<typeof setup>) {
+    x.win.innerWidth = x.doc.documentElement.clientWidth = x.vv.width = 548
+    x.win.screen.orientation.type = 'portrait-primary'
+    x.height(797); x.state.large = 798
+    x.visible(false)
+    x.win.innerWidth = x.doc.documentElement.clientWidth = x.vv.width = 1119
+    x.win.screen.orientation.type = 'landscape-secondary'
+    x.state.large = 787
+    x.height(691)
+    x.visible(true)
+  }
+  it.each(['Macintosh','iPhone'])('recognizes the two positive 691px readings after folded use on %s', ua => {
+    const x = setup(ua)
+    foldedToShort(x)
+    vi.advanceTimersByTime(180)
+    expect(x.changes).toEqual([])
+    vi.runAllTimers()
+    expect(x.changes).toEqual([original.replace('cover','contain'), original])
+    expect(x.report).toHaveBeenCalledWith('resume-fit', expect.objectContaining({stage:'unfolded-gap', fitH:691, lvh:787}))
+    expect(x.report).toHaveBeenCalledWith('resume-fit', expect.objectContaining({stage:'no-height-gain'}))
+  })
+  it.each(['fits-screen','large-gap','recovered','keyboard','pinch'])('leaves a positive reading alone for %s', kind => {
+    const x = setup()
+    foldedToShort(x)
+    if (kind === 'fits-screen') x.win.screen.width = 1080
+    if (kind === 'large-gap') x.height(460)
+    if (kind === 'keyboard') x.state.typing = true
+    if (kind === 'pinch') x.vv.scale = 1.2
+    vi.advanceTimersByTime(200)
+    if (kind === 'recovered') x.height(787)
+    vi.runAllTimers(); expect(x.changes).toEqual([])
+  })
   it.each([true,false])('reports the actual height after a repair, recovered=%s', recovered => {
     const x = setup()
     x.resume()

@@ -1,3 +1,7 @@
+## 7.0.104
+
+On an unfolded Duo, Control rechecks a shortened window after an app switch even when the last full-height reading came from the folded screen.
+
 ## 7.0.103
 
 Review sent photos and videos from their thumbnails in Sessions and Messages. Tap a video to play or scrub it in place, and move between attachments without leaving the conversation.
