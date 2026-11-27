@@ -175,7 +175,7 @@ import { initSessionCache } from './lib/session-cache-writer.js'
 import { initSpeakerEmbeddings } from './lib/speaker-embeddings.js'
 import { startNemotronWarmup } from './lib/nemotron-live.js'
 import { killNemotronChildren } from './lib/nemotron-cli.js'
-import { getSessionRaw, logActiveSessionsOnShutdown, startAutoSnapshot } from './lib/conversation.js'
+import { findExchangesByJobIdentity, getSessionRaw, logActiveSessionsOnShutdown, startAutoSnapshot } from './lib/conversation.js'
 import { getMediaStore } from './lib/media-store.js'
 import { getTurnFileStore } from './lib/turn-file-store.js'
 import { listenerPlan, listenRequiredServers, type RequiredListener } from './lib/listener-startup.js'
@@ -205,7 +205,7 @@ import { createDropsRouter, lazyDropService, openDropService } from './routes/dr
 import { threadFilePreviews } from './lib/cos-thread-file-previews.js'
 import { createCosThreadRouter } from './routes/cos-thread.js'
 import { projectCosRouteLinks, type SelfHosts } from './lib/cos-route-links.js'
-import { claudeContextReader, CosThread, describeDropFiling, lazyCosThread } from './lib/cos-thread.js'
+import { chatSentMedia, claudeContextReader, CosThread, describeDropFiling, lazyCosThread } from './lib/cos-thread.js'
 import { mediaDropAttachments } from './lib/drop-attachments.js'
 import { createDropRouter, sharedDropJevClient, dropDailyCap, dropRouterEnabled } from './lib/drop-router.js'
 import { createBridgeDropWriters } from './lib/drop-destinations.js'
@@ -1230,6 +1230,9 @@ function cosSelfHosts(): SelfHosts {
 }
 const cosThread = lazyCosThread(() => new CosThread({
   dir: dataPath('cos-thread'),
+  sentMediaFor: (sessionId, clientJobId, generation) => chatSentMedia(
+    findExchangesByJobIdentity(sessionId, { clientJobId, generation }).find(e => e.role === 'user')?.attachments,
+  ),
   projectAnswer: answer => projectCosRouteLinks(answer, cosSelfHosts()),
   context: claudeContextReader({ sessionExists: id => !!getSessionRaw(id), nativeFor: id => getCliSessionId(id) }),
   nativeFor: id => getCliSessionId(id),

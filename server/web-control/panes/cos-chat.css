@@ -241,7 +241,7 @@ html.kb-up .cc-kb .cc-model .field { width: 100%; }
 #attachment-image-dialog:has(#attachment-image-nav:not([hidden])) { --attachment-image-controls: 50px; }
 .sx-photo-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .sx-photo-card { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 48px; padding: 3px 8px 3px 3px; border: 1px solid var(--panel-border); border-radius: 9px; background: var(--panel); color: var(--ink); cursor: zoom-in; }
-.sx-photo-card img { width: 48px; height: 48px; flex: none; border-radius: 6px; object-fit: cover; }
+.sx-photo-card img { width: 80px; height: 56px; flex: none; border-radius: 6px; object-fit: cover; }
 .sx-photo-card span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .cc-queue-files { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cc-queue-files .cc-queue-image { min-height: 44px; height: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
@@ -252,6 +252,11 @@ html.kb-up .cc-kb .cc-model .field { width: 100%; }
 #attachment-image-close { min-width: 44px; min-height: 44px; }
 #attachment-image-status:empty { display: none; }
 #attachment-image-full:not([hidden]) { display: block; width: 100%; max-height: max(100px, calc(min(90dvh, var(--vv-h, 90dvh)) - 76px - var(--attachment-image-controls, 0px))); object-fit: contain; margin-top: 6px; }
+
+
+.sx-photo-card { position: relative; }
+.sx-photo-card .sx-video-play { position: absolute; left: 32px; display: grid; place-items: center; width: 23px; height: 23px; border-radius: 50%; background: var(--ink); color: var(--panel); font-size: 12px; }
+#attachment-video-full:not([hidden]) { display: block; width: 100%; max-height: min(68dvh, var(--vv-h, 68vh)); }
 
 /* What went with an Ask: the photo itself, or the file's kind and name. */
 .cc-sent-atts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 6px; max-width: min(80%, 560px); }

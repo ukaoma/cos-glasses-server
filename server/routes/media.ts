@@ -1007,6 +1007,12 @@ mediaRouter.get('/media/:id/content', async (req: Request, res: Response) => {
     // disagree in the window between the rename and the index update. A wrong
     // Content-Length truncates or hangs the client, so the only safe source is the
     // file actually being sent.
+    if (content.mime.startsWith('video/')) {
+      // Native iOS playback uses byte-range requests to inspect the file and seek.
+      res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' })
+      res.type(content.mime).sendFile(content.path, { dotfiles: 'allow', cacheControl: false })
+      return
+    }
     const size = statSync(content.path).size
     res.status(200)
     res.setHeader('Content-Type', content.mime)

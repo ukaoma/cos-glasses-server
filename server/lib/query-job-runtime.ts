@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { acquireModelSessionRunLock, callModelStreaming } from './model-router.js'
 import { emitDisplay } from './display-bus.js'
-import { cosThreadStore } from './cos-thread.js'
+import { chatSentMedia, cosThreadStore } from './cos-thread.js'
 import { dropItEnabled } from './drop-settings.js'
 import { resolveQueryAttachments } from './query-attachments.js'
 import { getMediaStore } from './media-store.js'
@@ -305,7 +305,7 @@ function recordCosThreadEnd(job: QueryJobSnapshot, request: QueryJobRequest): vo
   const store = cosThreadStore()
   if (!store) throw new Error('cos_thread_unavailable')
   store.recordJobEnd({
-    clientJobId: request.clientJobId, generation: request.generation, sessionId: request.sessionId, query: request.query,
+    clientJobId: request.clientJobId, generation: request.generation, sessionId: request.sessionId, query: request.query, sentMedia: chatSentMedia(request.attachmentRefs),
     ...(job.status === 'completed' && request.activityToolMode !== 'off' ? { sourceKinds: confirmedThreadSourceKinds(job.trail) } : {}),
     status: job.status as 'completed' | 'failed' | 'canceled' | 'interrupted',
     // The store sets `response` only when a job completes (query-job-store.ts complete()); any other end keeps what
@@ -333,7 +333,7 @@ export function referenceForRun(request: Pick<QueryJobRequest, 'sessionId' | 're
 /** 7.0.39: a thread job's start, in the thread store. Never throws: the end (above) writes the turn when this could not. */
 function recordCosThreadStart(request: QueryJobRequest): void {
   try {
-    cosThreadStore()?.recordJobStarted({ clientJobId: request.clientJobId, generation: request.generation, sessionId: request.sessionId, query: request.query })
+    cosThreadStore()?.recordJobStarted({ clientJobId: request.clientJobId, generation: request.generation, sessionId: request.sessionId, query: request.query, sentMedia: chatSentMedia(request.attachmentRefs) })
   } catch (error) {
     console.error('[cos-thread] start not recorded:', error instanceof Error ? error.name : 'error')
   }

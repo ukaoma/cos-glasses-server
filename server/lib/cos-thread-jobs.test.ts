@@ -33,6 +33,16 @@ describe('the thread store, job side', () => {
     expect(second.sources).toBeUndefined()
   })
 
+  it('keeps a sent video and photo in order after the chat is reloaded', () => {
+    const h = harness()
+    const media = [{ mediaId: 'm_' + 'a'.repeat(24), kind: 'video' as const, name: 'Clip.mp4' },
+      { mediaId: 'm_' + 'b'.repeat(24), kind: 'photo' as const, name: 'Frame.png' }]
+    const t = h.make()
+    t.recordJobStarted({ ...job(1), sentMedia: media })
+    t.recordJobEnd({ ...job(1), status: 'completed', text: 'Reviewed' })
+    expect(h.make().historyPage({ limit: 5 }).entries[0]?.sentMedia).toEqual(media)
+  })
+
   it('a started job reads running, and interrupted once it has had no end for 6 hours', () => {
     const h = harness(); const t = h.make()
     t.recordJobStarted(job(1))

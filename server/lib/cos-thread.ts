@@ -32,6 +32,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { durableAtomicWriteFileSync } from './atomic-fs.js'
+import { fileReceiptName } from './turn-file-receipt.js'
 import { localDay } from './local-day.js'
 import { TimelineStore, type CrumbEntry, type CrumbKind } from './cos-thread-timeline.js'
 import { securePrivateDirectory } from './secure-user-config.js'
@@ -140,6 +141,7 @@ export interface CosThreadSummary {
 /** One chat in the thread's history (7.0.39). `answer` is the preview the ledger keeps (2,000 characters); `full` says
  * whether it is the whole answer, and `answerChars` its whole length when known. */
 export interface CosThreadChatEntry {
+  sentMedia?: SentMedia[]
   id: string
   at: string
   kind: 'chat'
@@ -162,7 +164,15 @@ export interface CosThreadChatEntry {
 }
 export type CosThreadChatStatus = 'running' | 'completed' | 'failed' | 'interrupted'
 /** What the job runtime hands the thread at a job's start and end (lib/query-job-runtime.ts). */
-export interface CosThreadJobInput { clientJobId: string; generation: number; sessionId: string; query: string; provider?: string }
+type SentMedia = { mediaId: string; name: string; kind: 'photo' | 'video' }
+export function chatSentMedia(refs: readonly { id: string; kind: string; label?: string }[] | undefined): SentMedia[] {
+  return (refs ?? []).slice(0, 5).flatMap((ref): SentMedia[] => {
+    if (!/^m_[a-f0-9]{24}$/.test(ref.id) || (ref.kind !== 'user_photo' && ref.kind !== 'user_video')) return []
+    const kind = ref.kind === 'user_video' ? 'video' : 'photo'
+    return [{ mediaId: ref.id, kind, name: fileReceiptName(ref.label || (kind === 'video' ? 'Video' : 'Image')) }]
+  })
+}
+export interface CosThreadJobInput { sentMedia?: SentMedia[]; clientJobId: string; generation: number; sessionId: string; query: string; provider?: string }
 export interface CosThreadJobEnd extends CosThreadJobInput { status: 'completed' | 'failed' | 'canceled' | 'interrupted'; text: string; reason?: string; sourceKinds?: ThreadSourceKind[] }
 /** 7.0.57: the longest failure reason a chat keeps. */
 export const REASON_CHARS = 300
@@ -250,7 +260,7 @@ interface TurnRow {
   kind: 'turn'; threadId: string; segment: number; sessionId: string; clientId: string; at: string
   query: string; answerHead: string; messageNo: number | null; provider: string | null; native?: string
   /** 7.0.39: written by the server from a cosThread job (its generation at the first record). */
-  job?: { generation: number }
+  job?: { generation: number; sentMedia?: SentMedia[] }
 }
 /** 7.0.39: a job's end for a thread chat. The whole answer of a completed one is in answers/<YYYY-MM>.jsonl at `ref`. */
 type ThreadSourceKind = 'file' | 'search'
@@ -470,6 +480,7 @@ export function describeDropFiling(drop: { state: string; dest: string | null; l
 
 // ── the store ─────────────────────────────────────────
 export interface CosThreadDeps {
+  sentMediaFor?: (sessionId: string, clientJobId: string, generation: number) => SentMedia[]
   /** DATA_DIR/cos-thread */
   dir: string
   now?: () => number
@@ -733,7 +744,7 @@ export class CosThread {
   }
 
   /** One Ask. Idempotent on clientId. A different session than the thread's is a rollover onto a new segment. */
-  recordTurn(input: CosThreadTurnInput, jobGeneration?: number): CosThreadAnswer {
+  recordTurn(input: CosThreadTurnInput, jobGeneration?: number, sentMedia?: SentMedia[]): CosThreadAnswer {
     if (this.clientIds.has(input.clientId)) return this.view()
     const t = this.current
     const at = this.iso()
@@ -750,7 +761,7 @@ export class CosThread {
       kind: 'turn', threadId: t.id, segment, sessionId: input.sessionId, clientId: input.clientId, at,
       query: input.query, answerHead: (input.answer ?? '').slice(0, ANSWER_HEAD_CHARS), messageNo: input.messageNo ?? null,
       provider: input.provider ?? null, ...(native ? { native } : {}),
-      ...(jobGeneration !== undefined ? { job: { generation: jobGeneration } } : {}),
+      ...(jobGeneration !== undefined ? { job: { generation: jobGeneration, ...(sentMedia?.length ? { sentMedia } : {}) } } : {}),
     })
     this.append(...rows)
     return this.view()
@@ -761,7 +772,7 @@ export class CosThread {
    * page's own POST /cos-thread/turn never adds a second). */
   recordJobStarted(job: CosThreadJobInput): void {
     if (this.clientIds.has(job.clientJobId)) return
-    this.recordTurn({ clientId: job.clientJobId, sessionId: job.sessionId, query: job.query, ...(job.provider ? { provider: job.provider } : {}) }, job.generation)
+    this.recordTurn({ clientId: job.clientJobId, sessionId: job.sessionId, query: job.query, ...(job.provider ? { provider: job.provider } : {}) }, job.generation, job.sentMedia)
   }
 
   /**
@@ -995,8 +1006,9 @@ export class CosThread {
   }
 
   private chatEntry(row: TurnRow): CosThreadChatEntry {
-    const base = { id: `t:${row.clientId}`, at: row.at, kind: 'chat' as const, question: row.query, threadId: row.threadId, messageNo: row.messageNo }
     const ended = this.answers.get(row.clientId)
+    const sentMedia = row.job?.sentMedia ?? this.deps.sentMediaFor?.(row.sessionId, row.clientId, ended?.generation ?? row.job?.generation ?? 1)
+    const base = { ...(sentMedia?.length ? { sentMedia } : {}), id: `t:${row.clientId}`, at: row.at, kind: 'chat' as const, question: row.query, threadId: row.threadId, messageNo: row.messageNo }
     if (row.job || ended) {
       // Recorded from a job (7.0.39 candidate 2): its end decides the status and the answer.
       const job = { clientJobId: row.clientId, generation: ended?.generation ?? row.job?.generation ?? 1 }

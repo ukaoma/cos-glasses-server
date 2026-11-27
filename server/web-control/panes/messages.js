@@ -491,6 +491,10 @@
     if (!list.length) return '';
     return '<p class="cx-strip-label">' + stripLabel(list, user) + '</p><div class="cx-strip">' + list.map(function (a) {
       var kind = attKind(a);
+      if (kind === 'video' || (user && kind === 'image')) {
+        var preview = W.uploadPreview && W.uploadPreview({ kind: kind === 'video' ? 'video' : 'photo', mediaId: a.id, name: a.label || (kind === 'video' ? 'Video' : 'Image') });
+        if (preview) return W.mediaCard(preview);
+      }
       var badge = kind === 'video' ? durLabel(a.durationMs) : sizeLabel(a.bytes || a.size);
       var inner = kind === 'image'
         ? '<img src="' + esc(mediaUrl(a, 'thumb')) + '" alt="' + esc(a.label || 'Image') + '" loading="lazy">'

@@ -79,8 +79,8 @@ export const sessionFilesSetting = createSessionFilesSetting({ file: () => dataP
 export function withoutPreviews(turns: SessionTurn[]): SessionTurn[] {
   return turns.map(t => {
     const hasFileSources = t.sources?.some(source => source.kind === 'file') === true
-    if (!t.receivedPhotos?.length && !t.outputImages?.length && !t.outputFiles?.length && !t.toolImages?.length && !t.toolImagesMore && !t.outputLinks?.length && !t.resultCard && !hasFileSources) return t
-    const { receivedPhotos: _photos, outputImages: _i, outputFiles: _f, toolImages: _t, toolImagesMore: _m, outputLinks: _l, resultCard: _r, sources, ...rest } = t
+    if (!t.receivedMedia?.length && !t.receivedPhotos?.length && !t.outputImages?.length && !t.outputFiles?.length && !t.toolImages?.length && !t.toolImagesMore && !t.outputLinks?.length && !t.resultCard && !hasFileSources) return t
+    const { receivedMedia: _media, receivedPhotos: _photos, outputImages: _i, outputFiles: _f, toolImages: _t, toolImagesMore: _m, outputLinks: _l, resultCard: _r, sources, ...rest } = t
     const visibleSources = sources?.filter(source => source.kind !== 'file')
     // Preview engine phase 1: link cards ride this switch. Off, a card marker turns back into the link's words and the
     // "N more linked files" sentence goes (QA 7.0.5), so not even a count reaches the browser. The Mac path was already

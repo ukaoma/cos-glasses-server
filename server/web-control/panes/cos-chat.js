@@ -1086,9 +1086,16 @@
     return '<p>' + esc(a.partial.replace(/\*\*|__|`|^#+\s*/gm, '')).replace(/\n{2,}/g, '</p><p>').replace(/\n/g, '<br>') + '</p>';
   }
   // What was attached to an Ask, as it was sent: the photo itself, or the file's kind and name.
+  function sentAttachment(t) {
+    var ref = { name: t.name, kind: t.kind, thumb: t.thumb };
+    if (t.kind === 'photo' || t.kind === 'video') ref.mediaId = t.mediaId;
+    return ref;
+  }
   function sentAttsHtml(list) {
     if (!list || !list.length) return '';
     return '<div class="cc-sent-atts">' + list.map(function (t) {
+      var preview = W.uploadPreview && W.uploadPreview(t);
+      if (preview) return W.mediaCard(preview);
       return '<span class="cc-sent-att" title="' + esc(t.name) + '">' + (t.thumb ? '<img src="' + esc(t.thumb) + '" alt="' + esc(t.name) + '">' : '<svg class="icon" aria-hidden="true"><use href="#i-' + (t.kind === 'video' ? 'video' : 'doc') + '"/></svg>') +
         (t.thumb ? '' : '<span class="cc-sent-name">' + esc(clip(t.name, 22)) + '</span>') + '</span>';
     }).join('') + '</div>';
@@ -1651,12 +1658,14 @@
   // Ask sheet), so a chip's Remove never reaches another box's handler.
   function chipHtml(t, attr) {
     attr = attr || 'data-cos';
-    var thumb = t.thumb || t.localThumb;
-    var remote = !thumb && t.kind === 'photo' && MEDIA_ID.test(t.mediaId) ? '/api/media/' + t.mediaId + '/content?variant=draft-image' : '';
+    var preview = W.uploadPreview && W.uploadPreview(t);
+    var clip = preview && preview.kind === 'video';
+    var thumb = t.thumb || t.localThumb || (clip && preview.poster);
+    var remote = clip ? preview.url : !thumb && t.kind === 'photo' && MEDIA_ID.test(t.mediaId) ? '/api/media/' + t.mediaId + '/content?variant=draft-image' : '';
     var icon = thumb ? '<img src="' + esc(thumb) + '" alt="">' : '<svg class="icon" aria-hidden="true"><use href="#i-' + (t.kind === 'video' ? 'video' : t.kind === 'photo' ? 'photo' : 'doc') + '"/></svg>';
     var contents = '<span class="cc-chip-thumb">' + icon + '</span>' +
       '<span class="cc-chip-text"><span class="cc-chip-name">' + esc(t.name) + '</span><span class="cc-chip-meta" data-chip-meta>' + esc(chipMeta(t)) + '</span></span>';
-    if (thumb || remote) contents = '<button type="button" class="cc-image-trigger" data-image-preview="' + esc(remote) + '" data-image-name="' + esc(t.name) + '" aria-label="Preview ' + esc(t.name) + '">' + contents + '</button>';
+    if (thumb || remote) contents = '<button type="button" class="cc-image-trigger" data-image-preview="' + esc(remote) + '"' + (clip ? ' data-preview-kind="video"' : '') + ' data-image-name="' + esc(t.name) + '" aria-label="Preview ' + esc(t.name) + '">' + contents + '</button>';
     return '<div class="cc-chip ' + t.state + '" data-chip="' + t.id + '">' + contents +
       (t.state === 'failed' ? '<button type="button" class="link-btn cc-chip-retry" ' + attr + '="att-retry" data-att="' + t.id + '">Retry</button>' : '') +
       '<button type="button" class="cc-chip-x" ' + attr + '="att-remove" data-att="' + t.id + '" aria-label="Remove ' + esc(t.name) + '"><span aria-hidden="true">×</span></button>' +
@@ -1666,11 +1675,18 @@
   function wireImagePreview(dialog) {
     var img = $('attachment-image-full'), title = $('attachment-image-title'), status = $('attachment-image-status');
     var nav = $('attachment-image-nav'), previous = $('attachment-image-prev'), next = $('attachment-image-next');
+    var video = $('attachment-video-full');
     var stage = $('attachment-image-stage'), count = $('attachment-image-count');
     var opener, chipId, items = [], index = 0, start = null;
 
+    function stopVideo() {
+      if (!video || !video.hasAttribute('src')) return;
+      video.onloadeddata = video.onerror = null;
+      video.pause(); video.removeAttribute('src'); video.removeAttribute('poster'); video.load(); video.hidden = true;
+    }
     function show(at) {
       if (at < 0 || at >= items.length) return;
+      stopVideo();
       index = at;
       var item = items[index];
       title.textContent = img.alt = item.name;
@@ -1679,6 +1695,17 @@
       previous.disabled = index === 0;
       next.disabled = index === items.length - 1;
       if (!nav.hidden && document.activeElement && document.activeElement.disabled) (previous.disabled ? next : previous).focus();
+      if (item.video && video) {
+        img.onload = img.onerror = null; img.removeAttribute('src'); img.hidden = true;
+        status.textContent = ''; video.hidden = false;
+        video.setAttribute('aria-label', item.name);
+        if (item.poster) video.poster = item.poster;
+        video.onerror = function () { status.textContent = 'This video could not be played.'; };
+        video.src = item.src;
+        var playing = video.play();
+        if (playing) playing.catch(function () { /* Native controls remain available if playback needs a second tap. */ });
+        return;
+      }
       status.textContent = 'Loading image…'; img.hidden = true;
       img.onload = function () { status.textContent = ''; img.hidden = false; };
       img.onerror = function () { status.textContent = 'This image preview is unavailable.'; img.hidden = true; };
@@ -1693,7 +1720,7 @@
       var buttons = Array.from(group.querySelectorAll('[data-image-preview]'));
       items = buttons.map(function (b) {
         var thumbnail = b.querySelector('img');
-        return { name: b.getAttribute('data-image-name') || 'Image', src: b.getAttribute('data-image-preview') || (thumbnail && thumbnail.src) };
+        return { video: b.getAttribute('data-preview-kind') === 'video', poster: thumbnail && thumbnail.src, name: b.getAttribute('data-image-name') || 'Image', src: b.getAttribute('data-image-preview') || (thumbnail && thumbnail.src) };
       });
       opener = button;
       chipId = chip && chip.getAttribute('data-chip');
@@ -1702,7 +1729,7 @@
     previous.onclick = function () { show(index - 1); };
     next.onclick = function () { show(index + 1); };
     dialog.addEventListener('keydown', function (e) {
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (e.target === video || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
       e.preventDefault(); e.stopPropagation(); show(index + (e.key === 'ArrowRight' ? 1 : -1));
     });
     stage.addEventListener('touchstart', function (e) {
@@ -1717,6 +1744,7 @@
     }, { passive: true });
     $('attachment-image-close').onclick = function () { dialog.close(); };
     dialog.addEventListener('close', function () {
+      stopVideo();
       img.onload = img.onerror = null; img.removeAttribute('src');
       var target = opener;
       if (target && !target.isConnected && chipId) {
@@ -2210,7 +2238,7 @@
           (why ? '<span class="cc-fine warn">' + esc(why) + '</span>' : '');
       }
     }
-    return '<div class="cc-line you"><div class="cc-bubble">' + esc(e.question) + '</div><div class="cc-src">' + esc(t) + '</div></div>' +
+    return '<div class="cc-line you"><div class="cc-bubble">' + esc(e.question) + '</div>' + (e.sentMedia && e.sentMedia.length ? sentAttsHtml(e.sentMedia) : '') + '<div class="cc-src">' + esc(t) + '</div></div>' +
       '<div class="cc-line cos" data-hist="' + esc(e.id) + '" data-reply-generation="' + esc(e.generation || '') + '"><span class="cc-avatar">' + MARK + '</span><div class="cc-card">' +
       '<p class="cc-card-title"><span>COS</span><span class="cx-time">' + no + esc(t) + '</span></p>' +
       '<div class="cc-answer md">' + body + '</div>' +
@@ -2517,7 +2545,7 @@
     // What is shown as sent is exactly what is sent: never more than the server's five per prompt.
     var ready = readyAtts(k).slice(0, MAX_ATTS);
     k.busy = 'ask'; setNote(k, ''); paintButtons(k);
-    var opts = { attachmentIds: ready.map(function (t) { return t.mediaId; }), atts: ready.map(function (t) { return { name: t.name, kind: t.kind, thumb: t.thumb }; }) };
+    var opts = { attachmentIds: ready.map(function (t) { return t.mediaId; }), atts: ready.map(function (t) { return sentAttachment(t); }) };
     if (k.name !== 'chat') { opts.sessionId = k.sessionId; opts.replyKey = k.name; }
     submitAsk(text, null, function (ok) {
       k.busy = '';
@@ -3877,7 +3905,7 @@
       take: boxTake, restore: boxRestore,
       pending: uploadsPending, failed: uploadsFailed,
       ids: function (box) { return readyAtts(box).slice(0, MAX_ATTS).map(function (t) { return t.mediaId; }); },
-      sent: function (box) { return readyAtts(box).slice(0, MAX_ATTS).map(function (t) { return { name: t.name, kind: t.kind, thumb: t.thumb }; }); },
+      sent: function (box) { return readyAtts(box).slice(0, MAX_ATTS).map(function (t) { return sentAttachment(t); }); },
       chipsHtml: function (box, attr) { return box.atts.map(function (t) { return chipHtml(t, attr); }).join(''); },
       clipHtml: clipHtml, cameraHtml: cameraHtml, limitLine: limitLine,
       // Files on the clipboard (a pasted screenshot), or none.

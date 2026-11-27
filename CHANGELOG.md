@@ -1,3 +1,7 @@
+## 7.0.103
+
+Review sent photos and videos from their thumbnails in Sessions and Messages. Tap a video to play or scrub it in place, and move between attachments without leaving the conversation.
+
 ## 7.0.102
 
 Control recognizes an invalid screen height reported by iOS after switching apps on an unfolded Duo and requests a fresh layout while keeping the open thread and draft.

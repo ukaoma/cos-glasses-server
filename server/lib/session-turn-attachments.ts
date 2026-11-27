@@ -26,7 +26,7 @@ import { getTurnFileStore } from './turn-file-store.js'
 
 /** What the turns route needs from the media store. The real store satisfies it; tests pass a fake. */
 export interface TurnAttachmentStore {
-  resolveUsable(id: string, clientQueueItemId?: string): { record: { ref: MediaAttachmentRef }; path: string }
+  resolveUsable(id: string, clientQueueItemId?: string): { record: { ref: MediaAttachmentRef; videoCompression?: { originalBytes: number } }; path: string }
   /** Moves staged media out of the 4 hour unsubmitted TTL, so a file the session may read again later stays. */
   associate(ids: string[], target: { runId?: string }): Promise<void>
   /**
@@ -133,17 +133,24 @@ export function turnAttachmentLine(ref: MediaAttachmentRef, path: string): strin
   return `- ${what}${name ? ` ${quoted(name)}` : ''}${facts ? ` (${facts})` : ''}: ${quoted(path)}`
 }
 
-/** Recover a photo from a generated COS receipt, never from a filename or a transcript-supplied path. */
-export function receivedPhotos(receipt: NonNullable<ReturnType<typeof fileReceipt>>, store?: TurnAttachmentStore): { mediaId: string; name: string }[] {
+// A video may have been compressed after delivery. Both sizes below are from its store record.
+export function matchesTurnAttachmentLine(line: string, { record, path }: ReturnType<TurnAttachmentStore['resolveUsable']>): boolean {
+  if (turnAttachmentLine(record.ref, path) === line) return true
+  return record.ref.kind === 'user_video' && !!record.videoCompression &&
+    turnAttachmentLine({ ...record.ref, bytes: record.videoCompression.originalBytes }, path) === line
+}
+
+/** Recover reviewable uploads only from a receipt matching the store, in original slot order. */
+export function receivedMedia(receipt: NonNullable<ReturnType<typeof fileReceipt>>, store?: TurnAttachmentStore): { mediaId: string; name: string; kind: 'photo' | 'video'; slot: number }[] {
   return receiptLines(receipt).flatMap((line, slot) => {
-    if (!line.startsWith('- Photo ')) return []
+    if (!line.startsWith('- Photo ') && !line.startsWith('- Video ')) return []
     const id = uploadIdInReceipt(line)
     if (!id) return []
     try {
       store ??= defaultTurnAttachmentStore()
-      const { record, path } = store.resolveUsable(id)
-      if (turnAttachmentLine(record.ref, path) !== line) return []
-      return [{ mediaId: id, name: receipt.names[slot] }]
+      const resolved = store.resolveUsable(id)
+      if (!matchesTurnAttachmentLine(line, resolved)) return []
+      return [{ mediaId: id, name: receipt.names[slot], slot, kind: line.startsWith('- Video ') ? 'video' : 'photo' }]
     } catch { return [] } // A removed upload still has its display-only filename.
   })
 }

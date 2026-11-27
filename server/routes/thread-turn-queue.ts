@@ -35,7 +35,8 @@ import { continueLiveEnabled } from '../lib/session-peer-inbox-deps.js'
 import { PEER_VERIFY_TIMEOUT_MS } from '../lib/session-peer-inbox.js'
 import { isTurnEndAnswerPrompt } from '../lib/turn-end-ask.js'
 import { attachmentsDigest, FOOTER_LINE_REFUSED_COPY, hasFooterShapedLine, isWebKeyVerdict, sealMatches, stripG2TurnFooter, TURN_ID_IN_USE_COPY, unvouched, type G2TurnProvenance, type OriginVerdict } from '../lib/g2-turn-provenance.js'
-import { composeTurnPrompt, turnAttachmentLine, defaultTurnAttachmentStore, keepTurnAttachments, parseTurnAttachmentIds, TURN_ATTACHMENT_COPY, turnAttachmentManifest, type TurnAttachmentStore } from '../lib/session-turn-attachments.js'
+import { getMediaStore } from '../lib/media-store.js'
+import { composeTurnPrompt, matchesTurnAttachmentLine, defaultTurnAttachmentStore, keepTurnAttachments, parseTurnAttachmentIds, TURN_ATTACHMENT_COPY, turnAttachmentManifest, type TurnAttachmentStore } from '../lib/session-turn-attachments.js'
 
 /**
  * G2 authority Tier 1 (6.99.29, Codex audit of e4758a6): the verdict a parked turn's files allow, and
@@ -1172,12 +1173,18 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
         const id = line && uploadIdInReceipt(line)
         if (!id) return res.sendStatus(404)
         resolved = store.resolveUsable(id)
-        if (turnAttachmentLine(resolved.record.ref, resolved.path) !== line) return res.sendStatus(404)
+        if (!matchesTurnAttachmentLine(line, resolved)) return res.sendStatus(404)
       } else {
         const row = readQueue(provider, threadId, deps.now()).find(t => t.clientTurnId === clientTurnId && t.status === 'waiting')
         const id = row?.attachmentIds?.[Number(slot)]
         if (!id) return res.sendStatus(404)
         resolved = store.resolveUsable(id)
+      }
+      if (req.query.variant === 'poster' || req.query.variant === 'video') {
+        if (resolved.record.ref.kind !== 'user_video') return res.sendStatus(415)
+        const content = getMediaStore().getContent(resolved.record.ref.id, req.query.variant === 'poster' ? 'thumb' : 'phone')
+        if (content.status !== 'ok') return res.sendStatus(404)
+        return res.type(content.mime).sendFile(content.path, { dotfiles: 'allow', cacheControl: false })
       }
       await sendAttachmentImage(resolved.path, res)
     } catch {
@@ -1199,8 +1206,9 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
           const text = plain === null ? null : stripG2TurnFooter(plain).text
           const files = text && fileReceipt(text) || null
           const words = files ? files.words : text
+          const videoSlots = files ? receiptLines(files).flatMap((line, i) => line.startsWith('- Video ') && uploadIdInReceipt(line) ? [i] : []) : []
           return { clientTurnId: `codex-native:${row.id}`, status: 'waiting', position, queuedAt: 0,
-            attempts: 0, preview: words?.slice(0, 80) ?? 'Message with attachments · manage in Codex',
+            attempts: 0, ...(videoSlots.length ? { videoSlots } : {}), preview: words?.slice(0, 80) ?? 'Message with attachments · manage in Codex',
             ...(words !== null ? { prompt: words } : {}), ...(files ? { attachmentNames: files.names, attachments: files.names.length, imageSlots: receiptLines(files).flatMap((line, i) => line.startsWith('- Photo') && uploadIdInReceipt(line) ? [i] : []) } : {}), editable: words !== null, owner: 'codex' }
         })
       } catch { return res.status(503).json({ error: 'native_queue_unavailable' }) }
@@ -1216,6 +1224,7 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
       if (t.status === 'waiting' && t.attachmentIds?.length) {
         const names = [...(t.attachmentNames ?? [])]
         const imageSlots: number[] = []
+        const videoSlots: number[] = []
         t.attachmentIds.forEach((id, i) => {
           // Common named files need no metadata read on each queue poll.
           if (names[i] && /\.(?:png|jpe?g|gif|webp|hei[cf]|avif)$/i.test(names[i])) { imageSlots.push(i); return }
@@ -1223,10 +1232,12 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
             const ref = (deps.turnAttachmentStore ?? defaultTurnAttachmentStore()).resolveUsable(id).record.ref
             if (!names[i]) names[i] = fileReceiptName(ref.label || 'File')
             if (ref.mime.startsWith('image/')) imageSlots.push(i)
+            if (ref.mime === 'video/mp4' || ref.mime === 'video/quicktime') videoSlots.push(i)
           } catch { if (!names[i]) names[i] = 'File' }
         })
         row.attachmentNames = names
         row.imageSlots = imageSlots
+        if (videoSlots.length) row.videoSlots = videoSlots
       }
       return row
     })

@@ -24,7 +24,7 @@
 // lens already renders replies through (lines kept, fences and harness tags out, 4,000
 // characters with a visible ellipsis).
 
-import { receivedPhotos } from './session-turn-attachments.js'
+import { receivedMedia } from './session-turn-attachments.js'
 import { fileReceipt } from './turn-file-receipt.js'
 import { deriveChecklist, type SessionChecklist } from './session-checklist.js'
 import { basename } from 'node:path'
@@ -49,6 +49,7 @@ import { withoutTurnFooter } from './turn-footer.js'
 export interface SessionTurn {
   role: 'user' | 'assistant'
   receivedFiles?: string[]
+  receivedMedia?: ReturnType<typeof receivedMedia>
   receivedPhotos?: { mediaId: string; name: string }[]
   text: string
   /** The provider’s recorded time for this message, when available. */
@@ -119,8 +120,9 @@ function shaped(role: SessionTurn['role'], raw: string, at: string | undefined):
   const receipt = role === 'user' ? fileReceipt(raw) : null
   const text = latestAssistantReply(receipt ? receipt.words : raw)
   if (!text) return null
-  const photos = receipt ? receivedPhotos(receipt) : []
-  return { role, text, ...(at ? { at } : {}), ...(receipt ? { receivedFiles: receipt.names } : {}), ...(photos.length ? { receivedPhotos: photos } : {}) }
+  const media = receipt ? receivedMedia(receipt) : []
+  const photos = media.filter(m => m.kind === 'photo').map(({ mediaId, name }) => ({ mediaId, name }))
+  return { role, text, ...(at ? { at } : {}), ...(receipt ? { receivedFiles: receipt.names } : {}), ...(media.some(m => m.kind === 'video') ? { receivedMedia: media } : {}), ...(photos.length ? { receivedPhotos: photos } : {}) }
 }
 
 /**
