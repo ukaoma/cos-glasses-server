@@ -17,7 +17,9 @@ const FIXTURE = vi.hoisted(() => {
   return { dir }
 })
 import express from 'express'
-import { rmSync } from 'node:fs'
+import { rmSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { turnAttachmentLine } from '../lib/session-turn-attachments.js'
 import { request, type Server } from 'node:http'
 import { createThreadTurnQueueRouter, drainThread, type ThreadTurnQueueDeps } from './thread-turn-queue.js'
 import { readQueue, writeQueue } from '../lib/thread-turn-queue-store.js'
@@ -45,10 +47,10 @@ function deps(): ThreadTurnQueueDeps {
   }
 }
 
-async function start(): Promise<void> {
+async function start(overrides: Partial<ThreadTurnQueueDeps> = {}): Promise<void> {
   const app = express()
   app.use(express.json())
-  app.use('/api', createThreadTurnQueueRouter(deps()))
+  app.use('/api', createThreadTurnQueueRouter({ ...deps(), ...overrides }))
   await new Promise<void>(r => { server = app.listen(0, '127.0.0.1', () => r()) })
   const addr = server!.address()
   baseUrl = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`
@@ -550,4 +552,39 @@ describe('6.62.0 /qa (Q3): a parked turn carries the client\'s Continue-note ack
     expect(rows.find(r => r.clientTurnId === 'ct-ack-1')?.continueNoteAck).toBe(true)
     expect(rows.find(r => r.clientTurnId === 'ct-ack-0')).not.toHaveProperty('continueNoteAck')
   })
+})
+
+it('previews only the image occupying the selected waiting slot, including a store-backed native receipt', async () => {
+  const ids = ['m_' + '1'.repeat(24), 'm_' + '2'.repeat(24)]
+  const pixels = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64')
+  const resolveUsable = (id: string) => {
+    if (!ids.includes(id)) throw Error('missing')
+    return { record: { ref: { id, label: 'photo.gif', kind: 'user_photo' as const, mime: 'image/png' as const, width: 1, height: 1, createdAt: new Date(0).toISOString() } },
+      path: join(FIXTURE.dir, id, 'file', 'photo.gif') }
+  }
+  for (const id of ids) mkdirSync(join(FIXTURE.dir, id, 'file'), { recursive: true })
+  const image = resolveUsable(ids[1]!)
+  writeFileSync(resolveUsable(ids[0]!).path, 'not an image')
+  writeFileSync(image.path, pixels)
+  const appendix = '\n\n' + TURN_ATTACHMENTS_HEADING + '\n' + turnAttachmentLine(image.record.ref, image.path)
+  const native = [{ id: 'sample', clientUserMessageId: 'sample-client', input: [{ type: 'text', text: 'review' + appendix }] }]
+  await start({ turnAttachmentStore: { resolveUsable, associate: async () => {} },
+    nativeQueue: { list: async () => native, update: async () => {}, cancel: async () => false } })
+  const key = 'queued-photo'
+  const row: QueuedThreadTurn = { provider: 'claude', threadId, clientTurnId: key, cosSessionId: 'cos-1', prompt: 'review',
+    queuedAt: clock, status: 'waiting', attempts: 0, attachmentIds: ids, attachmentNames: ['photo.gif', 'photo.gif'] }
+  writeQueue('claude', threadId, [row])
+  const url = baseUrl + POST + '/' + key + '/images/'
+  const response = await fetch(url + '1')
+  expect(response.headers.get('content-type')).toContain('image/gif')
+  expect(Buffer.from(await response.arrayBuffer())).toEqual(pixels)
+  expect((await fetch(url + '0')).status).toBe(415)
+  expect((await fetch(url + '2')).status).toBe(404)
+  expect(readQueue('claude', threadId, clock)[0]).toEqual(row)
+  writeQueue('claude', threadId, [])
+  expect((await fetch(url + '1')).status).toBe(404)
+  const nativeUrl = baseUrl + POST.replace('/claude/', '/codex/') + '/codex-native:sample/images/0'
+  expect(Buffer.from(await (await fetch(nativeUrl)).arrayBuffer())).toEqual(pixels)
+  native[0]!.input[0]!.text = 'review' + appendix.replace('photo.gif"', 'different.gif"')
+  expect((await fetch(nativeUrl)).status).toBe(404)
 })

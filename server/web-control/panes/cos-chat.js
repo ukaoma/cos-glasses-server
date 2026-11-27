@@ -1615,7 +1615,7 @@
     if (video) return { kind: 'video', mime: kindOf };
     return { kind: DOC_EXT[ext] ? 'doc' : 'file', mime: type && type !== 'application/octet-stream' ? type : DOC_EXT[ext] || 'application/octet-stream' };
   }
-  function dropThumb(t) { if (t.raw && /^blob:/.test(t.thumb || '')) { try { URL.revokeObjectURL(t.thumb); } catch (_e) {} } }
+  function dropThumb(t) { if (t.localThumb) URL.revokeObjectURL(t.localThumb); if (t.raw && /^blob:/.test(t.thumb || '')) { try { URL.revokeObjectURL(t.thumb); } catch (_e) {} } }
   function objectUrl(file) { try { return URL.createObjectURL(file); } catch (_e) { return ''; } }
   function boxAdd(box, files) {
     var list = Array.prototype.slice.call(files || []);
@@ -1628,6 +1628,7 @@
       // 6.99.27, a session turn: the file as it is, never resized or converted (the agent reads the original), and the
       // upload says so, so the Mac keeps a format the media store does not read (lib/turn-file-store.ts).
       if (box.anyBytes) { t.raw = true; t.purpose = 'session-turn'; if (c.kind === 'photo' && c.showable) t.thumb = objectUrl(file); }
+      if (!t.raw && t.kind === 'photo') t.localThumb = objectUrl(file);
       box.atts.push(t);
       startUpload(box, t);
     });
@@ -1650,13 +1651,52 @@
   // Ask sheet), so a chip's Remove never reaches another box's handler.
   function chipHtml(t, attr) {
     attr = attr || 'data-cos';
-    var icon = t.thumb ? '<img src="' + esc(t.thumb) + '" alt="">' : '<svg class="icon" aria-hidden="true"><use href="#i-' + (t.kind === 'video' ? 'video' : t.kind === 'photo' ? 'photo' : 'doc') + '"/></svg>';
-    return '<div class="cc-chip ' + t.state + '" data-chip="' + t.id + '"><span class="cc-chip-thumb">' + icon + '</span>' +
+    var thumb = t.thumb || t.localThumb;
+    var remote = !thumb && t.kind === 'photo' && MEDIA_ID.test(t.mediaId) ? '/api/media/' + t.mediaId + '/content?variant=draft-image' : '';
+    var icon = thumb ? '<img src="' + esc(thumb) + '" alt="">' : '<svg class="icon" aria-hidden="true"><use href="#i-' + (t.kind === 'video' ? 'video' : t.kind === 'photo' ? 'photo' : 'doc') + '"/></svg>';
+    var preview = thumb || remote
+      ? '<button type="button" class="cc-chip-thumb cc-image-trigger" data-image-preview="' + esc(remote) + '" data-image-name="' + esc(t.name) + '" aria-label="Preview ' + esc(t.name) + '">' + icon + '</button>'
+      : '<span class="cc-chip-thumb">' + icon + '</span>';
+    return '<div class="cc-chip ' + t.state + '" data-chip="' + t.id + '">' + preview +
       '<span class="cc-chip-text"><span class="cc-chip-name">' + esc(t.name) + '</span><span class="cc-chip-meta" data-chip-meta>' + esc(chipMeta(t)) + '</span></span>' +
       (t.state === 'failed' ? '<button type="button" class="link-btn cc-chip-retry" ' + attr + '="att-retry" data-att="' + t.id + '">Retry</button>' : '') +
       '<button type="button" class="cc-chip-x" ' + attr + '="att-remove" data-att="' + t.id + '" aria-label="Remove ' + esc(t.name) + '"><span aria-hidden="true">×</span></button>' +
       (t.state === 'uploading' || t.state === 'reading' ? '<span class="cc-chip-bar" data-chip-bar style="width:' + Math.round(t.progress * 100) + '%"></span>' : '') + '</div>';
   }
+  // A native modal also opens above the Start session dialog. Opening it never changes the attachment box.
+  function wireImagePreview(dialog) {
+    var img = $('attachment-image-full'), title = $('attachment-image-title'), status = $('attachment-image-status');
+    var opener, chipId;
+    document.addEventListener('click', function (e) {
+      var button = e.target.closest && e.target.closest('[data-image-preview]');
+      if (!button) return;
+      var thumbnail = button.querySelector('img'), src = button.getAttribute('data-image-preview') || (thumbnail && thumbnail.src);
+      if (!src || dialog.open) return;
+      opener = button;
+      var chip = button.closest('[data-chip]');
+      chipId = chip && chip.getAttribute('data-chip');
+      var name = button.getAttribute('data-image-name') || 'Image';
+      title.textContent = name; img.alt = name;
+      status.textContent = 'Loading image…'; img.hidden = true;
+      img.onload = function () { status.textContent = ''; img.hidden = false; };
+      img.onerror = function () { status.textContent = 'This image preview is unavailable.'; img.hidden = true; };
+      dialog.showModal(); img.src = src;
+    });
+    $('attachment-image-close').onclick = function () { dialog.close(); };
+    dialog.addEventListener('close', function () {
+      img.onload = img.onerror = null; img.removeAttribute('src');
+      var target = opener;
+      if (target && !target.isConnected && chipId) {
+        var chip = document.querySelector('[data-chip="' + CSS.escape(chipId) + '"]');
+        target = chip && chip.querySelector('[data-image-preview]');
+      }
+      if (target && target.isConnected) target.focus({ preventScroll: true });
+      opener = chipId = null;
+    });
+    window.addEventListener('hashchange', function () { if (dialog.open) dialog.close(); });
+  }
+  var imageDialog = $('attachment-image-dialog');
+  if (imageDialog && typeof imageDialog.showModal === 'function') wireImagePreview(imageDialog);
   function paintChips(k) {
     var form = formOf(k), box = form && form.querySelector('[data-cos-chips]');
     if (!box) return;

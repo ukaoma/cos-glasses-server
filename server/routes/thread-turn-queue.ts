@@ -16,6 +16,7 @@ import { fileReceipt, fileReceiptName } from '../lib/turn-file-receipt.js'
 //
 // EVERY DEPENDENCY IS INJECTED so the whole path is testable without a live server.
 
+import { sendAttachmentImage } from '../lib/attachment-image-response.js'
 import { randomBytes } from 'node:crypto'
 import { Router, type Request, type Response } from 'express'
 import { isBindableProvider } from '../lib/agent-session-binding-store.js'
@@ -34,7 +35,7 @@ import { continueLiveEnabled } from '../lib/session-peer-inbox-deps.js'
 import { PEER_VERIFY_TIMEOUT_MS } from '../lib/session-peer-inbox.js'
 import { isTurnEndAnswerPrompt } from '../lib/turn-end-ask.js'
 import { attachmentsDigest, FOOTER_LINE_REFUSED_COPY, hasFooterShapedLine, isWebKeyVerdict, sealMatches, stripG2TurnFooter, TURN_ID_IN_USE_COPY, unvouched, type G2TurnProvenance, type OriginVerdict } from '../lib/g2-turn-provenance.js'
-import { composeTurnPrompt, defaultTurnAttachmentStore, keepTurnAttachments, parseTurnAttachmentIds, TURN_ATTACHMENT_COPY, turnAttachmentManifest, type TurnAttachmentStore } from '../lib/session-turn-attachments.js'
+import { composeTurnPrompt, turnAttachmentLine, defaultTurnAttachmentStore, keepTurnAttachments, parseTurnAttachmentIds, TURN_ATTACHMENT_COPY, turnAttachmentManifest, type TurnAttachmentStore } from '../lib/session-turn-attachments.js'
 
 /**
  * G2 authority Tier 1 (6.99.29, Codex audit of e4758a6): the verdict a parked turn's files allow, and
@@ -1152,6 +1153,45 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
     return latest ? result(latest) : res.status(404).json({ error: 'unknown_turn' })
   })
 
+  function receiptLines(files: NonNullable<ReturnType<typeof fileReceipt>>): string[] {
+    return files.appendix.trimEnd().split('\n').slice(-files.names.length)
+  }
+  function uploadIdInReceipt(line: string): string | undefined {
+    return /\/(m_[a-f0-9]{24})\/(?:file\/)?[^/]+"$/.exec(line)?.[1]
+  }
+
+  // The client names only a queue entry and a file position. Re-read its ownership on every open.
+  router.get('/agent-sessions/:provider/:threadId/queued-turns/:clientTurnId/images/:slot', async (req, res) => {
+    res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "sandbox; default-src 'none'" })
+    const { provider, threadId, clientTurnId, slot } = req.params
+    if (!isBindableProvider(provider) || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(threadId) || !/^[0-4]$/.test(slot)) return res.sendStatus(404)
+    try {
+      const store = deps.turnAttachmentStore ?? defaultTurnAttachmentStore()
+      let resolved: ReturnType<TurnAttachmentStore['resolveUsable']>
+      if (provider === 'codex' && clientTurnId.startsWith('codex-native:')) {
+        const row = (await (deps.nativeQueue ?? nativeQueueControl).list(threadId)).find(t => t.id === clientTurnId.slice(13))
+        const text = row && plainQueueText(row)
+        const receipt = text && fileReceipt(stripG2TurnFooter(text).text)
+        if (!receipt) return res.sendStatus(404)
+        const line = receiptLines(receipt)[Number(slot)]
+        // An appendix can be typed. Only the opaque ID is a lookup hint. The complete receipt
+        // must match the store's own record, and only that store's path is ever opened.
+        const id = line && uploadIdInReceipt(line)
+        if (!id) return res.sendStatus(404)
+        resolved = store.resolveUsable(id)
+        if (turnAttachmentLine(resolved.record.ref, resolved.path) !== line) return res.sendStatus(404)
+      } else {
+        const row = readQueue(provider, threadId, deps.now()).find(t => t.clientTurnId === clientTurnId && t.status === 'waiting')
+        const id = row?.attachmentIds?.[Number(slot)]
+        if (!id) return res.sendStatus(404)
+        resolved = store.resolveUsable(id)
+      }
+      await sendAttachmentImage(resolved.path, res)
+    } catch {
+      if (!res.headersSent && !res.destroyed) res.sendStatus(404)
+    }
+  })
+
   // GET — what is waiting, for the pending row on the lens.
   router.get('/agent-sessions/:provider/:threadId/queued-turns', async (req: Request, res: Response) => {
     res.set('Cache-Control', 'private, no-store')
@@ -1168,7 +1208,7 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
           const words = files ? files.words : text
           return { clientTurnId: `codex-native:${row.id}`, status: 'waiting', position, queuedAt: 0,
             attempts: 0, preview: words?.slice(0, 80) ?? 'Message with attachments · manage in Codex',
-            ...(words !== null ? { prompt: words } : {}), ...(files ? { attachmentNames: files.names, attachments: files.names.length } : {}), editable: words !== null, owner: 'codex' }
+            ...(words !== null ? { prompt: words } : {}), ...(files ? { attachmentNames: files.names, attachments: files.names.length, imageSlots: receiptLines(files).flatMap((line, i) => line.startsWith('- Photo') && uploadIdInReceipt(line) ? [i] : []) } : {}), editable: words !== null, owner: 'codex' }
         })
       } catch { return res.status(503).json({ error: 'native_queue_unavailable' }) }
     }
@@ -1180,12 +1220,20 @@ export function createThreadTurnQueueRouter(deps: ThreadTurnQueueDeps): Router {
     const rows = current.map(t => {
       const row = publicRow(t, queuePosition(current, t.clientTurnId) + native.length)
       if (t === first && steerable) row.steerable = true
-      // Older queue rows predate stored names. Use only metadata from files already on this turn.
-      if (t.status === 'waiting' && t.attachmentIds?.length && !t.attachmentNames?.length) {
-        try {
-          const store = deps.turnAttachmentStore ?? defaultTurnAttachmentStore()
-          row.attachmentNames = t.attachmentIds.map(id => fileReceiptName(store.resolveUsable(id).record.ref.label || 'File'))
-        } catch { /* An expired upload still has its original attachment count. */ }
+      if (t.status === 'waiting' && t.attachmentIds?.length) {
+        const names = [...(t.attachmentNames ?? [])]
+        const imageSlots: number[] = []
+        t.attachmentIds.forEach((id, i) => {
+          // Common named files need no metadata read on each queue poll.
+          if (names[i] && /\.(?:png|jpe?g|gif|webp|hei[cf]|avif)$/i.test(names[i])) { imageSlots.push(i); return }
+          try {
+            const ref = (deps.turnAttachmentStore ?? defaultTurnAttachmentStore()).resolveUsable(id).record.ref
+            if (!names[i]) names[i] = fileReceiptName(ref.label || 'File')
+            if (ref.mime.startsWith('image/')) imageSlots.push(i)
+          } catch { if (!names[i]) names[i] = 'File' }
+        })
+        row.attachmentNames = names
+        row.imageSlots = imageSlots
       }
       return row
     })

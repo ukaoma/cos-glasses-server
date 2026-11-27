@@ -1,3 +1,7 @@
+## 7.0.97
+
+Tap a photo in an unsent draft to inspect it at full size. The queued-message editor also opens images kept with that entry and preserves unsaved edits when you close the preview.
+
 ## 7.0.96
 
 Sessions places its amber-outlined Start a session button beside Search when folded and beside the Sessions heading when open.

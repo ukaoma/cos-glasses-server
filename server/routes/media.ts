@@ -22,6 +22,7 @@
 // /api/media/file STREAMS to disk rather than buffering: see
 // createMediaBinaryBodyParser below.
 
+import { sendAttachmentImage } from '../lib/attachment-image-response.js'
 import { getTurnFileStore } from '../lib/turn-file-store.js'
 import { Router, json, type NextFunction, type Request, type Response } from 'express'
 import { createReadStream, createWriteStream, openSync, statSync } from 'node:fs'
@@ -976,6 +977,12 @@ mediaRouter.get('/media/:id/content', async (req: Request, res: Response) => {
   const content = variant === 'g2'
     ? await getMediaStore().getG2Content(id)
     : getMediaStore().getContent(id, variant)
+  // A restored draft can hold an original session upload outside the normalized media store.
+  if (content.status === 'not_found' && req.query.variant === 'draft-image' && getTurnFileStore().has(id)) {
+    try { await sendAttachmentImage(getTurnFileStore().resolveUsable(id).path, res) }
+    catch { if (!res.headersSent && !res.destroyed) res.sendStatus(404) }
+    return
+  }
   if (content.status === 'not_found') {
     res.status(404).json({ error: 'media_not_found' })
     return

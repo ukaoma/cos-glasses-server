@@ -228,6 +228,18 @@ html.kb-up .cc-kb .cc-model .field { width: 100%; }
 .cc-chip-bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); transition: width 160ms ease-out; }
 .cc-composer.dragging { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: 12px; }
 
+
+.cc-chip .cc-image-trigger { width: 44px; height: 44px; padding: 0; cursor: zoom-in; }
+.cc-queue-files { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cc-queue-files .cc-queue-image { min-height: 44px; height: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+#attachment-image-dialog { box-sizing: border-box; width: min(55rem, calc(100% - 1rem)); max-height: min(90dvh, var(--vv-h, 90dvh)); padding: 12px; border: 1px solid var(--panel-border); border-radius: 14px; background: var(--panel); color: var(--ink); }
+#attachment-image-dialog::backdrop { background: rgb(0 0 0 / 65%); }
+#attachment-image-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#attachment-image-title { margin: 0; overflow-wrap: anywhere; font-size: 1rem; }
+#attachment-image-close { min-width: 44px; min-height: 44px; }
+#attachment-image-status:empty { display: none; }
+#attachment-image-full:not([hidden]) { display: block; width: 100%; max-height: max(100px, calc(min(90dvh, var(--vv-h, 90dvh)) - 76px)); object-fit: contain; margin-top: 6px; }
+
 /* What went with an Ask: the photo itself, or the file's kind and name. */
 .cc-sent-atts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 6px; max-width: min(80%, 560px); }
 .cc-sent-att { display: inline-flex; align-items: center; gap: 6px; height: 56px; min-width: 56px; padding: 0; border-radius: 10px; overflow: hidden;

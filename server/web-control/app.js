@@ -8135,7 +8135,13 @@
       }
       var box = $('session-queue-editor'); if (!box) return;
       r.queueEdit = row;
+      var files = (row.attachmentNames || []).map(function (name, index) {
+        if (!(row.imageSlots || []).includes(index)) return '<span>' + esc(name) + '</span>';
+        var url = sessionPath(r.provider, r.id, '/queued-turns/' + encodeURIComponent(key) + '/images/' + index);
+        return '<button type="button" class="cx-btn cc-queue-image" data-image-preview="' + esc(url) + '" data-image-name="' + esc(name) + '">Preview ' + esc(name) + '</button>';
+      }).join('');
       box.innerHTML = '<label for="session-queue-draft">Edit queued message</label><textarea id="session-queue-draft" rows="3"></textarea>' +
+        (files ? '<div class="cc-queue-files">' + files + '</div>' : '') +
         '<div class="sx-queue-actions"><button class="cx-btn" type="button" data-action="save-queued" data-turn-key="' + esc(key) + '">Save</button>' +
         '<button class="cx-btn quiet" type="button" data-action="discard-queued">Discard edits</button></div>';
       box.hidden = false;
