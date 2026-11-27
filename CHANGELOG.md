@@ -1,3 +1,7 @@
+## 7.0.96
+
+Sessions places its amber-outlined Start a session button beside Search when folded and beside the Sessions heading when open.
+
 ## 7.0.95
 
 Today shows the brief’s age beneath its summary. Session drawers use short input hints that fit beside the photo, attachment and Send controls on the Duo.

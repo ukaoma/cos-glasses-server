@@ -5353,8 +5353,27 @@
 
   // Pane-level events for this pane's own controls (data-sx). Sends, Stop, Fork and the queue
   // keep their data-action names, which the shared listener handles.
+  function wireSessionLauncher(pane) {
+    var button = pane.querySelector('.sx-start-session');
+    var heading = pane.querySelector('.sx-lh-top');
+    var search = $('sessions-search-form'), input = $('sessions-q');
+    if (!button || !heading || !search || !input) return;
+    var folded = window.matchMedia('(max-width: 599px)');
+    function place() {
+      var row = folded.matches ? search.parentElement : heading;
+      if (button.parentElement !== row) {
+        var focused = document.activeElement === button;
+        row.appendChild(button);
+        if (focused) button.focus({ preventScroll: true });
+      }
+      input.placeholder = folded.matches ? 'Search sessions' : 'Search titles and transcripts';
+    }
+    place();
+    folded.addEventListener('change', place);
+  }
   var sxPane = $('pane-sessions');
   if (sxPane) {
+    wireSessionLauncher(sxPane);
     sxPaintSort();
     sxPane.addEventListener('click', function (e) {
       var t = e.target.closest('[data-sx]');
