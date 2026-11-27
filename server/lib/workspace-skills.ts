@@ -1,5 +1,9 @@
 // Catalog of skills the glasses agent can actually run: the selected COS
-// workspace plus the user's global Claude skills. Labels only — never paths.
+// workspace plus the user's global Claude skills. Labels only — never machine
+// paths. A canonical `.agents/skills` entry also carries its workspace-relative
+// SKILL.md path (`canonicalPath`) and `codex: true`: Codex reads `.agents/skills`
+// from the same workspace, while `.claude/skills` and `~/.claude/skills` are
+// Claude-only slash commands and say `codex: false`.
 //
 // Walk matches skill_sync.py: `.agents/skills` is canonical (nested folders
 // flatten with `:`), `.claude/skills` is a one-level mirror, `source-command-*`
@@ -7,7 +11,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join, relative } from 'node:path'
+import { basename, join, relative, resolve } from 'node:path'
 import { COS_SCRIPTS_DIR } from './python-bridge.js'
 import { resolveProviderWorkDir } from './launch-dir.js'
 
@@ -23,6 +27,10 @@ export interface WorkspaceSkill {
   description: string
   group: string
   where: 'workspace' | 'user'
+  /** Additive: Codex can use it — only canonical `.agents/skills` entries. */
+  codex?: boolean
+  /** Additive: workspace-relative `.agents/skills/<folder>/SKILL.md`, present only when `codex` is true. */
+  canonicalPath?: string
 }
 
 export interface WorkspaceSkillsCatalog {
@@ -143,6 +151,7 @@ function addSkill(
   rel: string,
   path: string,
   where: WorkspaceSkill['where'],
+  canonicalRoot?: string,
 ): void {
   if (seen.size >= SKILLS_CATALOG_MAX) return
   const fromDir = skillNameFromRel(rel)
@@ -153,27 +162,36 @@ function addSkill(
   // disagrees with the folder (common on generated mirrors), keep the folder.
   const name = parsed.name && basename(rel) === parsed.name ? parsed.name : fromDir
   if (seen.has(name) || excludedName(name)) return
-  seen.set(name, {
+  const skill: WorkspaceSkill = {
     name,
     slash: `/${name}`,
     description: parsed.description,
     group: groupFor(name, where),
     where,
-  })
+    codex: !!canonicalRoot,
+  }
+  if (canonicalRoot) skill.canonicalPath = [canonicalRoot, ...rel.split(/[/\\]/).filter(Boolean), 'SKILL.md'].join('/')
+  seen.set(name, skill)
 }
 
 export function listWorkspaceSkills(options: {
   workDir?: string
+  codexWorkDir?: string
   home?: string
 } = {}): WorkspaceSkill[] {
   const workDir = options.workDir ?? resolveProviderWorkDir({ scriptsDir: COS_SCRIPTS_DIR })
+  const codexDir = options.codexWorkDir ?? options.workDir ?? resolveProviderWorkDir({
+    legacyProviderDir: process.env.CODEX_GLASSES_WORKDIR,
+    scriptsDir: COS_SCRIPTS_DIR,
+  })
+  const sharedWorkspace = resolve(workDir) === resolve(codexDir)
   const home = options.home ?? homedir()
   const seen = new Map<string, WorkspaceSkill>()
 
   if (workDir) {
     const agents = join(workDir, '.agents', 'skills')
     if (existsSync(agents)) {
-      for (const skill of walkNestedSkills(agents)) addSkill(seen, skill.rel, skill.path, 'workspace')
+      for (const skill of walkNestedSkills(agents)) addSkill(seen, skill.rel, skill.path, 'workspace', sharedWorkspace ? '.agents/skills' : undefined)
     }
     const claude = join(workDir, '.claude', 'skills')
     if (existsSync(claude)) {
@@ -200,6 +218,7 @@ export function listWorkspaceSkills(options: {
 
 export function workspaceSkillsCatalog(options?: {
   workDir?: string
+  codexWorkDir?: string
   home?: string
 }): WorkspaceSkillsCatalog {
   return {

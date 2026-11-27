@@ -179,6 +179,7 @@ describe('ollama bridge', () => {
     // Unset env: the effort ladder decides. The default lens effort stays fast.
     expect(resolveOllamaThink(undefined)).toBe(false)
     expect(resolveOllamaThink(undefined, 'high')).toBe(false)
+    expect(resolveOllamaThink(undefined, 'medium')).toBe(false)
     expect(resolveOllamaThink(undefined, 'xhigh')).toBe('high')
     expect(resolveOllamaThink(undefined, 'max')).toBe('max')
     expect(resolveOllamaThink(undefined, 'ultracode')).toBe('max')

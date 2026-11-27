@@ -198,7 +198,9 @@ describe('app.js: when the rail is on', () => {
     expect(h.props['--rail-hit']).toBeUndefined()
   })
   it('openMenu does nothing while the rail shows', () => {
-    expect(APP).toContain("function openMenu() { if (sideRail()) return; $('section-menu').classList.remove('hidden');")
+    // 7.0.94 (audit S4): menuFits() is the rail test plus the 600 px breakpoint; modal-focus-web.test.ts runs it.
+    expect(APP).toContain("function openMenu() {\n    if (!menuFits()) return;")
+    expect(APP).toContain("function menuFits() { return !sideRail() && !window.matchMedia('(min-width: 600px)').matches; }")
   })
 })
 

@@ -29,7 +29,7 @@ function load(answer: unknown | Error) {
   }
   // eslint-disable-next-line no-new-func
   const fn = new Function('deps', 'with (deps) {\n' + APP.slice(start, end) + '\nreturn loadCalendarLater;\n}')(deps)
-  return { box, calls, run: (n: unknown, d: Date | null) => { fn(n, d); return new Promise(r => setTimeout(r, 0)) } }
+  return { box, calls, respond: (next: unknown) => { answer = next }, run: (n: unknown, d: Date | null) => { fn(n, d); return new Promise(r => setTimeout(r, 0)) } }
 }
 
 const NEXT = { title: 'Pipeline review', time: '2026-11-09T15:00:00Z' }
@@ -67,6 +67,24 @@ describe('Today: later today under Next up', () => {
     await t.run(NEXT, new Date(NEXT.time))
     expect(t.box.innerHTML.match(/class="later-row"/g)).toHaveLength(2)
     expect(t.box.innerHTML).not.toContain('more today')
+  })
+
+  it('retains rows on a transient failure for the same event and clears the retry on recovery', async () => {
+    const reading = { connected: true, next: [row('Standup', '2026-11-09T17:00:00Z')] }
+    const t = load(reading)
+    const time = new Date(NEXT.time)
+    await t.run(NEXT, time)
+    t.respond(new Error('offline'))
+    await t.run(NEXT, time)
+    expect(t.box.innerHTML).toContain('Standup')
+    expect(t.box.innerHTML).toContain('Retry calendar')
+    t.respond(reading)
+    await t.run(NEXT, time)
+    expect(t.box.innerHTML).not.toContain('Retry calendar')
+    t.respond(new Error('offline'))
+    await t.run({ ...NEXT, title: 'Other event' }, time)
+    expect(t.box.hidden).toBe(true)
+    expect(t.box.innerHTML).not.toContain('Standup')
   })
 
   it('an aging snapshot says when it was read', async () => {

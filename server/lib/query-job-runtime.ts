@@ -25,7 +25,7 @@ import {
   isCodexModel,
   isCursorModel,
   isOllamaModel,
-  normalizeEffortPreference,
+  normalizeSessionEffortPreference,
   type CursorExecutionMode,
   type ModelPreference,
 } from '../../shared/model-preference.js'
@@ -363,7 +363,8 @@ const runner: QueryJobRunner = async ({ jobId, turnId, request, signal, callback
   // profile's engine or refuses it; the closed slot keeps every family guard below unchanged.
   const requestedBinding = parsePreference(request.model)
   const validModel = requestedBinding?.kind === 'model' ? requestedBinding.value : undefined
-  const validEffort = normalizeEffortPreference(request.effort)
+  // Durable jobs carry Sessions' Start, so they take Medium too (shared/model-preference.ts); each bridge maps it.
+  const validEffort = normalizeSessionEffortPreference(request.effort)
   let activeModel = validModel
   // Set only by model-router's onKeyProfileTurn, so a subscription turn never sees it.
   let keyTurn: KeyProfileTurn | undefined

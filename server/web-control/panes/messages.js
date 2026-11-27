@@ -437,15 +437,48 @@
     var caret = focus ? document.activeElement.selectionStart : null;
     var html = '<div class="cx" data-tint="messages">' + heroHtml() + controlsHtml() + crossingHtml() +
       (S.view === 'recent' ? recentBody() : archiveBody()) + '</div>';
+    var kept;
     if (cosOn()) {
       splitHost();
-      $('msg-left').innerHTML = html;
+      kept = paintList($('msg-left'), html);
       var chatShown = current[0] === 'cos' || (current[0] !== 'all' && cos.wide());
       cos.mount($('msg-right'), chatShown);
       if (W.focus) W.focus.sync();
       if (current[0] === 'cos') W.setCrumb('COS');
-    } else pane.innerHTML = html;
-    if (focus) { var input = $('msg-q'); if (input) { input.focus(); try { input.setSelectionRange(caret, caret); } catch (_e) {} } }
+    } else kept = paintList(pane, html);
+    // A box drawn new (none was on screen to keep) takes focus back where it was.
+    if (focus && !kept) { var input = $('msg-q'); if (input) { input.focus(); try { input.setSelectionRange(caret, caret); } catch (_e) {} } }
+  }
+  // Control audit C5: a repaint while the search box is on screen (a typed letter, a search that landed, Recent to
+  // Archive) keeps that very box, so his words, his selection and an IME composition with its candidates survive;
+  // everything around it is drawn new. Returns false when there was no box to keep, and the host is written whole.
+  function chainUp(node, root) {
+    var chain = [node];
+    while (node && node !== root) { node = node.parentNode; chain.push(node); }
+    return node === root ? chain : null;
+  }
+  function keepAround(oldP, keep, newP, keepNew) {
+    Array.prototype.slice.call(oldP.childNodes).forEach(function (n) { if (n !== keep) oldP.removeChild(n); });
+    var before = true;
+    Array.prototype.slice.call(newP.childNodes).forEach(function (n) {
+      if (n === keepNew) { before = false; return; }
+      if (before) oldP.insertBefore(n, keep); else oldP.appendChild(n);
+    });
+    Array.prototype.slice.call(newP.attributes || []).forEach(function (a) { if (oldP.getAttribute(a.name) !== a.value) oldP.setAttribute(a.name, a.value); });
+  }
+  function paintList(host, html) {
+    if (!host) return false;
+    var input = $('msg-q'), root = host.firstElementChild;
+    if (!input || !root || typeof root.contains !== 'function' || !root.contains(input) || typeof document.createElement !== 'function') { host.innerHTML = html; return false; }
+    var tpl = document.createElement('div'); tpl.innerHTML = html;
+    var nextRoot = tpl.firstElementChild, nextInput = nextRoot && nextRoot.querySelector ? nextRoot.querySelector('#msg-q') : null;
+    var was = chainUp(input, root), now = nextInput ? chainUp(nextInput, nextRoot) : null;
+    var same = !!was && !!now && was.length === now.length && was.every(function (n, i) { return n.tagName === now[i].tagName; });
+    if (!same) { host.innerHTML = html; return false; }
+    for (var i = 1; i < was.length; i++) keepAround(was[i], was[i - 1], now[i], now[i - 1]);
+    // Clear (or a route) changed the words while the box was not in use: the box shows them. In use, it is his.
+    if (document.activeElement !== input && input.value !== S.q) input.value = S.q;
+    return true;
   }
 
   // ── detail: one recent message ────────────────────────
@@ -605,10 +638,12 @@
       var msgs = (d && d.messages) || [];
       find.q = S.q.trim();
       pane.innerHTML = '<div class="cx" data-tint="messages">' +
-        '<div class="cx-find"><input class="field" type="search" id="msg-find" placeholder="Find in this chat" value="' + esc(find.q) + '" autocomplete="off" aria-label="Find in this chat">' +
-        '<span class="cx-find-count" id="msg-find-count"></span>' +
-        '<button type="button" data-msg="find-prev" aria-label="Previous match"><svg class="icon"><use href="#i-back"/></svg></button>' +
-        '<button type="button" data-msg="find-next" aria-label="Next match"><svg class="icon"><use href="#i-chev"/></svg></button></div>' +
+        // Control audit C4: Enter and Shift+Enter in the field step through the matches; the settled result is heard once
+        // from the status beside the count, which itself stays quiet while he types.
+        '<div class="cx-find"><input class="field" type="search" id="msg-find" placeholder="Find in this chat" value="' + esc(find.q) + '" autocomplete="off" enterkeyhint="search" aria-label="Find in this chat" aria-describedby="msg-find-count" aria-keyshortcuts="Enter Shift+Enter">' +
+        '<span class="cx-find-count" id="msg-find-count"></span><span class="sr-only" id="msg-find-said" role="status" aria-live="polite" aria-atomic="true"></span>' +
+        '<button type="button" data-msg="find-prev" aria-label="Previous match" aria-keyshortcuts="Shift+Enter"><svg class="icon"><use href="#i-back"/></svg></button>' +
+        '<button type="button" data-msg="find-next" aria-label="Next match" aria-keyshortcuts="Enter"><svg class="icon"><use href="#i-chev"/></svg></button></div>' +
         '<div class="cx-detail-head"><div><h2 class="cx-detail-title">Chat ' + (Number(index) + 1) + '</h2>' +
         '<p class="cx-detail-meta">' + esc(date + ' · ' + msgs.length + ' ' + W.plural(msgs.length, 'message', 'messages')) + '</p></div></div>' +
         (msgs.length ? msgs.map(function (t, i) {
@@ -619,7 +654,9 @@
             turnCards(t, 'chat-' + i) + '</section>';
         }).join('') : '<p class="cx-empty">That chat holds no messages.</p>') + '</div>';
       pane._chat = msgs;
+      find.at = 0;
       applyFind(true);
+      if (find.q.length >= 2) findSay(findLine(), FIND_SETTLE_MS);
     }, function (err) {
       if (!here(['day', date, String(index)])) return;
       pane.innerHTML = err && err.status === 404 ? '<div class="cx"><p class="cx-empty">That chat is no longer in the archive.</p></div>'
@@ -637,9 +674,42 @@
       var tag = el.querySelector('[data-match-tag]'); if (tag) tag.classList.toggle('hidden', !hit);
       if (hit) find.hits.push(el);
     });
+    find.at = find.hits.length ? Math.min(Math.max(find.at, 0), find.hits.length - 1) : 0;
     var count = $('msg-find-count');
     if (count) count.textContent = q.length < 2 ? '' : find.hits.length ? (find.at + 1) + ' of ' + find.hits.length : 'no matches';
-    if (scroll && find.hits.length) { find.at = Math.min(find.at, find.hits.length - 1); find.hits[find.at].scrollIntoView({ block: 'center' }); if (count) count.textContent = (find.at + 1) + ' of ' + find.hits.length; }
+    // No match to move to: the arrows say so (aria-disabled, so a focused one keeps focus) and a press says why.
+    Array.prototype.forEach.call(pane.querySelectorAll('[data-msg="find-prev"], [data-msg="find-next"]'), function (b) {
+      b.setAttribute('aria-disabled', find.hits.length ? 'false' : 'true');
+    });
+    if (scroll && find.hits.length) find.hits[find.at].scrollIntoView({ block: 'center' });
+  }
+  // What the status says once the result settles: the match he is on, or that there is none.
+  var FIND_SETTLE_MS = 600;
+  function findLine() {
+    if (find.q.length < 2) return '';
+    return find.hits.length ? 'Match ' + (find.at + 1) + ' of ' + find.hits.length : 'No matches for “' + find.q + '”';
+  }
+  /** Say it after `wait` ms of quiet (typing), or at once (a step). The same line said again is still heard. */
+  function findSay(text, wait) {
+    clearTimeout(find.sayT);
+    var go = function () {
+      var el = $('msg-find-said'); if (!el) return;
+      // A trailing no-break space makes a repeat ("Match 1 of 1" twice) a change the region reports.
+      el.textContent = el.textContent === text ? text + ' ' : text;
+    };
+    if (wait) find.sayT = setTimeout(go, wait); else go();
+  }
+  /** One step through the matches (Enter, Shift+Enter, or an arrow). With none, it says so instead of nothing. */
+  function stepFind(dir) {
+    if (!find.hits.length) { findSay(find.q.length < 2 ? 'Type at least two letters to find.' : 'No matches for “' + find.q + '”', 0); return; }
+    find.at = (find.at + dir + find.hits.length) % find.hits.length;
+    applyFind(true);
+    findSay(findLine(), 0);
+  }
+  function findTyped(value) {
+    find.q = String(value || '').trim(); find.at = 0;
+    applyFind(true);
+    findSay(findLine(), FIND_SETTLE_MS);
   }
 
   // ── render and route ──────────────────────────────────
@@ -709,7 +779,8 @@
     if (act === 'view') return goToList(t.getAttribute('data-view'));
     if (act === 'cos') return W.go('messages', ['cos']);
     if (act === 'refresh') return refreshList();
-    if (act === 'clear') { S.q = ''; S.archiveRan = ''; S.archiveHits = null; return renderList(); }
+    // The Clear button goes with the words: the search box takes focus, so it is not lost to the page.
+    if (act === 'clear') { S.q = ''; S.archiveRan = ''; S.archiveHits = null; renderList(); var box = $('msg-q'); if (box) box.focus(); return; }
     if (act === 'open') return W.go('messages', ['m', t.getAttribute('data-key')]);
     if (act === 'day') return W.go('messages', ['day', t.getAttribute('data-date')]);
     if (act === 'chat') return W.go('messages', ['day', t.getAttribute('data-date'), t.getAttribute('data-index')]);
@@ -726,17 +797,29 @@
     }
     if (act === 'copy-turn') { var turn = findRecent(t.getAttribute('data-key')); if (turn) W.copyText(copyTurnText(turn)).then(function () { W.toast('Copied'); }, function (err) { W.toast(err.message); }); return; }
     if (act === 'copy-chat-turn') { var ct = (pane._chat || [])[Number(t.getAttribute('data-i'))]; if (ct) W.copyText(copyTurnText(ct)).then(function () { W.toast('Copied'); }, function (err) { W.toast(err.message); }); return; }
-    if (act === 'find-next' || act === 'find-prev') {
-      if (!find.hits.length) return;
-      find.at = (find.at + (act === 'find-next' ? 1 : -1) + find.hits.length) % find.hits.length;
-      applyFind(true);
-    }
+    if (act === 'find-next' || act === 'find-prev') stepFind(act === 'find-next' ? 1 : -1);
   });
   pane.addEventListener('change', function (e) {
     if (cos) cos.onChange(e);
     if (e.target.matches('[data-msg="only"]')) { S.onlyMatches = e.target.checked; renderDay(current[1]); }
   });
-  pane.addEventListener('keydown', function (e) { if (cos) cos.onKey(e); });
+  pane.addEventListener('keydown', function (e) {
+    var id = e.target && e.target.id;
+    if (e.key === 'Enter' && (id === 'msg-q' || id === 'msg-find')) {
+      // The Enter that picks an IME candidate is the composition's, never a search or a step (Safari sends it after
+      // compositionend, with keyCode 229).
+      if (e.isComposing || e.keyCode === 229) { e.preventDefault(); return; }
+      // Control audit C4: Enter is the next match, Shift+Enter the one before, only in this chat's Find.
+      if (id === 'msg-find') { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); return; }
+    }
+    if (cos) cos.onKey(e);
+  });
+  // Control audit C5: letters typed during a composition wait for its end; then the list and Find catch up once.
+  pane.addEventListener('compositionend', function (e) {
+    if (!e.target) return;
+    if (e.target.id === 'msg-q') { S.q = e.target.value; clearTimeout(pane._t); pane._t = setTimeout(renderList, 120); }
+    else if (e.target.id === 'msg-find') findTyped(e.target.value);
+  });
   // 6.99.12: paste a photo or file into a composer, or drop files on it.
   pane.addEventListener('paste', function (e) { if (cos) cos.onPaste(e); });
   ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(function (type) { pane.addEventListener(type, function (e) { if (cos) cos.onDrag(e); }); });
@@ -745,9 +828,11 @@
     if (e.target.id === 'msg-q') {
       S.q = e.target.value;
       clearTimeout(pane._t);
+      if (e.isComposing) return;
       pane._t = setTimeout(renderList, 120);
     } else if (e.target.id === 'msg-find') {
-      find.q = e.target.value.trim(); find.at = 0; applyFind(true);
+      if (e.isComposing) return;
+      findTyped(e.target.value);
     }
   });
   pane.addEventListener('submit', function (e) {

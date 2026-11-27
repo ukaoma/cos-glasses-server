@@ -1679,7 +1679,7 @@ describe('Next up: Prep me and Open meeting (parity gap 9)', () => {
 
 describe('⌘K files a task to the Work inbox (parity gap 7)', () => {
   function sheet(domainList: unknown[] = [{ name: 'hermit_crabs', label: 'Hermit Crabs' }, { name: 'quilt', label: 'Quilt' }]) {
-    const start = APP.indexOf("  // ⌘K's File to Work inbox"), end = APP.indexOf('  function openAsk(prefill) {')
+    const start = APP.indexOf("  // ⌘K's File to Work inbox"), end = APP.indexOf('  function openAsk(prefill, opener) {')
     expect(start).toBeGreaterThan(0)
     const posts: any[] = [], statuses: Array<[string, boolean]> = [], toasts: string[] = []
     let capture: () => Promise<unknown> = () => Promise.resolve({ ok: true })

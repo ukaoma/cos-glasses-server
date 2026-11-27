@@ -286,6 +286,10 @@
     if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
     var tag = (e.target && e.target.tagName) || '';
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag)) return;
+    // 7.0.94 (audit S1): while a layer is on screen (Start a session, Ask, Sections, Usage Dates, Today's sheet, the
+    // image viewer) it owns the keyboard. Its Cancel or Start button having focus is not a reason to change the route.
+    if (W.modalLayer && W.modalLayer()) return;
+    if (e.target && e.target.closest && e.target.closest('dialog[open],[aria-modal="true"]')) return;
     // ⌘0 Today, ⌘1 to ⌘8 the panes in rail order, ⌘← Back, ⌘⇧H Home (Control's shortcuts).
     var order = ['messages', 'speakers', 'meetings', 'memories', 'threads', 'sessions', 'work', 'dictation'];
     if (e.key === '0') { e.preventDefault(); W.go('today'); }

@@ -615,7 +615,7 @@ describe('Today: files with a reply or a note, through the reader’s own send p
 // The sheet's file code, sliced out of app.js and run with the real kit; askCos is a fake that records each call.
 function sheet(o: { pane?: string; askCos?: (q: string, el: unknown, files: unknown) => Promise<unknown> } = {}) {
   const start = APP.indexOf('  // ── files with Ask COS (11/07')
-  const end = APP.indexOf('  function openAsk(prefill) {')
+  const end = APP.indexOf('  function openAsk(prefill, opener) {')
   expect(start, 'app.js has the sheet’s file code').toBeGreaterThan(0)
   expect(end).toBeGreaterThan(start)
   const c = loadChat()

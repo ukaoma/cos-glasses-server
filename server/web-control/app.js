@@ -900,7 +900,9 @@
       }
       // The Messages header uses the same zoom measurement with the Duo open or folded.
       if (on || (window.matchMedia && window.matchMedia('(any-pointer: coarse)').matches)) railHitSync();
-      if (on) closeMenu();
+      // S4: an open picker closes when it stops fitting, the side rail or a width of 600 px or more (390 to 900 never
+      // turns the side rail on), and focus lands on the visible rail rather than a hidden top bar.
+      if (on || (typeof menuFits === 'function' && !menuFits())) closeMenu('route');
       // The rail changes the reply box's width: an empty box re-fits its placeholder (autoGrow, F2).
       var si = typeof $ === 'function' ? $('session-input') : null; if (si && typeof sxPlaceholderFit === 'function' && si.phLong) sxPlaceholderFit(si); else if (si && !si.value && typeof autoGrow === 'function') autoGrow(si);
       // A change after boot (a fold, a rotation, a new screen) is reported once, with the screen's own numbers.
@@ -1047,8 +1049,134 @@
     else if (y > lastY + 4 && isPhone()) bar.classList.add('tucked');
     lastY = y;
   }
-  function openMenu() { if (sideRail()) return; $('section-menu').classList.remove('hidden'); var cur = document.querySelector('#section-menu [aria-current="page"]') || document.querySelector('#section-menu [data-goto]'); if (cur) cur.focus(); }
-  function closeMenu() { $('section-menu').classList.add('hidden'); }
+  function openMenu() {
+    if (!menuFits()) return;
+    var menu = $('section-menu');
+    if (!menu.classList.contains('hidden')) return;
+    var a = document.activeElement;
+    MENU.opener = a && a !== document.body && !menu.contains(a) ? a : $('section-btn');
+    menu.classList.remove('hidden');
+    shellHold('menu');
+    var btn = $('section-btn'); if (btn) btn.setAttribute('aria-expanded', 'true');
+    var cur = document.querySelector('#section-menu [aria-current="page"]') || document.querySelector('#section-menu [data-goto]');
+    if (cur) cur.focus();
+  }
+  // how: 'restore' (Escape, the backdrop) returns to the opener; 'route' (a pick, a route change, a breakpoint) leaves
+  // focus to the route. Closing a closed picker does nothing, so route()'s own call never moves focus.
+  function closeMenu(how) {
+    var menu = $('section-menu');
+    if (!menu || menu.classList.contains('hidden')) return;
+    var had = menu.contains(document.activeElement), opener = MENU.opener;
+    MENU.opener = null;
+    menu.classList.add('hidden');
+    shellFree('menu');
+    var btn = $('section-btn'); if (btn) btn.setAttribute('aria-expanded', 'false');
+    if (how === 'restore') focusBack(opener);
+    else if (had || focusLost()) focusAfterRoute();
+  }
+  /** Up, Down, Home and End move between the picker's rows; Tab stays inside it. */
+  function menuKey(e) {
+    var menu = $('section-menu');
+    if (trapTab(e, menu)) return true;
+    var keys = { ArrowDown: 1, ArrowUp: -1, Home: 'first', End: 'last' }, k = keys[e.key];
+    if (!k || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return false;
+    var rows = focusablesIn(menu).filter(function (b) { return b.hasAttribute('data-goto'); });
+    if (!rows.length) return false;
+    var at = rows.indexOf(document.activeElement);
+    var next = k === 'first' ? 0 : k === 'last' ? rows.length - 1 : at < 0 ? (k > 0 ? 0 : rows.length - 1) : (at + k + rows.length) % rows.length;
+    e.preventDefault();
+    rows[next].focus();
+    return true;
+  }
+  // The section picker is a phone control: under 600 px wide, and never while the folded Duo's side rail shows (S4).
+  function menuFits() { return !sideRail() && !window.matchMedia('(min-width: 600px)').matches; }
+  var MENU = { opener: null };
+  // ── modal layers (7.0.94 control usability audit S1-S4) ──
+  // One answer to "is something modal on screen?" for the global shortcuts (Cmd/Ctrl+K here, Cmd/Ctrl+0-8 in shell.js):
+  // a layer owns the keyboard while it shows, so a shortcut never changes the route or opens Ask behind it. The order is
+  // top-most first: the image viewer, a native dialog (Start a session), Ask, the section picker, the Usage Dates sheet,
+  // then Today's action sheet.
+  function modalLayer() {
+    if (window.COSWeb && window.COSWeb.readerMedia && window.COSWeb.readerMedia.isOpen()) return 'media';
+    var dlg = document.querySelector('dialog[open]'); if (dlg) return 'dialog';
+    // Ask and the picker open only over the page, so when one shows it is the top (Today's sheet defers Escape to Ask).
+    var ask = $('ask-sheet'); if (ask && !ask.classList.contains('hidden')) return 'ask';
+    var menu = $('section-menu'); if (menu && !menu.classList.contains('hidden')) return 'menu';
+    var dates = $('u-range-back'); if (dates && !dates.classList.contains('hidden')) return 'dates';
+    if (document.documentElement.classList.contains('ta-open')) return 'today-sheet';
+    return '';
+  }
+  /** On screen and reachable: laid out, not under a hidden or inert ancestor. */
+  function shownEl(el) {
+    return !!(el && el.isConnected && el.getClientRects && el.getClientRects().length && !el.closest('[inert],[hidden],.hidden'));
+  }
+  function focusablesIn(root) {
+    if (!root) return [];
+    return Array.prototype.filter.call(root.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex]'), function (el) {
+      return !el.disabled && el.getAttribute('tabindex') !== '-1' && !(el.tagName === 'INPUT' && el.type === 'hidden') && shownEl(el);
+    });
+  }
+  /** Tab and Shift+Tab wrap inside root. Returns true when it moved focus itself. */
+  function trapTab(e, root) {
+    if (!e || e.key !== 'Tab' || e.altKey || e.metaKey || e.ctrlKey || !root) return false;
+    var list = focusablesIn(root);
+    if (!list.length) { e.preventDefault(); return true; }
+    // Native date inputs have keyboard stops inside each field (month, day and year).
+    if (document.activeElement && document.activeElement.type === 'date' && root.contains(document.activeElement)) return false;
+    // Safari's default keyboard navigation may skip buttons entirely. Own the cycle while the sheet is open.
+    var at = list.indexOf(document.activeElement);
+    var next = at < 0 ? (e.shiftKey ? list.length - 1 : 0) : (at + (e.shiftKey ? -1 : 1) + list.length) % list.length;
+    e.preventDefault();
+    list[next].focus();
+    return true;
+  }
+  // The page behind a layer is inert while it shows (Today's sheet does the same, panes/today-actions.js). A layer only
+  // frees what it held: the shell stays inert if something else had already made it so.
+  var SHELL_HOLD = { by: '' };
+  function shellHold(by) {
+    var shell = $('app-shell');
+    if (!shell || SHELL_HOLD.by || shell.hasAttribute('inert')) return;
+    shell.setAttribute('inert', ''); SHELL_HOLD.by = by;
+  }
+  function shellFree(by) {
+    var shell = $('app-shell');
+    if (!shell || SHELL_HOLD.by !== by) return;
+    SHELL_HOLD.by = '';
+    if (!document.documentElement.classList.contains('ta-open')) shell.removeAttribute('inert');
+  }
+  /** Focus has nowhere visible to be: the body, a removed node, or a node that just hid. */
+  function focusLost() {
+    var a = document.activeElement;
+    return !a || a === document.body || a === document.documentElement || !shownEl(a);
+  }
+  // The visible way to say "you are here" after a layer closes onto a route (S2): a reader's Back, the section picker's
+  // button (it names the section), the rail's current pane when the rail shows (unfolded, or the folded Duo's strip).
+  var ROUTE_FOCUS = ['#topbar-back', '#section-btn', '.rail-btn[aria-current="page"]', '.rail-settings[aria-current="page"]', '#nav-back', '[data-open-ask]'];
+  function focusRouteTarget() {
+    for (var i = 0; i < ROUTE_FOCUS.length; i++) {
+      var els = document.querySelectorAll(ROUTE_FOCUS[i]);
+      for (var j = 0; j < els.length; j++) if (shownEl(els[j])) { els[j].focus({ preventScroll: true }); return els[j]; }
+    }
+    return null;
+  }
+  // A layer closed by a navigation leaves focus to the destination: a pane that focuses its own field keeps it, and only
+  // a lost focus lands on the route's visible target, once the new route has painted.
+  var ROUTE_FOCUS_PENDING = { until: 0 };
+  function focusAfterRoute() {
+    ROUTE_FOCUS_PENDING.until = Date.now() + 2000;
+    if (focusLost()) focusRouteTarget();
+  }
+  routeHooks.push(function () {
+    if (!ROUTE_FOCUS_PENDING.until) return;
+    var live = Date.now() < ROUTE_FOCUS_PENDING.until;
+    ROUTE_FOCUS_PENDING.until = 0;
+    if (live) setTimeout(function () { if (!modalLayer() && focusLost()) focusRouteTarget(); }, 0);
+  });
+  /** Put focus back where a layer was opened from, else on the route's visible target. */
+  function focusBack(opener) {
+    if (opener && shownEl(opener) && opener.focus) { opener.focus({ preventScroll: true }); return opener; }
+    return focusRouteTarget();
+  }
   // 7.0.33 A12 (Anand round 2, slide 27): no tap falls through a hidden top bar. Once the bar has slid away its band shows
   // the page, and a tap meant for the bar (Ask, Back) landed on whatever was there; on Settings that armed, then fired,
   // "Sign out every browser". Now, while the bar is away or still sliding back, the first tap in its band only brings
@@ -2356,7 +2484,7 @@
   }, BRIEF_TICK_MS);
   function briefWhen(v, m) {
     var mins = briefMinutes(v.at);
-    var out = 'Updated ' + (mins < 1 ? 'just now' : span(v.at) + ' ago');
+    var out = 'Brief updated ' + (mins < 1 ? 'just now' : span(v.at) + ' ago');
     // Stale says so once it is five minutes old: a summary from a minute ago over one new reply is still the picture.
     if (v.state === 'stale' && mins >= 5) out += '. Things have moved since';
     if (m.failed.length) out += '. Couldn’t read ' + listWords(m.failed) + ', so this may not be everything';
@@ -2385,7 +2513,7 @@
       requestBrief(m);
       var brief = briefShown();
       askBox(brief);
-      if (brief) { write(el, 'brief', brief.text, briefWhen(brief, m)); said([], true); return; }
+      if (brief) { if (brief.state === 'stale') el.className = 'story brief-stale'; write(el, 'brief', brief.text, briefWhen(brief, m)); said([], true); return; }
     }
     var first = '';
     if (m.sessionsWaiting > 0) first = countWord(m.sessionsWaiting) + ' ' + plural(m.sessionsWaiting, 'session is', 'sessions are') + ' waiting on you';
@@ -3143,19 +3271,28 @@
   function loadCalendarLater(n, d) {
     var LATER_ROWS = 4;
     var box = $('next-later'); if (!box) return;
-    if (!n || !n.title || !d) { NEXT_PREP.later = null; clearLater(box); return; }
-    var gen = TODAY.gen;
+    if (!n || !n.title || !d) { box.calendarRequest = (box.calendarRequest || 0) + 1; NEXT_PREP.later = null; clearLater(box); return; }
+    var gen = TODAY.gen, request = (box.calendarRequest || 0) + 1;
+    box.calendarRequest = request;
+    var first = n.title + '|' + d.toISOString();
     api('/api/calendar/today').then(function (c) {
-      if (gen !== TODAY.gen) return;
+      if (gen !== TODAY.gen || request !== box.calendarRequest) return;
       if (!c || !c.connected) { NEXT_PREP.later = null; clearLater(box); return; }
       var same = function (r) { var rd = toDate(r.start); return r.title === n.title && rd && d && Math.abs(rd.getTime() - d.getTime()) < 60000; };
       var list = c.next || [];
       var rows = list.filter(function (r) { return !r.allDay && !same(r); }).slice(0, LATER_ROWS);
       // What is left today past the rows on screen (the event above counts when it is one of today's).
       var shown = rows.length + (list.some(same) ? 1 : 0), more = (Number(c.remainingCount) || 0) - shown;
-      NEXT_PREP.later = { rows: rows, more: more, asOf: c.stale && c.asOf ? toDate(c.asOf) : null };
+      NEXT_PREP.later = { first: first, rows: rows, more: more, asOf: c.stale && c.asOf ? toDate(c.asOf) : null };
       paintCalendarLater();
-    }, function () { NEXT_PREP.later = null; clearLater(box); });
+    }, function () {
+      if (gen !== TODAY.gen || request !== box.calendarRequest) return;
+      var previous = NEXT_PREP.later;
+      if (previous && previous.first === first && (previous.rows.length || previous.more)) {
+        previous.readFailed = true;
+        paintCalendarLater();
+      } else { NEXT_PREP.later = null; clearLater(box); }
+    });
   }
   // Emptied, and its last write forgotten, so the next read that has rows writes them again (writeKeepingPrep skips a
   // write that matches the last one).
@@ -3174,6 +3311,7 @@
         (can && NEXT_PREP.open === key ? nextPrepPanelHtml(key, mode) : '');
     }).join('');
     if (L.more > 0) html += '<button type="button" class="link-btn later-more" data-goto="meetings">' + esc('+' + L.more + ' more today') + '</button>';
+    if (L.readFailed) html += '<div class="later-asof">Showing the previous calendar reading. <button type="button" class="link-btn" data-today-next="calendar-retry">Retry calendar</button></div>';
     if (L.asOf) html += '<div class="later-asof">' + esc('Calendar as of ' + clock(L.asOf)) + '</div>';
     // Shown before it is written: autoGrow measures the box, and a hidden one measures 0.
     box.classList.toggle('hidden', !html);
@@ -3576,7 +3714,7 @@
     hero.innerHTML = '<span class="cx-glyph"><svg class="icon"><use href="#i-sessions"/></svg></span>' +
       // 7.0.33 A5: the heading names the view the top bar names (Usage, COS cost), not the place, so the page has one name.
       '<div class="cx-hero-text"><h1 class="cx-title">' + esc(SX_VIEWS[view] || 'Sessions') + '</h1><p class="cx-detail-line">' + esc(detail) + liveHeroNote(view) + '</p></div>' +
-      '<div class="cx-actions"><button type="button" class="cx-btn quiet" data-sx="refresh"' + (busy ? ' disabled' : '') + '><svg class="icon"><use href="#i-refresh"/></svg>Refresh</button></div>' +
+      '<div class="cx-actions"><button type="button" class="cx-btn quiet" data-sx="refresh"' + (busy ? ' disabled' : '') + '><svg class="icon"><use href="#i-refresh"/></svg>' + (view === 'usage' ? 'Refresh usage and plans' : 'Refresh') + '</button></div>' +
       (stats.length ? '<div class="cx-stats">' + stats.map(function (s) { return '<span class="cx-stat"><b>' + esc(typeof s[0] === 'number' ? s[0].toLocaleString() : s[0]) + '</b><span>' + s[1] + '</span></span>'; }).join('') + '</div>' : '');
     // 7.0.23 step 2b: Updated and Opened are the sort menu now, and Pinned a group; no clock switches here.
     var clockOn = false;
@@ -4863,34 +5001,218 @@
     go('sessions');
   }
 
+  // Start's first turn (the approved Start preview): the assistant, a reasoning effort, one skill, and photos or files.
+  // Only what the agent genuinely runs is offered. Efforts: the ones /api/models says that agent takes
+  // (lib/model-efforts.ts), out of the preview's Medium, High and Extra high; the server takes no Medium today, so it is
+  // not shown. A skill: Claude takes any catalog skill; Codex only the canonical `.agents/skills` ones (/api/skills says
+  // `codex: true` with the workspace-relative SKILL.md path), never a Claude-only command. Claude's bridge runs a leading
+  // /skill, so a Claude start with words and text files only sends `/skill words`. A photo, video or PDF puts the
+  // bridge's own words ahead of the prompt (claude-bridge.ts fullQuery), and Codex runs no slash commands, so those
+  // starts send an ordinary request naming the skill (and its SKILL.md path when canonical), with the files still in
+  // that same first turn. That request never begins with "/", whatever the words are. Files:
+  // the COS chat's attach kit, as the Ask sheet sends them to the same route, where durable jobs take them (askOn).
+  // A retry sends the same admission again (clientJobId, words, effort, skill, file ids), which the server replays
+  // rather than runs twice. After a try whose answer never came, a changed draft is sent only once the earlier try is
+  // known not to have reached the Mac; if it did, that session is the one shown.
+  var START_EFFORTS = { medium: 'Medium', high: 'High', xhigh: 'Extra high' };
+  var START_SKILL_TEXT = ['text/plain', 'text/markdown', 'text/csv', 'application/json'];
+  var START_SKILL_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
+  // Only a workspace-relative canonical path, with no hop out of `.agents/skills`.
+  var START_SKILL_PATH_RE = /^\.agents\/skills\/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/){1,8}SKILL\.md$/;
+  function startSkillPath(p) { return typeof p === 'string' && p.length <= 240 && START_SKILL_PATH_RE.test(p) && p.split('/').indexOf('..') < 0 ? p : ''; }
+  // The first-turn query for a chosen skill. `slash`: Claude with nothing but text files.
+  function startSkillQuery(s, words, slash) {
+    if (!s) return words;
+    if (slash) return '/' + s.name + ' ' + words;
+    var lead = s.path
+      ? 'Use the "' + s.name + '" skill for this request: read ' + s.path + ' and follow it.'
+      : 'Use the "' + s.name + '" skill for this request.';
+    return lead + '\n\n' + words;
+  }
   function wireSessionStart(form) {
     var dialog = $('session-start-dialog'), model = $('session-start-model'), prompt = $('session-start-prompt');
     var submit = $('session-start-submit'), cancel = $('session-start-cancel'), status = $('session-start-status');
     var receipt = $('session-start-receipt'), sending = false, attempt = null, lastJob = '', opens = 0;
+    var effortBox = $('session-start-effort'), effortList = $('session-start-efforts'), clip = $('session-start-clip');
+    var skillsToggle = $('session-start-skills-toggle'), skillsPanel = $('session-start-skills'), skillFind = $('session-start-skill-find');
+    var skillList = $('session-start-skill-list'), picks = $('session-start-picks'), filesBox = $('session-start-files');
+    var providers = {}, efforts = null, effortChosen = '', skills = null, skillsAt = 0, skill = '', files = null, hinted = '';
+    function kit() { var c = window.COSWeb && window.COSWeb.cosChat; return c && c.attach ? c.attach : null; }
+    function filesOn() { var k = kit(); return !!(k && k.askOn()); }
+    function box() {
+      var k = kit(); if (!k) return null;
+      if (!files) files = k.box({
+        changed: paintFiles,
+        removed: function () { paint(); },
+        signedOut: function () { status.textContent = 'This browser was signed out. Your message and files are kept. Sign in, then tap Retry on each file.'; }
+      });
+      return files;
+    }
+    function filesState() {
+      var k = kit(); if (!k || !files || !files.atts.length) return 'none';
+      return k.pending(files) ? 'waiting' : k.failed(files) ? 'failed' : 'ready';
+    }
+    function providerOf(id) { return providers[id] || ''; }
+    function effortValues() {
+      var by = efforts && efforts.byAgent && efforts.byAgent[providerOf(model.value)];
+      return (Array.isArray(by) ? by : []).map(function (c) { return c && c.value; }).filter(function (v) { return START_EFFORTS[v]; });
+    }
+    function chosenEffort() {
+      var list = effortValues(); if (!list.length) return '';
+      if (list.indexOf(effortChosen) >= 0) return effortChosen;
+      return list.indexOf(efforts.default) >= 0 ? efforts.default : list.indexOf('high') >= 0 ? 'high' : list[0];
+    }
+    // The skills this assistant can run: Claude, the whole catalog; Codex, only canonical `.agents` ones.
+    function skillsFor() {
+      var p = providerOf(model.value);
+      if (p === 'claude') return skills || [];
+      if (p === 'codex') return (skills || []).filter(function (s) { return s.codex; });
+      return [];
+    }
+    function skillOn() { return skillsFor().length > 0; }
+    // The chosen skill while it can go: this assistant takes it, and it is still in this Mac's catalog.
+    function namedSkill() {
+      if (!skill) return null;
+      return skillsFor().filter(function (s) { return s.name === skill; })[0] || null;
+    }
+    // Claude runs a leading /skill only when nothing but text files go with it.
+    function slashSkill() {
+      return providerOf(model.value) === 'claude' && !(files && files.atts.some(function (t) { return START_SKILL_TEXT.indexOf(String(t.mime || '').toLowerCase()) < 0; }));
+    }
+    function hint() {
+      var st = filesState();
+      if (st === 'waiting') return 'Uploading. Start session waits for it.';
+      if (st === 'failed') return 'A file did not upload. Retry it or remove it, then start the session.';
+      return '';
+    }
     function paint() {
-      submit.disabled = sending || !model.value || !prompt.value.trim();
+      var st = filesState();
+      submit.disabled = sending || !model.value || !prompt.value.trim() || st === 'waiting' || st === 'failed';
       cancel.disabled = sending;
       prompt.readOnly = sending;
       model.disabled = sending || !model.options.length;
+      skillsToggle.disabled = sending;
+      [effortList, picks, filesBox, clip].forEach(function (el) {
+        Array.prototype.forEach.call(el.querySelectorAll('input, button'), function (c) { c.disabled = sending || (c.type === 'file' && !!files && files.atts.length >= kit().max); });
+      });
+      // The line under the form says what holds Start back; a refusal from the server stays until something changes.
+      var h = sending ? '' : hint();
+      if (h || (hinted && status.textContent === hinted)) status.textContent = h;
+      hinted = h;
     }
-    function open() {
-      if (dialog.open) return;
-      var generation = ++opens, chosen = model.value;
-      model.replaceChildren();
-      status.textContent = 'Checking available assistants…';
+    function paintEfforts() {
+      var list = effortValues(), cur = chosenEffort();
+      effortBox.hidden = !list.length;
+      // Rebuilt only when the set changes, so a focused choice keeps its node.
+      if (effortList.getAttribute('data-set') !== list.join(',')) {
+        effortList.setAttribute('data-set', list.join(','));
+        effortList.replaceChildren();
+        list.forEach(function (v) {
+          var label = document.createElement('label'), radio = document.createElement('input'), name = document.createElement('span');
+          radio.type = 'radio'; radio.name = 'session-start-effort'; radio.value = v;
+          name.textContent = START_EFFORTS[v];
+          label.appendChild(radio); label.appendChild(name); effortList.appendChild(label);
+        });
+      }
+      Array.prototype.forEach.call(effortList.querySelectorAll('input'), function (r) { r.checked = r.value === cur; });
+    }
+    // Claude's skills read as its slash commands; Codex runs none, so its skills show by name.
+    function skillLabel(name) { return (providerOf(model.value) === 'claude' ? '/' : '') + name; }
+    function paintSkills() {
+      var named = namedSkill();
+      skillsToggle.hidden = !skillOn();
+      if (!skillOn() && !skillsPanel.hidden) pickSkills(false);
+      picks.replaceChildren();
+      if (named) {
+        var chip = document.createElement('button');
+        chip.type = 'button'; chip.setAttribute('data-start-unskill', '1'); chip.setAttribute('aria-label', 'Remove skill ' + skillLabel(named.name));
+        chip.textContent = skillLabel(named.name) + ' ×';
+        picks.appendChild(chip);
+      }
+      picks.hidden = !named;
+      if (!skillsPanel.hidden) listSkills();
       paint();
-      dialog.showModal();
+    }
+    function listSkills() {
+      var q = skillFind.value.trim().toLowerCase(), shown = 0;
+      skillList.replaceChildren();
+      skillsFor().forEach(function (s) {
+        if (shown >= 50 || s.name === skill || (q && (s.name + ' ' + s.description).toLowerCase().indexOf(q) < 0)) return;
+        var b = document.createElement('button'), about = document.createElement('small');
+        b.type = 'button'; b.setAttribute('data-start-skill', s.name);
+        b.textContent = skillLabel(s.name);
+        if (s.description) { about.textContent = s.description; b.appendChild(about); }
+        skillList.appendChild(b); shown++;
+      });
+      if (!shown) skillList.textContent = 'No matching skills';
+    }
+    function pickSkills(on) {
+      skillsPanel.hidden = !on;
+      skillsToggle.setAttribute('aria-expanded', on ? 'true' : 'false');
+      if (on) { skillFind.value = ''; listSkills(); skillFind.focus(); }
+    }
+    function loadSkills() {
+      if (skills && Date.now() - skillsAt < 60000) return paintSkills();
+      api('/api/skills').then(function (d) {
+        skills = (d && Array.isArray(d.skills) ? d.skills : []).filter(function (s) { return s && typeof s.name === 'string' && START_SKILL_RE.test(s.name); })
+          .map(function (s) {
+            // Codex gets a skill only when the server says so and names its canonical SKILL.md; an older server says
+            // neither, so Codex is offered none.
+            var path = startSkillPath(s.canonicalPath);
+            return { name: s.name, description: typeof s.description === 'string' ? s.description : '', codex: s.codex === true && !!path, path: path };
+          });
+        skillsAt = Date.now(); paintSkills();
+      }, function () { skills = skills || []; paintSkills(); });
+    }
+    function paintClip() {
+      var k = kit();
+      if (!filesOn()) { clip.innerHTML = ''; return; }
+      if (!clip.querySelector('[data-start-file]')) clip.innerHTML = k.cameraHtml('data-start-file') + k.clipHtml('data-start-file');
+    }
+    function paintFiles() {
+      var k = kit(), st = filesState();
+      filesBox.innerHTML = st === 'none' ? '' : k.chipsHtml(files, 'data-start-act');
+      filesBox.hidden = st === 'none';
+      paintClip(); paint();
+    }
+    function addFiles(list) {
+      var k = kit(), b = box(); if (!k || !b || !filesOn() || sending || !list || !list.length) return;
+      var refusals = k.add(b, list);
+      paintFiles();
+      if (refusals.length) status.textContent = refusals.join(' ');
+    }
+    var retryModels = $('session-start-retry-models');
+    function loadStartModels() {
+      var generation = ++opens, chosen = model.value;
+      retryModels.hidden = true;
+      model.replaceChildren();
+      providers = {};
+      status.textContent = 'Checking available assistants…'; hinted = '';
+      pickSkills(false);
+      paintEfforts(); paintSkills(); paintFiles();
+      var k = kit(); if (k && !k.askOn()) k.ensureCaps().then(function () { if (generation === opens) paintFiles(); }, function () {});
       ensurePane('work', 10000).then(function (work) {
         return work.sessionModels(true).then(function (models) {
           if (!dialog.open || generation !== opens) return;
-          if (!models) throw new Error('Could not read the assistants on this Mac. Close and reopen to try again.');
+          if (!models) throw new Error('Could not read the assistants on this Mac.');
           models.filter(function (m) { return m.available && (m.provider === 'claude' || m.provider === 'codex'); })
-            .forEach(function (m) { model.add(new Option(m.title, m.id)); });
+            .forEach(function (m) { providers[m.id] = m.provider; model.add(new Option(m.title, m.id)); });
+          efforts = work.sessionEfforts ? work.sessionEfforts() : null;
           model.value = Array.from(model.options).some(function (o) { return o.value === chosen; }) ? chosen : work.defaultSessionModel(models);
           status.textContent = model.value ? '' : 'No Claude or Codex model is available on this Mac.';
-          paint();
+          paintEfforts(); loadSkills(); paint();
         });
-      }).catch(function (err) { if (generation === opens) status.textContent = err.message; });
+      }).catch(function (err) {
+        if (!dialog.open || generation !== opens) return;
+        status.textContent = err.message;
+        retryModels.hidden = false;
+      });
+    }
+    retryModels.onclick = loadStartModels;
+    function open() {
+      if (dialog.open) return;
+      dialog.showModal();
+      loadStartModels();
     }
     function showJob(job, id, pass) {
       if (lastJob !== id || !job || job.clientJobId !== id || job.generation !== 1) return;
@@ -4916,33 +5238,112 @@
         }, function () { if (lastJob === id) receipt.textContent = 'Session requested. Refresh the list to check its progress.'; });
       }, Math.min(1000 * (pass + 1), 5000));
     }
+    // What Start would send now. The key is the admission's identity: the same key re-sends the same clientJobId.
+    function draft() {
+      var k = kit(), words = prompt.value.trim(), picked = model.value, effort = chosenEffort();
+      var named = namedSkill();
+      var ids = k && files && filesState() === 'ready' ? k.ids(files) : [];
+      var query = startSkillQuery(named, words, slashSkill());
+      return { words: words, model: picked, effort: effort, query: query, ids: ids, key: JSON.stringify([words, picked, effort, query, ids]) };
+    }
+    function admission(d) {
+      var body = { clientJobId: webJobId(), generation: 1, query: d.query, model: d.model };
+      if (d.effort) body.effort = d.effort;
+      if (d.ids.length) body.attachmentIds = d.ids.slice();
+      if (providerOf(d.model) !== 'codex') body.sessionName = d.words.split(/\r?\n/)[0].slice(0, 70);
+      return { key: d.key, ids: d.ids.slice(), body: body, unsure: false };
+    }
+    // A refusal the server gave (other than a timeout) means nothing was admitted. Anything else may have landed.
+    function refused(err) { return !!err && err.status >= 400 && err.status < 500 && err.status !== 408; }
+    function earlierJob(id) {
+      return api('/api/query-jobs/by-client/' + id + '?generation=1').then(function (d) {
+        if (d && d.job && d.job.clientJobId === id && d.job.generation === 1) return d.job;
+        throw new Error('Could not verify the previous session. Your draft is saved here. Try again.');
+      }, function (err) {
+        if (err && err.status === 404) return null;
+        throw new Error('Could not check whether your last try reached your Mac, so nothing was sent. Try again.');
+      });
+    }
+    function started(job, a) {
+      lastJob = a.body.clientJobId;
+      receipt.hidden = false; showJob(job, lastJob, 0);
+      // The files that went leave the box; any added while it sent stay for the next Start.
+      var k = kit(); if (k && files && a.ids.length) k.take(files, a.ids);
+      attempt = null; prompt.value = ''; skill = ''; paintSkills(); paintFiles();
+      dialog.close(); loadSessions(true);
+    }
     cancel.onclick = function () { dialog.close(); };
-    dialog.addEventListener('cancel', function (e) { if (sending) e.preventDefault(); });
-    form.addEventListener('input', paint);
+    dialog.addEventListener('cancel', function (e) {
+      if (sending) { e.preventDefault(); return; }
+      // Escape in the skill list closes the list, not the form.
+      if (!skillsPanel.hidden) { e.preventDefault(); pickSkills(false); skillsToggle.focus(); }
+    });
+    dialog.addEventListener('close', function () { pickSkills(false); });
+    form.addEventListener('input', function (e) { if (e.target === skillFind) listSkills(); else paint(); });
+    form.addEventListener('change', function (e) {
+      var t = e.target;
+      // A skill the new assistant cannot run (a Claude-only one, on Codex) is let go rather than kept unseen.
+      if (t === model) { if (!namedSkill()) skill = ''; paintEfforts(); paintSkills(); return; }
+      if (t.name === 'session-start-effort' && t.checked) { effortChosen = t.value; return; }
+      if (t.hasAttribute && t.hasAttribute('data-start-file')) { var list = Array.prototype.slice.call(t.files || []); t.value = ''; addFiles(list); }
+    });
+    prompt.addEventListener('paste', function (e) {
+      var k = kit(), list = k && filesOn() ? k.pasted(e) : null;
+      if (list) { e.preventDefault(); addFiles(list); }
+    });
+    form.addEventListener('click', function (e) {
+      var t = e.target && e.target.closest ? e.target.closest('button') : null;
+      if (!t || sending || !form.contains(t)) return;
+      var k = kit();
+      if (t === skillsToggle) return pickSkills(skillsPanel.hidden);
+      if (t.hasAttribute('data-start-skill')) {
+        skill = t.getAttribute('data-start-skill'); pickSkills(false); paintSkills(); skillsToggle.focus(); return;
+      }
+      if (t.hasAttribute('data-start-unskill')) { skill = ''; paintSkills(); (skillsToggle.hidden ? prompt : skillsToggle).focus(); return; }
+      var act = t.getAttribute('data-start-act'), id = t.getAttribute('data-att');
+      if (!k || !files || !id) return;
+      if (act === 'att-remove') { k.remove(files, id); prompt.focus(); }
+      else if (act === 'att-retry') k.retry(files, id);
+    });
     form.addEventListener('submit', async function (e) {
       e.preventDefault();
-      var words = prompt.value.trim(), picked = model.value;
-      if (sending || !words || !picked) return;
-      if (!attempt || words !== attempt.query || picked !== attempt.model) {
-        attempt = { clientJobId: webJobId(), generation: 1, query: words, model: picked };
-        if (!picked.startsWith('codex-')) attempt.sessionName = words.split(/\r?\n/)[0].slice(0, 70);
-      }
+      var d = draft();
+      if (sending || submit.disabled || !d.words || !d.model) return;
       sending = true; paint(); status.textContent = 'Starting session…';
       try {
+        // A changed draft, or a new message era, after a try that may have landed: look for that try first, so one
+        // Start never makes two sessions.
+        if (attempt && attempt.unsure && (attempt.key !== d.key || !attempt.body.messageEra)) {
+          var earlier = await earlierJob(attempt.body.clientJobId);
+          if (earlier) {
+            if (attempt.key === d.key) { started(earlier, attempt); return; }
+            lastJob = attempt.body.clientJobId;
+            receipt.hidden = false; showJob(earlier, lastJob, 0);
+            attempt = null;
+            status.textContent = 'Your previous session started. Your edited draft is here. Start session again to send it as a new session.';
+            return;
+          }
+          if (attempt.key !== d.key) attempt = null; else attempt.unsure = false;
+        }
+        if (!attempt || attempt.key !== d.key) attempt = admission(d);
         // Like Mac work-new, leave the conversation ID to the server. Reuse the admission ID on a retry.
-        if (!attempt.messageEra) {
+        if (!attempt.body.messageEra) {
           var counter = await api('/api/message-counter');
           if (!counter.era) throw new Error('Could not read the current message counter. Try again.');
-          attempt.messageEra = counter.era;
+          attempt.body.messageEra = counter.era;
         }
-        var data = await api('/api/query-jobs', { method: 'POST', body: attempt, timeoutMs: 30000 });
-        if (!data.job || data.job.clientJobId !== attempt.clientJobId || data.job.generation !== 1) throw new Error('Could not confirm the session. Retry to check the same request.');
-        lastJob = attempt.clientJobId;
-        receipt.hidden = false; showJob(data.job, lastJob, 0);
-        attempt = null; prompt.value = ''; dialog.close(); loadSessions(true);
+        var data, a = attempt;
+        try { data = await api('/api/query-jobs', { method: 'POST', body: a.body, timeoutMs: 30000 }); }
+        catch (err) { if (!refused(err)) a.unsure = true; throw err; }
+        if (!data || !data.job || data.job.clientJobId !== a.body.clientJobId || data.job.generation !== 1) {
+          a.unsure = true;
+          throw new Error('Could not confirm the session. Retry to check the same request.');
+        }
+        started(data.job, a);
       } catch (err) {
-        if (err.code === 'message_era_mismatch') delete attempt.messageEra;
+        if (err.code === 'message_era_mismatch' && attempt) delete attempt.body.messageEra;
         status.textContent = err.message || 'Could not confirm the session. Try again.';
+        hinted = '';
       } finally { sending = false; paint(); }
     });
     return open;
@@ -5403,9 +5804,12 @@
         // whose two buttons change its height; everywhere else these three are not drawn (CSS).
         '<div class="sx-dock" id="session-dock">' +
         '<button type="button" class="sx-dock-handle" id="session-handle" data-sx="dock-handle" aria-valuetext="middle"><span aria-hidden="true"></span></button>' +
-        '<div class="sx-wline"><div class="sx-activity" id="session-live" aria-live="polite"></div>' +
+        '<div class="sx-wline"><div class="sx-activity" id="session-live"></div>' +
           '<span class="sx-dock-acts"><button type="button" class="sx-dock-btn" data-sx="dock-full" aria-pressed="false" aria-label="Show all actions">' + SX_BUBBLE_SVG + '</button>' +
           '<button type="button" class="sx-dock-btn" data-sx="dock-focus" aria-label="Expand the thread">' + SX_EXPAND_SVG + '</button></span></div>' +
+        // Control audit C1: the activity block repaints on every stream event, so it is not itself live; the state's word
+        // goes to this small region once per change (sxActSay). Outside the working line, which hides with the keyboard.
+        '<p class="sr-only" id="session-live-said" role="status" aria-live="polite" aria-atomic="true"></p>' +
         '<p class="sx-dock-why" id="session-dock-why" role="status" hidden></p>' +
         '<div class="sx-mac-q" id="session-mac-q" role="status" hidden></div>' +
         '<div class="sx-chat">' +
@@ -5421,7 +5825,9 @@
             '<p class="sx-x2-note">Kickstart brief for another agent. Not a Claude Code resume.</p>' +
             '<div class="sx-stop-row" id="session-stop-row"></div>' +
             '<button type="button" class="keyboard-dismiss" data-hide-keyboard>Hide keyboard</button>' +
-          '</form><div class="status-line" id="session-status"></div>' +
+          '</form><div class="status-line" id="session-status" role="status" aria-live="polite" aria-atomic="true"></div>' +
+          // Control audit C2 (the line above): the reply's delivery result and its failures are heard once, from one
+          // stable region (sessionStatus does not rewrite a result said again).
           '<p class="sx-caution hidden" id="session-caution"></p>' +
           '<div id="session-queue"></div><div id="session-queue-editor" hidden></div><p id="session-queue-result" class="sx-queue-reason" role="status" hidden></p>' +
         '</div></div>' +
@@ -5776,16 +6182,25 @@
     var want = !working ? 'none' : SX_DOCK.stopAsk ? 'asked' : 'ask';
     if (row.getAttribute && row.getAttribute('data-stop') === want) return;
     if (row.setAttribute) row.setAttribute('data-stop', want);
+    // Control audit C1: the turn ended under a keyboard on Stop or Keep working: focus stays on the working line.
+    var had = typeof document !== 'undefined' ? document.activeElement : null;
+    var held = want === 'none' && !!had && had !== row && !!row.contains && row.contains(had);
     row.innerHTML = want === 'none' ? '' : want === 'asked'
       ? '<p class="sx-stop-q" id="session-stop-q">Stop this session?</p>' +
         '<button type="button" class="cx-btn primary sx-stop-keep" data-sx="dock-stop-keep" aria-describedby="session-stop-q">Keep working</button>' +
         '<button type="button" class="cx-btn danger sx-stop-go" data-action="stop-session">Stop</button>'
       : '<button type="button" class="cx-btn quiet sx-stop-ask" data-sx="dock-stop">Stop</button>';
+    if (held && typeof sxFocusFirst === 'function') sxFocusFirst(['session-live']);
   }
   /** Keep working takes focus once, on his tap of Stop (it is where Stop was). */
   function sxStopFocusKeep() {
     var row = $('session-stop-row'), keep = row && row.querySelector ? row.querySelector('[data-sx="dock-stop-keep"]') : null;
     if (keep && keep.focus) { try { keep.focus({ preventScroll: true }); } catch (_e) { keep.focus(); } }
+  }
+  /** Control audit C1: Keep working gives focus back to the one Stop, where it was, not to the page. */
+  function sxStopFocusAsk() {
+    var row = $('session-stop-row'), ask = row && row.querySelector ? row.querySelector('[data-sx="dock-stop"]') : null;
+    if (ask && ask.focus) { try { ask.focus({ preventScroll: true }); } catch (_e) { ask.focus(); } }
   }
   function sxDockClick(act) {
     var h = sxDockHeight();
@@ -5794,7 +6209,7 @@
     if (act === 'dock-full') return sxDockSet(sxDockShown(h, sxDockApplies() ? sxDockHold() : '') === 'full' ? 'middle' : 'full');
     if (act === 'dock-focus') return sxDockSet(h === 'focus' ? 'middle' : 'focus');
     if (act === 'dock-stop') { SX_DOCK.stopAsk = true; sxStopPaint(state.reading); return sxStopFocusKeep(); }
-    if (act === 'dock-stop-keep') { SX_DOCK.stopAsk = false; return sxStopPaint(state.reading); }
+    if (act === 'dock-stop-keep') { SX_DOCK.stopAsk = false; sxStopPaint(state.reading); return sxStopFocusAsk(); }
   }
   function sxDockKey(e) {
     if (!e || !e.target || e.target.id !== 'session-handle' || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
@@ -5862,6 +6277,77 @@
     return plain(String(s == null ? '' : s)).replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/`/g, '')
       .replace(/(^|\n)\s*(?:#{1,6}|>|[-+*]|\d+[.)])\s+/g, '$1').replace(/\*(?=\S)([^*\n]*?\S)\*/g, '$1').replace(/\s+/g, ' ').trim();
   }
+  // ── Control audit C1/C3: blocks that repaint under a keyboard ──
+  // A node keeps its identity across a repaint when its tag, class, id and action stay the same; its words and
+  // attributes are brought up to date in place. So the Stop or Edit a keyboard sits on is the same button after a
+  // stream event or a queue read changed the words around it. A page without a real DOM (a test's stand-in) is written
+  // whole, as before.
+  function sxNodeKey(n) {
+    if (n.nodeType !== 1) return '#' + n.nodeType;
+    var g = function (k) { return n.getAttribute(k) || ''; };
+    return n.tagName + '|' + g('class') + '|' + g('id') + '|' + g('data-action') + '|' + g('data-sx') + '|' + g('data-turn-key') + '|' + g('data-queue-key');
+  }
+  // A node that is not where it was is looked for further on: the nodes before it went (a removed queue row), so they
+  // are dropped and it is kept, never moved (a moved node loses focus). A node not there at all is new and inserted.
+  function sxMorphKids(from, to) {
+    var a = from.firstChild, b = to.firstChild;
+    while (b) {
+      var nextB = b.nextSibling;
+      if (!a) { from.appendChild(b); b = nextB; continue; }
+      var kb = sxNodeKey(b);
+      if (sxNodeKey(a) !== kb) {
+        var hit = a.nextSibling;
+        while (hit && sxNodeKey(hit) !== kb) hit = hit.nextSibling;
+        if (!hit) { from.insertBefore(b, a); b = nextB; continue; }
+        while (a !== hit) { var drop = a; a = a.nextSibling; from.removeChild(drop); }
+      }
+      var nextA = a.nextSibling;
+      if (a.nodeType !== 1) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; }
+      else {
+        var i, at;
+        for (i = a.attributes.length - 1; i >= 0; i--) { at = a.attributes[i].name; if (!b.hasAttribute(at)) a.removeAttribute(at); }
+        for (i = 0; i < b.attributes.length; i++) { at = b.attributes[i]; if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value); }
+        if ('disabled' in b) a.disabled = b.disabled;
+        sxMorphKids(a, b);
+      }
+      a = nextA; b = nextB;
+    }
+    while (a) { var gone = a; a = a.nextSibling; from.removeChild(gone); }
+  }
+  /** Focus the first of these that can take it (an id or an element). A plain block is given tabindex -1 first. */
+  function sxFocusFirst(list) {
+    for (var i = 0; i < list.length; i++) {
+      var el = typeof list[i] === 'string' ? $(list[i]) : list[i];
+      if (!el || !el.focus || el.hidden || el.disabled || el.isConnected === false) continue;
+      if (el.getAttribute && el.setAttribute && el.getAttribute('tabindex') == null && !/^(BUTTON|INPUT|TEXTAREA|SELECT|A)$/.test(el.tagName || '')) el.setAttribute('tabindex', '-1');
+      try { el.focus({ preventScroll: true }); } catch (_e) { el.focus(); }
+      if (document.activeElement === el) return el;
+    }
+    return null;
+  }
+  /** Write html into box keeping what did not change. Focus inside a node that went lands on the first of `after` (a
+   *  list, or a function that makes one from the new content). */
+  function sxPatch(box, html, after) {
+    if (box.__sxHtml === html && box.firstChild) return;
+    var live = box.firstChild !== undefined && typeof document.createElement === 'function' && typeof box.contains === 'function';
+    var tpl = live ? document.createElement('div') : null;
+    if (!tpl || !('firstChild' in tpl)) { box.innerHTML = html; box.__sxHtml = html; return; }
+    tpl.innerHTML = html;
+    var had = document.activeElement, inside = !!had && had !== box && box.contains(had);
+    sxMorphKids(box, tpl);
+    box.__sxHtml = html;
+    if (inside && !box.contains(had) && after) sxFocusFirst(typeof after === 'function' ? after() : after);
+  }
+  /** The activity block: Stop's own focus survives; when Stop goes (the turn ended), focus stays on the block. */
+  function sxActApply(box, html) { sxPatch(box, html, [box]); }
+  /** The live region hears the state's word once per change, never the ticking clock. The first paint is silent. */
+  function sxActSay(r, text) {
+    if (!r) return;
+    if (r.actSaid === undefined) { r.actSaid = text; return; }
+    if (text === r.actSaid) return;
+    r.actSaid = text;
+    var el = $('session-live-said'); if (el) el.textContent = text;
+  }
   function paintActivity(r) {
     var box = $('session-live');
     if (!box || state.reading !== r) return;
@@ -5884,7 +6370,10 @@
     } else {
       html += '<p class="sx-act-fallback">' + esc(f.fallback ? sxFallbackLine(f.fallback) : 'Connecting to the live feed…') + '</p>';
     }
-    box.innerHTML = html;
+    // Control audit C1: a stream event patches the block in place, so the Stop a keyboard sits on stays the same button
+    // and keeps focus. Only the state's word goes to the small live region, once per change; the clock stays quiet.
+    sxActApply(box, html);
+    sxActSay(r, on ? 'Session ' + sxFeedWord(r).toLowerCase() + '.' : f.fallback ? sxFallbackLine(f.fallback) : '');
     if (typeof sxStopPaint === 'function') sxStopPaint(r);
     if (typeof sxDockApply === 'function') sxDockApply();   // the working flag decides whether a card holds Full
     // The clock ticks only while the session works or waits (Control 0.5.337). A Working that only the write gate
@@ -6086,7 +6575,7 @@
         if (!r.queueEditGone) queueNotice('This message left the queue. You can still copy your edits.');
         r.queueEditGone = true;
       }
-      if (!waiting.length && !notSent.length) { box.innerHTML = ''; r.queueHtml = ''; return; }
+      if (!waiting.length && !notSent.length) { sxQueuePaint(box, ''); return; }
       var html = '<div class="sx-queue">' + (waiting.length ? '<p class="sx-queue-head">' + (waiting.length === 1 ? '1 queued follow-up' : waiting.length + ' queued follow-ups') + '</p>' : '') +
         waiting.map(function (t) {
           var manageable = canManageQueued(r, t);
@@ -6099,7 +6588,7 @@
           var filenames = sxReceiptFiles(t.attachmentNames);
           var actions = manageable ? (t.steerable ? action('steer-queued', 'Steer') : '') +
             (t.editable && typeof t.prompt === 'string' ? action('edit-queued', 'Edit') : '') + action('unqueue', 'Cancel') : '';
-          return '<div class="sx-queue-row"><span class="sx-queue-state">' + esc(sxQueueLine(t)) + '</span><span class="sx-queue-text">' + esc(t.preview || t.prompt || 'Message') +
+          return '<div class="sx-queue-row" data-queue-key="' + esc(t.clientTurnId) + '"><span class="sx-queue-state">' + esc(sxQueueLine(t)) + '</span><span class="sx-queue-text">' + esc(t.preview || t.prompt || 'Message') +
             (filenames ? '<span class="sx-queue-reason">' + esc(filenames) + '</span>' : '') +
             (why ? '<span class="sx-queue-reason">' + esc(why) + '</span>' : '') + '</span>' +
             (actions ? '<span class="sx-queue-actions">' + actions + '</span>' : '') + '</div>';
@@ -6108,8 +6597,38 @@
           return '<div class="sx-queue-row sx-queue-refused"><span class="sx-queue-state">' + esc(notSentLabel(t)) + '</span><span class="sx-queue-text">' + esc(t.preview || t.prompt || 'Message') +
             '<span class="sx-queue-reason">' + esc(notSentLine(t)) + '</span></span></div>';
         }).join('') + '</div>';
-      if (html !== r.queueHtml || !box.innerHTML) { box.innerHTML = html; r.queueHtml = html; }
+      sxQueuePaint(box, html);
     }).catch(function () {});
+  }
+  // Control audit C3: the queue repaints under a keyboard (every read, a reorder, a row that left). Rows are keyed by
+  // their turn, so a row that stays keeps its buttons and their focus. Focus on a row that went lands on that row's
+  // neighbour (never its Cancel, so a second Enter cannot cancel the next message), then the result line, then the box.
+  function sxQueueRowOf(box, key) {
+    var rows = box && key && box.querySelectorAll ? box.querySelectorAll('[data-queue-key]') : [];
+    for (var i = 0; i < rows.length; i++) if (rows[i].getAttribute('data-queue-key') === key) return rows[i];
+    return null;
+  }
+  function sxQueueButton(box, key, act, notAct) {
+    var row = sxQueueRowOf(box, key); if (!row || !row.querySelectorAll) return null;
+    var btns = row.querySelectorAll('button[data-action]');
+    for (var i = 0; i < btns.length; i++) {
+      var a = btns[i].getAttribute('data-action');
+      if (act ? a === act : a !== notAct) return btns[i];
+    }
+    return null;
+  }
+  function sxQueueAfter(box, key, act, keys) {
+    var at = keys.indexOf(key), list = [sxQueueButton(box, key, act), sxQueueButton(box, key, '', '')], i;
+    for (i = at + 1; i < keys.length; i++) list.push(sxQueueButton(box, keys[i], '', 'unqueue'));
+    for (i = at - 1; i >= 0; i--) list.push(sxQueueButton(box, keys[i], '', 'unqueue'));
+    return list.concat(['session-queue-result', 'session-input']);
+  }
+  function sxQueuePaint(box, html) {
+    var had = document.activeElement;
+    var row = had && had !== box && box.contains && box.contains(had) && had.closest ? had.closest('[data-queue-key]') : null;
+    var key = row ? row.getAttribute('data-queue-key') : '', act = row && had.getAttribute ? had.getAttribute('data-action') || '' : '';
+    var keys = row ? Array.prototype.map.call(box.querySelectorAll('[data-queue-key]'), function (n) { return n.getAttribute('data-queue-key'); }) : [];
+    sxPatch(box, html, row ? function () { return sxQueueAfter(box, key, act, keys); } : ['session-queue-result', 'session-input']);
   }
 
   // What the server says about writing into this session before anything is sent (Control's
@@ -6254,8 +6773,13 @@
   }
   function sessionStatus(text, kind, actionHtml) {
     var el = $('session-status'); if (!el) return;
-    el.className = 'status-line' + (kind === 'error' ? ' error' : '');
-    el.innerHTML = esc(text || '') + (actionHtml || '');
+    var cls = 'status-line' + (kind === 'error' ? ' error' : ''), html = esc(text || '') + (actionHtml || '');
+    // Control audit C2: the same result said again (a poll, a repaint) is not rewritten, so the live region reports it
+    // once and a focused action in it (Try again) stays the same button.
+    if (el.__said === html && el.className === cls) return;
+    el.className = cls;
+    el.__said = html;
+    el.innerHTML = html;
   }
   // 11/07: the files sent with the words (media ids) are part of the draft: other files are another message, with a
   // key of its own, so the server never answers a new message with an old one's replay.
@@ -7516,7 +8040,17 @@
 
   function stopSession() {
     var r = state.reading; if (!r) return;
-    sessionStatus('Stopping');
+    // Control audit C1: one stop at a time; a second press while it is asked is the same request.
+    if (r.stopping) return;
+    r.stopping = true;
+    // The Stop he pressed goes when the turn ends: focus then lands on the result, which says what happened.
+    var pressed = typeof document !== 'undefined' ? document.activeElement : null;
+    var landed = function () {
+      if (state.reading !== r || !pressed || pressed.isConnected !== false) return;
+      var now = document.activeElement;
+      if (!now || now === document.body || now === pressed) sxFocusFirst(['session-status', 'session-live']);
+    };
+    sessionStatus('Stopping…');
     apiAnswer(sessionPath(r.provider, r.id, '/cancel'), { method: 'POST', timeoutMs: 15000, body: { clientCancelId: newTurnKey() } }).then(function (c) {
       var b = c.body || {};
       sessionStatus(b.reasonCopy || (b.cancelled ? 'Stopped.' : 'COS could not stop it.'), b.cancelled ? null : 'error');
@@ -7526,7 +8060,9 @@
         setLive({}); var st = $('session-state'); if (st) st.textContent = 'Open';
         setTimeout(function () { if (state.reading === r) refreshTurns(r.provider, r.id); }, 1500);
       }
-    }).catch(function (err) { sessionStatus(err.message, 'error'); });
+      landed();
+    }).catch(function (err) { sessionStatus(err.message, 'error'); landed(); })
+      .finally(function () { r.stopping = false; });
   }
 
   function canManageQueued(r, row) {
@@ -7540,10 +8076,31 @@
     if (line) { line.textContent = message; line.hidden = !message; }
   }
 
+  // Control audit C3: closing the editor (Save, Discard edits, Escape) takes focus back to the row's Edit when the
+  // keyboard was in the editor, or to its neighbour or the result line when the row has gone.
   function closeQueueEdit(r) {
+    var key = r.queueEdit && r.queueEdit.clientTurnId;
     r.queueEdit = null; r.queueEditGone = false;
     var box = $('session-queue-editor');
+    var had = typeof document !== 'undefined' ? document.activeElement : null;
+    var inside = !!(box && had && box.contains && box.contains(had));
     if (box) { box.hidden = true; box.innerHTML = ''; }
+    if (inside) {
+      var queue = $('session-queue'), keys = queue && queue.querySelectorAll ? Array.prototype.map.call(queue.querySelectorAll('[data-queue-key]'), function (n) { return n.getAttribute('data-queue-key'); }) : [];
+      sxFocusFirst(keys.indexOf(key) >= 0 ? sxQueueAfter(queue, key, 'edit-queued', keys) : ['session-queue-result', 'session-input']);
+    }
+  }
+  // Escape in the editor: an IME composition keeps it (the key ends the composition); unchanged words close the editor;
+  // changed words stay, and the result line says how to keep or drop them. The key goes no further (Focus mode, Ask).
+  function queueEditKey(e) {
+    var r = state.reading;
+    if (!e || e.key !== 'Escape' || !e.target || e.target.id !== 'session-queue-draft' || !r || !r.queueEdit) return;
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.preventDefault) e.preventDefault();
+    if (e.stopPropagation) e.stopPropagation();
+    if (r.queueBusy) return;
+    if (e.target.value === r.queueEdit.prompt) { closeQueueEdit(r); queueNotice(''); return; }
+    queueNotice('Your edits are not saved. Choose Save, or Discard edits to drop them.');
   }
 
   function queuedAction(action, key) {
@@ -7563,6 +8120,7 @@
         '<div class="sx-queue-actions"><button class="cx-btn" type="button" data-action="save-queued" data-turn-key="' + esc(key) + '">Save</button>' +
         '<button class="cx-btn quiet" type="button" data-action="discard-queued">Discard edits</button></div>';
       box.hidden = false;
+      if (!box.__queueKeyHooked && box.addEventListener) { box.addEventListener('keydown', queueEditKey); box.__queueKeyHooked = true; }
       var draft = $('session-queue-draft'); draft.value = row.prompt; draft.focus();
       queueNotice('');
       return;
@@ -8522,6 +9080,10 @@
     rows.forEach(function (b) { var k = keyFn(b); if (!by[k]) { by[k] = []; order.push(k); } by[k].push(b); });
     return order.map(function (k) { return { key: k, rows: by[k], t: uTotals(by[k]) }; });
   }
+  function uHistoryTime(date) {
+    return date.toDateString() === new Date().toDateString() ? clock(date) :
+      date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' · ' + clock(date);
+  }
   function uSelect(id, label, value, options) {
     return '<select id="' + id + '" class="field sx-select" aria-label="' + label + '">' + options.map(function (o) {
       return '<option value="' + esc(o[0]) + '"' + (o[0] === value ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
@@ -8564,7 +9126,7 @@
       uSelect('usage-tool', 'Tool', SX.uTool, [['All tools', 'All tools']].concat(tools.map(function (p) { return [p, uToolName(p)]; }))) +
       uSelect('usage-model', 'Model', SX.uModel, [['All models', 'All models']].concat(models.map(function (m) { return [m, uModelName(m)]; }))) +
       (hasFilter ? '<button type="button" class="sx-link" data-sx="usage-clear">Clear filters</button>' : '') +
-      (updated ? '<span class="sx-fresh">Updated ' + esc(clock(updated)) + '</span>' : '') +
+      (updated ? '<span class="sx-fresh">History updated ' + esc(uHistoryTime(updated)) + '</span>' : '') +
       '</div>' + pendingHtml;
     if (!selected.length) return html + '<div class="sx-uempty">No recorded usage for this selection. A missing tool is not zero usage.</div>' + uFooter(su, selected) + how;
 
@@ -9112,7 +9674,7 @@
       uSelect('usage-tool', 'Tool', SX.uTool, [['All tools', 'All tools']].concat(M.tools.map(function (p) { return [p, uToolName(p)]; }))) +
       uSelect('usage-model', 'Model', SX.uModel, [['All models', 'All models']].concat(M.models.map(function (m) { return [m, uModelName(m)]; }))) +
       (M.hasFilter ? '<button type="button" class="sx-link" data-sx="usage-clear">Clear filters</button>' : '') +
-      (updated ? '<span class="sx-fresh">Updated ' + esc(clock(updated)) + '</span>' : '') + '</div>' + pendingHtml;
+      (updated ? '<span class="sx-fresh">History updated ' + esc(uHistoryTime(updated)) + '</span>' : '') + '</div>' + pendingHtml;
     if (!M.selected.length) return html + '<div class="sx-uempty">No recorded usage for this selection. A missing tool is not zero usage.</div>' + uFooter(su, M.selected) + how;
     SX.uM = M;
     html += uFiguresHtml(M) +
@@ -9475,8 +10037,11 @@
       back.addEventListener('input', uSheetInput);
       back.addEventListener('change', uSheetInput);
       back.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape') { e.preventDefault(); uCloseRange(false); }
-        if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); uSheetApply(); }
+        if (e.key === 'Escape') { e.preventDefault(); uCloseRange(false); return; }
+        if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); uSheetApply(); return; }
+        // Audit: aria-modal means Tab stays inside the sheet, and the ranges are one radio group (arrows choose).
+        if (trapTab(e, back.querySelector('.u-range'))) return;
+        uPresetKey(e);
       });
     }
     var S = SX.uSheet, presets = U_PRESETS.map(function (p) {
@@ -9497,8 +10062,24 @@
       '<div class="u-range-actions"><button type="button" class="cx-btn quiet" data-us="cancel">Cancel</button><button type="button" class="cx-btn primary" data-us="apply" id="u-range-apply">Apply</button></div></div>';
     uSheetPlace();
     uSheetCheck();
+    shellHold('dates');
     var focus = S.period === U_CUSTOM ? $('u-from') : back.querySelector('.u-preset[aria-checked="true"]') || $('u-range-month');
     if (focus) focus.focus();
+  }
+  /** The ranges as a radio group: Up/Left and Down/Right move and choose (wrapping), Home and End go to the ends. */
+  function uPresetKey(e) {
+    var t = e.target;
+    if (!t || !t.classList || !t.classList.contains('u-preset') || e.altKey || e.metaKey || e.ctrlKey) return false;
+    var step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1, Home: 'first', End: 'last' }[e.key];
+    if (!step) return false;
+    var list = Array.prototype.slice.call(document.querySelectorAll('#u-range-back .u-preset'));
+    var at = list.indexOf(t), n = list.length;
+    if (at < 0 || !n) return false;
+    var next = list[step === 'first' ? 0 : step === 'last' ? n - 1 : (at + step + n) % n];
+    e.preventDefault();
+    uSheetPick(next.getAttribute('data-period'));
+    next.focus();
+    return true;
   }
   function uSheetPlace() {
     var S = SX.uSheet, panel = document.querySelector('#u-range-back .u-range');
@@ -9535,7 +10116,10 @@
   function uSheetCheck() {
     var S = SX.uSheet;
     if (!S) return;
-    document.querySelectorAll('#u-range-back .u-preset').forEach(function (b) { b.setAttribute('aria-checked', String(b.getAttribute('data-period') === S.period)); });
+    // One Tab stop for the group: the checked range, or the first one while a month or custom dates are in force.
+    var presets = document.querySelectorAll('#u-range-back .u-preset'), anyOn = false;
+    presets.forEach(function (b) { var on = b.getAttribute('data-period') === S.period; anyOn = anyOn || on; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
+    if (!anyOn && presets.length) presets[0].tabIndex = 0;
     var err = S.period === U_CUSTOM ? uCustomError(S.from, S.to) : '';
     $('u-custom').classList.toggle('on', S.period === U_CUSTOM);
     $('u-range-err').textContent = err;
@@ -9556,6 +10140,7 @@
     var S = SX.uSheet, back = $('u-range-back');
     SX.uSheet = null;
     if (back) { back.className = 'u-range-back hidden'; back.innerHTML = ''; }
+    shellFree('dates');
     if (applied) return;
     // A narrow Period menu left on Custom dates goes back to the range in force.
     if (S && !S.wide) paintUsage(); else if (SX.uDeferred) paintUsage();
@@ -9568,7 +10153,8 @@
       var sel = a.id ? '#' + a.id : a.getAttribute('data-sx') ? '[data-sx="' + a.getAttribute('data-sx') + '"]' : a.classList.contains('u-rangelink') ? '#u-card [data-u="range"]' : '.u-rangebtn';
       a = document.querySelector('#sessions-usage ' + sel) || document.querySelector('#sessions-usage #usage-period');
     }
-    if (a && a.focus) a.focus();
+    // A page that moved on (Back under the sheet, a repaint without the button) still lands focus somewhere visible.
+    if (a && a.focus && shownEl(a)) a.focus(); else focusAfterRoute();
   }
 
   // Wired once, the first time Usage shows: the breakpoint, resizes, and the finger that holds a repaint back.
@@ -10052,16 +10638,32 @@
       closeAsk(); go('messages', Array.isArray(where) ? where : []);
     }).catch(done);
   }
-  function openAsk(prefill) {
+  function openAsk(prefill, opener) {
     loadFileDomains().then(function () { if (!$('ask-sheet').classList.contains('hidden') && $('ask-q').value.trim()) renderAsk(); });
-    $('ask-sheet').classList.remove('hidden');
+    // S3: Ask remembers where it was opened from, and the page behind it is inert until it closes.
+    var sheet = $('ask-sheet'), was = opener || document.activeElement;
+    if (sheet.classList.contains('hidden')) ASK_OPENER = was && was !== document.body && !sheet.contains(was) ? was : null;
+    sheet.classList.remove('hidden');
+    shellHold('ask');
     document.body.style.overflow = 'hidden';
     var input = $('ask-q'); input.value = prefill || '';
     renderAsk(); paintAskFiles(); paintAskClip();
     var kit = askKit(); if (kit && !kit.askOn()) kit.ensureCaps().then(paintAskClip, function () {});
     setTimeout(function () { input.focus(); }, 30);
   }
-  function closeAsk() { $('ask-sheet').classList.add('hidden'); document.body.style.overflow = ''; }
+  // how: 'restore' (Cancel, Escape, the backdrop) puts focus back on the opener; anything else is a navigation to a
+  // result, which keeps whatever focus the destination takes (focusAfterRoute). Closing a closed sheet does nothing.
+  var ASK_OPENER = null;
+  function closeAsk(how) {
+    var sheet = $('ask-sheet');
+    if (sheet.classList.contains('hidden')) return;
+    var opener = ASK_OPENER, had = sheet.contains(document.activeElement);
+    ASK_OPENER = null;
+    sheet.classList.add('hidden'); document.body.style.overflow = '';
+    shellFree('ask');
+    if (how === 'restore') focusBack(opener);
+    else if (had || focusLost()) focusAfterRoute();
+  }
   function renderAsk() {
     var q = $('ask-q').value.trim();
     var out = $('ask-results');
@@ -10102,7 +10704,7 @@
     // Opening details is a reading action. Let the disclosure grow in place instead of pinning the reader to the new end.
     if (e.target.closest('#session-turns .reply-sources > summary, #session-turns .reply-result > summary')) sxUnpin();
     var t = e.target.closest('[data-today-next],[data-next-prep],[data-next-prep-cancel],[data-next-prep-remove],[data-today-needs],[data-today],[data-goto],[data-pane],[data-session],[data-meeting],[data-speakers],[data-action],[data-open-ask],[data-theme-choice],[data-look-choice],[data-trail-back],#topbar-back,#rail-back,#section-btn,[data-open-message-composer],#sign-out,#copy-link,#ask-close,#auth-switch,#auth-token-show,#auth-retry,#device-code-btn');
-    if (!t) { if (e.target.id === 'ask-sheet') closeAsk(); if (e.target.id === 'section-menu') closeMenu(); return; }
+    if (!t) { if (e.target.id === 'ask-sheet') closeAsk('restore'); if (e.target.id === 'section-menu') closeMenu('restore'); return; }
     var inSheet = !!t.closest('#ask-sheet');
     if (t.id === 'topbar-back') return goBack();
     if (t.id === 'rail-back') return goBack();
@@ -10132,18 +10734,22 @@
       return;
     }
     if (t.id === 'device-code-btn') return showDeviceCode();
-    if (t.id === 'ask-close') return closeAsk();
+    if (t.id === 'ask-close') return closeAsk('restore');
     if (t.id === 'sign-out') { api('/api/web-session/logout', { method: 'POST' }).finally(function () { showAuth(); }); return; }
     if (t.id === 'copy-link') {
       return copyPhoneLink();
     }
-    if (t.hasAttribute('data-open-ask')) return openAsk();
+    if (t.hasAttribute('data-open-ask')) return openAsk('', t);
     if (t.hasAttribute('data-today')) {
       var dt = t.getAttribute('data-today');
       if (dt === 'pet-open') { if (t.getAttribute('aria-disabled') !== 'true') { petCardClose(); petTap($('today-pet').querySelector('.pet-btn')); } return; }
       return dt === 'pet' ? (petInBar() ? petCardToggle() : petTap(t)) : openTodayAction(t);
     }
     if (t.getAttribute('data-action') === 'pet-hide') return petHide();
+    if (t.getAttribute('data-today-next') === 'calendar-retry') {
+      var next = TODAY.welcome && TODAY.welcome.nextEvent;
+      return loadCalendarLater(next, next && toDate(next.time));
+    }
     if (t.hasAttribute('data-today-next')) return prepNext();
     if (t.hasAttribute('data-next-prep')) return toggleNextPrep(t.getAttribute('data-next-prep'));
     if (t.hasAttribute('data-next-prep-cancel')) return closeNextPrep(true);
@@ -10287,9 +10893,27 @@
   });
   document.addEventListener('keydown', function (e) {
     if (window.COSWeb.readerMedia && window.COSWeb.readerMedia.isOpen()) return;
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openAsk(); return; }
-    if (e.key === 'Escape' && !$('ask-sheet').classList.contains('hidden')) { closeAsk(); return; }
-    if (e.key === 'Escape' && !$('section-menu').classList.contains('hidden')) { closeMenu(); $('section-btn').focus(); return; }
+    // S1: the layer on screen owns the keyboard. Cmd/Ctrl+K opens Ask only over the page (inside Ask it keeps the box);
+    // over Start a session, Usage Dates or Today's sheet it does nothing, and the browser's own binding is held back.
+    var layer = modalLayer();
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && String(e.key || '').toLowerCase() === 'k') {
+      e.preventDefault();
+      if (!layer) openAsk();
+      else if (layer === 'ask') { var askBox = $('ask-q'); if (askBox) { askBox.focus(); askBox.select(); } }
+      return;
+    }
+    if (layer === 'ask') {
+      if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); closeAsk('restore'); return; }
+      if (trapTab(e, $('ask-sheet').querySelector('.sheet'))) return;
+    } else if (layer === 'menu') {
+      if (e.key === 'Escape') { e.preventDefault(); closeMenu('restore'); return; }
+      if (menuKey(e)) return;
+    } else if (layer) {
+      // A native dialog, Usage Dates and Today's sheet handle their own Escape and Tab; only a send key in the focused
+      // field's own form still runs (it acts on that field, never on the page behind).
+      if (returnSends(e)) { e.preventDefault(); var dForm = e.target.closest('form'); if (dForm) dForm.requestSubmit(); }
+      return;
+    }
     if (e.key === 'Escape' && NEXT_PREP.open && closeNextPrep(false)) { e.preventDefault(); return; }
     if (returnSends(e)) { e.preventDefault(); var form = e.target.closest('form'); if (form) form.requestSubmit(); }
   });
@@ -10301,6 +10925,13 @@
     });
   });
   window.addEventListener('hashchange', route);
+  // Browser Back or Forward under Ask or Usage Dates takes the layer down with the page it covered (the section picker
+  // closes in route itself), so an inert page never sits under a sheet for a route it no longer belongs to.
+  window.addEventListener('popstate', function () {
+    var ask = $('ask-sheet');
+    if (ask && !ask.classList.contains('hidden')) closeAsk();
+    if (SX.uSheet) uCloseRange(false);
+  });
   // Folded reader item 3: folding or unfolding changes the sign-in line's window on a session reader.
   window.addEventListener('resize', function () { if (typeof connPaint === 'function') connPaint(); });
   window.addEventListener('scroll', onScroll, { passive: true });
@@ -10747,6 +11378,8 @@
   // Today as a place to act (panes/today-actions.js, Miles 11/06): what the Today cards show, a repaint after a
   // decision, and the Sessions reader's own pieces, so the overlay sends and reads through the reader's code.
   window.COSWeb.pane = function (name) { return PANES[name] || null; };
+  // S1: shell.js's pane shortcuts ask the same question Cmd/Ctrl+K does: is a layer on screen?
+  window.COSWeb.modalLayer = modalLayer;
   window.COSWeb.plainMessage = plainMessage; window.COSWeb.notSetUp = notSetUp;
   // Tap, then tap again (Today's Dismiss, Stop and Send anyway; a question card's Allow, Deny and Send): the second tap
   // counts only once the first has been on screen ARM_CONFIRM_MS, so a double tap or a finger bounce arms and never

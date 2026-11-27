@@ -9,7 +9,16 @@
   var $ = W.$, esc = W.esc, api = W.api;
   var pane = $('pane-threads');
 
-  var S = { rows: null, state: 'idle', error: '', status: null, q: '', hits: null, searching: false, ranFor: '', semantic: null, details: {}, loadedAt: 0, failedAt: 0 };
+  // Control audit P3: a failed lookup is its own state (searchError for searchFor), never "No threads match". loadSeq and
+  // searchSeq let only the newest load or lookup land, so an older answer or rejection cannot replace the current one.
+  var S = { rows: null, state: 'idle', error: '', status: null, q: '', hits: null, searching: false, ranFor: '', semantic: null, details: {}, loadedAt: 0, failedAt: 0,
+    loadSeq: 0, searchSeq: 0, searchError: '', searchErrorFor: '', searchOffline: false };
+  // A request that never reached the Mac (api() marks it 'unreachable' or 'timeout'), or a browser that says it is offline.
+  function navigatorOffline() { return typeof navigator !== 'undefined' && !!navigator && navigator.onLine === false; }
+  function isOffline(err) {
+    if (navigatorOffline()) return true;
+    return !!(err && (err.code === 'unreachable' || err.code === 'timeout' || err.status === 0));
+  }
 
   function trimmed(v) { var s = typeof v === 'string' ? v.trim() : ''; return s || null; }
   function subtitle(t) {
@@ -57,36 +66,54 @@
   function load(force) {
     if (S.state === 'loading' || (S.rows && !force)) return;
     S.state = 'loading';
+    var seq = ++S.loadSeq;
     render();
     Promise.all([
       api('/api/threads?limit=50'),
       api('/api/context/status').then(function (d) { return d; }, function () { return null; })
     ]).then(function (res) {
+      if (seq !== S.loadSeq) return;
       S.rows = (res[0] && res[0].threads) || [];
       S.status = res[1] && res[1].threads ? res[1].threads : null;
       S.state = 'ready'; S.loadedAt = Date.now(); S.failedAt = 0;
       render();
     }, function (err) {
+      if (seq !== S.loadSeq) return;
       // F1 (A4): a refresh that fails keeps the list on screen and says so in one line; only a first load shows the error.
       if (S.rows) { S.state = 'ready'; S.failedAt = Date.now(); }
-      else { S.state = 'error'; S.error = err && err.status === 404 ? 'Update the server to search threads from this panel.' : (err.message || 'Threads could not be loaded.'); }
+      else {
+        S.state = 'error';
+        S.error = err && err.status === 404 ? 'Update the server to search threads from this panel.'
+          : isOffline(err) ? ((err && err.message) || 'Could not reach COS on your Mac. Check that it is awake and on Tailscale, then try again.')
+          : ((err && err.message) || 'Threads could not be loaded.');
+      }
       render();
     });
   }
+  function clearSearch() {
+    ++S.searchSeq;   // an answer still on its way belongs to a lookup that no longer exists
+    S.searching = false; S.hits = null; S.ranFor = ''; S.searchError = ''; S.searchErrorFor = ''; S.searchOffline = false;
+  }
   function search() {
     var q = S.q.trim();
-    if (q.length < 2) { S.hits = null; S.ranFor = ''; render(); return; }
+    if (q.length < 2) { clearSearch(); render(); return; }
+    var seq = ++S.searchSeq;
     S.searching = true;
     render();
     api('/api/threads/search?q=' + encodeURIComponent(q) + '&limit=20').then(function (d) {
-      if (S.q.trim() !== q) return;
-      S.searching = false; S.ranFor = q;
+      if (seq !== S.searchSeq || S.q.trim() !== q) return;
+      S.searching = false; S.ranFor = q; S.searchError = ''; S.searchErrorFor = ''; S.searchOffline = false;
       S.hits = (d && d.hits) || [];
       S.semantic = d ? d.semanticAvailable === true : null;
       render();
     }, function (err) {
-      S.searching = false; S.ranFor = q; S.hits = [];
-      S.error = err.message || 'The lookup failed.';
+      // Control audit P3: the same guard as success, so a lookup the user has moved on from cannot paint its failure.
+      if (seq !== S.searchSeq || S.q.trim() !== q) return;
+      S.searching = false;
+      // Hits from an earlier answer for this same text stay; a failure never becomes an empty result.
+      if (S.ranFor !== q) { S.hits = null; S.ranFor = ''; }
+      S.searchErrorFor = q; S.searchOffline = isOffline(err);
+      S.searchError = err && err.status === 404 ? 'Update the server to search threads from this panel.' : ((err && err.message) || 'The lookup failed.');
       render();
     });
   }
@@ -95,7 +122,7 @@
     var q = S.q.trim();
     var active = S.status && S.status.available ? Number(S.status.active) || 0 : null;
     var detail;
-    if (q.length >= 2) detail = S.searching ? 'Looking up…' : 'Lookup across stored threads';
+    if (q.length >= 2) detail = S.searching ? 'Looking up…' : S.searchErrorFor === q && S.searchError ? 'The lookup did not finish' : 'Lookup across stored threads';
     else if (S.rows && active != null) detail = S.rows.length + ' shown · ' + active + ' active';
     else detail = 'Follow work that develops across meetings and time.';
     var stats = S.status && S.status.available
@@ -132,11 +159,23 @@
   }
   function list() {
     var q = S.q.trim();
-    if (q.length >= 2 && S.ranFor === q) {
-      if (!S.hits.length) return '<div class="cx-list"><p class="cx-empty">No threads match that lookup.</p></div>';
-      return '<div class="cx-list">' + S.hits.map(hitRow).join('') + '</div>';
+    if (q.length >= 2) {
+      // Control audit P3: four distinct states for a lookup. A real empty answer, a failure (offline or not) with its
+      // own Try again, the lookup still running, and the hits. A failure keeps hits an earlier answer gave this text.
+      var failed = !S.searching && S.searchErrorFor === q && !!S.searchError;
+      var errBox = failed ? '<div class="cx-notice warn th-search-fail" role="alert"><strong>' +
+        esc(S.searchOffline ? (navigatorOffline() ? 'This device is offline.' : 'The lookup did not reach your Mac.') : 'The lookup failed.') + '</strong> ' +
+        esc(navigatorOffline() ? 'Connect, then try again.' : S.searchError) +
+        ' <button type="button" class="link-btn" data-th="search-retry">Try again</button></div>' : '';
+      if (S.ranFor === q && S.hits) {
+        if (!S.hits.length) return errBox + (failed ? '' : '<div class="cx-list"><p class="cx-empty">No threads match that lookup.</p></div>');
+        return errBox + '<div class="cx-list">' + S.hits.map(hitRow).join('') + '</div>';
+      }
+      if (failed) return errBox;
+      if (S.searching) return '<p class="cx-note" role="status">Looking up threads…</p>';
     }
-    if (S.state === 'error') return '<div class="cx-notice warn">' + esc(S.error) + '</div>';
+    if (S.state === 'error') return '<div class="cx-notice warn" role="alert">' + esc(S.error) +
+      ' <button type="button" class="link-btn" data-th="refresh">Try again</button></div>';
     if (!S.rows) return '<p class="cx-note">Loading threads…</p>';
     var fail = S.failedAt ? '<p class="cx-note refresh-fail" role="status">Could not refresh. Showing what was there at ' + esc(W.clock(new Date(S.loadedAt))) +
       '. <button type="button" class="link-btn" data-th="refresh">Try again</button></p>' : '';
@@ -179,7 +218,8 @@
     var act = t.getAttribute('data-th');
     // F1 (A4): Refresh keeps the list on screen; the new rows swap in when they arrive.
     if (act === 'refresh') { S.state = 'idle'; load(true); if (S.q.trim().length >= 2) search(); return; }
-    if (act === 'clear') { S.q = ''; S.hits = null; S.ranFor = ''; return renderList(); }
+    if (act === 'clear') { clearTimeout(pane._t); S.q = ''; clearSearch(); return renderList(); }
+    if (act === 'search-retry') { clearTimeout(pane._t); search(); return; }
     if (act === 'open') return W.go('threads', [t.getAttribute('data-id')]);
     if (act === 'retry') { var cur = W.parseRoute().args[0]; if (cur) renderDetail(cur); return; }
     if (act === 'copy') {
@@ -191,7 +231,7 @@
     if (e.target.id !== 'th-q') return;
     S.q = e.target.value;
     clearTimeout(pane._t);
-    if (S.q.trim().length < 2) { S.hits = null; S.ranFor = ''; renderList(); return; }
+    if (S.q.trim().length < 2) { clearSearch(); renderList(); return; }
     pane._t = setTimeout(search, 350);
   });
   pane.addEventListener('submit', function (e) { if (e.target.matches('[data-th-form]')) { e.preventDefault(); clearTimeout(pane._t); search(); } });

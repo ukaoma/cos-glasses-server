@@ -85,6 +85,17 @@ describe('buildCodexExecArgs', () => {
     expect(args).not.toContain('--dangerously-bypass-approvals-and-sandbox')
   })
 
+  it('sends a Medium effort to Codex as medium', () => {
+    const args = buildCodexExecArgs({
+      codexCwd: '/tmp/cos',
+      persistentCodexSession: true,
+      resolvedModel: frontier,
+      effort: 'medium',
+    })
+    expect(args).toContain('model_reasoning_effort="medium"')
+    expect(args.join(' ')).not.toContain('model_reasoning_effort="high"')
+  })
+
   it('permits only the documented workspace-write opt-in', () => {
     process.env.COS_CODEX_SANDBOX = 'workspace-write'
     const args = buildCodexExecArgs({

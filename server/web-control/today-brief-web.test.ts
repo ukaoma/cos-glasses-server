@@ -81,7 +81,7 @@ describe('the Today summary on the web', () => {
     const noKeys = JSON.stringify(body.sessions.map((s: any) => ({ ...s, key: undefined })))
     expect(noKeys, 'no ids or folders outside the lookup key').not.toMatch(/aaaaaaaa|bbbbbbbb|secret/)
     await s.flush()
-    expect(s.els['today-story']!.innerHTML).toBe('<p class="story-lead">You are shipping the Today summary.</p><ul class="story-points"><li>Release QA waits on you to approve a publish.</li></ul><span class="story-when">Updated 6 min ago.</span>')
+    expect(s.els['today-story']!.innerHTML).toBe('<p class="story-lead">You are shipping the Today summary.</p><ul class="story-points"><li>Release QA waits on you to approve a publish.</li></ul><span class="story-when">Brief updated 6 min ago.</span>')
   })
   it('keeps names, versions, times and escaped titles together in a cached brief', async () => {
     const text = 'One thing needs you. Dr. Lee reviews version 7.0.69 at 2:15 AM. The <draft> needs 2 hours.'
@@ -101,16 +101,16 @@ describe('the Today summary on the web', () => {
   it('a stale one says things moved once it is five minutes old, never on a summary from just now', async () => {
     const old = story({ sessions: [WORKING], answer: () => ({ ...FRESH, state: 'stale' }) })
     old.render(); await old.flush()
-    expect(old.els['today-story']!.innerHTML).toContain('<span class="story-when">Updated 6 min ago. Things have moved since.</span>')
+    expect(old.els['today-story']!.innerHTML).toContain('<span class="story-when">Brief updated 6 min ago. Things have moved since.</span>')
     const young = story({ sessions: [WORKING], answer: () => ({ ...FRESH, state: 'stale', at: '2026-11-04T19:57:00Z' }) })
     young.render(); await young.flush()
-    expect(young.els['today-story']!.innerHTML).toContain('<span class="story-when">Updated 3 min ago.</span>')
+    expect(young.els['today-story']!.innerHTML).toContain('<span class="story-when">Brief updated 3 min ago.</span>')
   })
   it('a summary written under a minute ago says just now; a failed source is named', async () => {
     const s = story({ sessions: [WORKING], failed: ['memories'], settled: false, states: { sessions: 'answered', work: 'answered', voices: 'answered', memories: 'failed' },
       answer: () => ({ ...FRESH, at: '2026-11-04T19:59:40Z', state: 'stale' }) })
     s.render(); await s.flush()
-    expect(s.els['today-story']!.innerHTML).toContain('<span class="story-when">Updated just now. Couldn’t read memories, so this may not be everything.</span>')
+    expect(s.els['today-story']!.innerHTML).toContain('<span class="story-when">Brief updated just now. Couldn’t read memories, so this may not be everything.</span>')
     expect(s.posts[0].body).toMatchObject({ needsComplete: false, unread: ['memories'] })
   })
   it('sends how many needs can wait until tomorrow (Today’s quiet-hours fold), never the waiting sessions among them', () => {
@@ -183,7 +183,7 @@ describe('the Today summary on the web', () => {
     s.clock.t += 60_000
     s.ticks[0]!()
     await s.flush()
-    expect(s.els['story-when']!.textContent).toBe('Updated 7 min ago.')
+    expect(s.els['story-when']!.textContent).toBe('Brief updated 7 min ago.')
     expect(s.posts).toHaveLength(1)
     s.clock.t += 4 * 60_000
     s.ticks[0]!(); await s.flush()
@@ -426,7 +426,7 @@ describe('T1 spec: the Today summary holds still', () => {
     h.clock.t += 3 * 60000
     h.render(); h.render()
     expect(h.el.writes, 'no rewrite of unchanged text').toBe(1)
-    expect(h.els['story-when']!.textContent).toBe('Updated 9 min ago.')
+    expect(h.els['story-when']!.textContent).toBe('Brief updated 9 min ago.')
     h.show(V(4))
     expect(h.el.writes, 'new words are written').toBe(2)
   })

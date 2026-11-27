@@ -84,16 +84,17 @@
   }
   // 7.0.54: a line whose pause or limit has ended since the pane was read is not shown as current (Control showed
   // "Paused until 11:50 PM" at 6:55 the next morning). Its words say the pause is over; Refresh reads it again.
-  function current(line, nowMs) {
+  function current(line, nowMs, lastKnown) {
     if (line && (line.state === 'fresh' || line.state === 'older') && Date.parse(line.resetsAt) <= nowMs) {
       return Object.assign({}, line, { state: 'not_read', usedPct: null, gonePct: null, estimate: null, windowWords: '',
-        short: 'Window ended', shortLong: 'Window ended. Refresh to read.', long: 'The billing window ended. Refresh for a current reading.', quiet: line.name + ': window ended' });
+        short: 'Window ended', shortLong: line.provider === 'claude_desktop' ? 'Window ended. Waiting for a Desktop reading.' : 'Window ended. Refresh to read.', long: line.provider === 'claude_desktop' ? 'The previous window ended. A Desktop session records a new reading when it checks its usage.' : 'The billing window ended. Refresh for a current reading.', quiet: line.name + ': window ended' });
     }
-    if (line && line.state === 'fresh' && Number.isFinite(line.usedPct) && nowMs - Date.parse(line.readAt) > FRESH_MS) {
-      var asOf = 'read ' + readWhen(line.readAt, nowMs);
+    if (line && line.state === 'fresh' && Number.isFinite(line.usedPct) && (lastKnown || nowMs - Date.parse(line.readAt) > FRESH_MS)) {
+      var stamp = line.readAt && readWhen(line.readAt, nowMs);
+      var asOf = stamp ? 'read ' + stamp : 'at last read';
       var kept = line.usedPct + '% used, ' + asOf;
       return Object.assign({}, line, { state: 'older', estimate: null, gonePct: null, short: kept, shortLong: kept,
-        long: kept + '. Refresh for a current forecast.', quiet: line.name + ' ' + kept });
+        long: kept + (line.provider === 'claude_desktop' ? '. A Desktop session records a new reading when it checks its usage.' : '. Refresh for a current forecast.'), quiet: line.name + ' ' + kept });
     }
     if (!line || !line.until || isNaN(Date.parse(line.until)) || Date.parse(line.until) > nowMs) return line;
     var o = {}; for (var k in line) o[k] = line[k];
@@ -147,10 +148,11 @@
       lead = (top ? '<span class="up-seg">' + who(top) + ruler(top, false) + '<span class="up-what ' + wordsClass(top) + '"><span class="up-what-l">' + esc(top.shortLong) + '</span><span class="up-what-s">' + esc(top.short) + '</span></span></span>' : '') +
         (others(p) ? '<span class="up-quietw up-others">' + esc(others(p)) + '</span>' : '');
     }
-    if (p && p.readAt && !S.loading) fresh = 'Read ' + esc(readWhen(p.readAt, Date.now())) + '. ';
+    if (p && p.readAt && !S.loading) fresh = 'Latest reading ' + esc(readWhen(p.readAt, Date.now())) + '. ';
     return '<div class="up-head"><button class="up-toggle" type="button" aria-expanded="' + (S.open ? 'true' : 'false') + '" aria-controls="usage-plan-rows">' +
       '<span class="up-chev" aria-hidden="true">›</span>Compare plans</button>' + '<span class="up-lead">' + lead + '</span>' +
-      '<span class="up-fresh">' + fresh + '<button class="up-refresh" type="button"' + (S.loading ? ' disabled' : '') + '>Refresh</button></span></div>';
+      '<span class="up-fresh">' + fresh + '<button class="up-refresh" type="button"' + (S.loading ? ' disabled' : '') + '>Refresh plans</button></span></div>' +
+      (S.error && p && !S.loading ? '<p class="up-status up-warn" role="status">' + esc(S.error) + ' Showing previous readings.</p>' : '');
   }
   function projected(line) {
     var f = line.state === 'fresh' && line.estimate && line.estimate.forecast;
@@ -198,6 +200,7 @@
       '<h3>' + esc(l.name) + '</h3>' +
       (Number.isFinite(l.usedPct) ? '<p><b>' + l.usedPct + '% used</b> · ' + (100 - Math.min(100, l.usedPct)) + '% left' + (l.state === 'older' ? ' at last read' : '') + '</p>' : '') +
       (f ? '<p><b>' + esc(forecastLabel(f)) + '</b></p>' : '') +
+      (l.readAt && readWhen(l.readAt, Date.now()) ? '<p class="up-muted">Reading from ' + esc(readWhen(l.readAt, Date.now())) + '</p>' : '') +
       (l.windowWords ? '<p class="up-muted">' + esc(l.windowWords) + '</p>' : '') +
       (f ? '<div class="up-chart" style="color:' + colorOf(l.provider) + '">' + plot(l, f) + '</div><p class="up-muted">Hatched area · ' +
         (f.limitAt ? 'time at the limit before reset' : 'estimated room at reset') + '</p>' : '') +
@@ -216,7 +219,7 @@
     var chosen = lines.find(function (l) { return l.provider === selected; });
     if (!chosen && !S.loading) selected = null;
     var rows = lines.map(function (l) {
-      var f = projected(l), status = f ? forecastLabel(f) : l.state === 'older' ? l.shortLong : l.usedPct == null ? l.long : l.shortLong;
+      var f = projected(l), status = f ? 'Forecast · ' + forecastLabel(f) : l.state === 'older' ? l.shortLong : l.usedPct == null ? l.long : l.shortLong;
       return '<div class="up-lane"><button type="button" class="up-choice" data-plan-provider="' + esc(l.provider) + '" aria-expanded="' + (!!chosen && l.provider === selected) +
         '"' + (S.loading ? ' disabled' : '') + '><span class="up-choice-head">' + who(l) + '<span>' +
         (S.loading || !Number.isFinite(l.usedPct) ? '' : l.usedPct + '% used ') + '›</span></span>' +
@@ -267,9 +270,19 @@
     if (S.open && el.isConnected) el.style.minHeight = el.getBoundingClientRect().height + 'px';
     S.loading = true; paint();
     return api('/api/usage/plan' + (refresh ? '?refresh=1' : ''), { timeoutMs: 40000 }).then(function (d) {
-      S.pane = d && Array.isArray(d.lines) ? d : null; S.error = S.pane ? '' : 'Plan use was not read.';
-    }, function () { S.pane = null; S.error = 'Plan use could not be read. Refresh to try again.'; })
-      .then(function () { S.loading = false; passive = S.pane; passiveAt = passive ? Date.now() : 0;
+      if (d && Array.isArray(d.lines)) { S.pane = d; S.error = ''; }
+      else S.error = 'Plan use was not read.';
+    }, function () { S.error = 'Plan use could not be read. Refresh to try again.'; })
+      .then(function () {
+        S.loading = false;
+        if (S.error && (S.pane || passive)) {
+          var prior = S.pane || passive;
+          var kept = prior.lines.map(function (line) { return current(line, Date.now(), true); });
+          S.pane = Object.assign({}, prior, { lines: kept, others: kept.filter(function (line) {
+            return line.provider !== prior.closest;
+          }).map(function (line) { return line.quiet; }).join('. ') });
+        }
+        passive = S.pane; passiveAt = S.error ? 0 : Date.now();
         if (el.style) el.style.minHeight = '';
         paint(); showCompanion(); scheduleExpiry();
       });

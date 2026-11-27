@@ -1,3 +1,9 @@
+## 7.0.94
+
+Session Usage keeps the four-provider comparison, forecast charts, reset calculations, filters, totals and optional Sessions readout. A failed refresh keeps the last measured reading and dates it. Today labels when its brief was updated.
+
+Start a Claude or Codex session with a reasoning level, a supported workspace skill, and photos or files. If the connection drops, a retry checks the original request and preserves an edited draft. The queue, message search, keyboard navigation, calendar retry, Settings and Work forms also recover more reliably from interruptions.
+
 ## 7.0.93
 
 Start a Claude or Codex session directly from Sessions and open its thread once the assistant starts. Includes the Duo keyboard fixes for Sessions and Messages from 7.0.92 and the Today, queue and HTML preview improvements from 7.0.91.

@@ -82,6 +82,9 @@ export function resolveOllamaThink(
     case 'xhigh': return 'high'
     case 'max':
     case 'ultracode': return 'max'
+    // Medium sits below High, which already runs without thinking, so it is the same no-think run.
+    case 'medium':
+    case 'high':
     default: return false
   }
 }

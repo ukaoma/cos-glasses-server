@@ -210,7 +210,7 @@
       <header class="topbar" id="topbar">
         <div class="topbar-left">
           <button type="button" id="topbar-back" class="topbar-back hidden"><svg class="icon"><use href="#i-back"/></svg><span id="topbar-back-label">Back</span></button>
-          <button type="button" id="section-btn" class="section-btn" aria-haspopup="dialog" aria-controls="section-menu">
+          <button type="button" id="section-btn" class="section-btn" aria-haspopup="dialog" aria-controls="section-menu" aria-expanded="false">
             <span class="mark mk" data-mk="rest" aria-hidden="true"><svg class="mark" width="28" height="28"><use href="#i-mark"/></svg><span class="mk-w"><span class="mk-s"></span></span></span><span id="section-name">Today</span><span class="caret" aria-hidden="true"></span>
           </button>
         </div>
@@ -375,7 +375,19 @@
     <form id="session-start-form">
       <h2 id="session-start-heading">Start a session</h2>
       <label>Assistant<select id="session-start-model" class="field" aria-label="Assistant" required></select></label>
+      <fieldset id="session-start-effort" class="session-start-effort" hidden><legend>Reasoning effort</legend><div id="session-start-efforts" class="session-start-seg"></div></fieldset>
       <label>First message<textarea id="session-start-prompt" class="field" rows="3" maxlength="32000" required></textarea></label>
+      <div class="session-start-tools">
+        <button type="button" class="cx-btn quiet" id="session-start-skills-toggle" aria-expanded="false" aria-controls="session-start-skills" hidden>Skills</button>
+        <span id="session-start-clip" class="session-start-clip"></span>
+      </div>
+      <section id="session-start-skills" class="session-start-skills" aria-label="Skills" hidden>
+        <input type="search" id="session-start-skill-find" class="field" placeholder="Find a skill" aria-label="Find a skill" autocomplete="off">
+        <div id="session-start-skill-list" class="session-start-skill-list"></div>
+      </section>
+      <div id="session-start-picks" class="session-start-picks" hidden></div>
+      <div id="session-start-files" class="cc-chips session-start-files" hidden></div>
+      <button id="session-start-retry-models" class="btn" type="button" hidden>Retry assistants</button>
       <p id="session-start-status" role="status" class="sx-quiet"></p>
       <div class="session-start-actions">
         <button type="button" class="cx-btn quiet" id="session-start-cancel">Cancel</button>
@@ -405,7 +417,7 @@
     <div class="sheet">
       <div class="sheet-grip"></div>
       <form class="sheet-head" id="ask-form">
-        <input id="ask-q" class="field" type="search" placeholder="Ask COS or find a session" autocomplete="off" enterkeyhint="go">
+        <input id="ask-q" class="field" type="search" aria-label="Ask COS or find a session" placeholder="Ask COS or find a session" autocomplete="off" enterkeyhint="go">
         <span id="ask-clip" class="ask-clip"></span>
         <button type="button" class="link-btn" id="ask-close">Cancel</button>
       </form>

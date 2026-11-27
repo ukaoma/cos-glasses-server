@@ -172,7 +172,7 @@ describe('Usage under 860 px writes the 6.99.10 HTML', () => {
       const [before, after] = withClock(() => [narrowBuilder(BASELINE, sx(over))(report()), narrowBuilder(APP, sx(over))(report())])
       expect(after.split(CUSTOM_OPTION).length - 1, 'one Custom dates option').toBe(1)
       expect(after.indexOf(CUSTOM_OPTION), 'it sits before All history, as on the Mac').toBeLessThan(after.indexOf('<option value="All history"'))
-      expect(after.replace(CUSTOM_OPTION, '')).toBe(before)
+      expect(after.replace(CUSTOM_OPTION, '')).toBe(before.replace('class="sx-fresh">Updated ', 'class="sx-fresh">History updated '))
       expect(before.length).toBeGreaterThan(2000)
     })
   }

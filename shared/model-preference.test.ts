@@ -1,17 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import {
   CLAUDE_CLI_MODEL_ID,
+  DEFAULT_EFFORT,
   DEFAULT_MODEL,
   EFFORT_OPTIONS,
   MODEL_OPTIONS,
+  SESSION_EFFORT_OPTIONS,
+  effortLabel,
   formatResolvedModelDisplay,
   isClaudeModel,
   isCodexModel,
+  isEffortPreference,
   isCursorModel,
   isOllamaModel,
   modelLabel,
   normalizeEffortPreference,
   normalizeModelPreference,
+  normalizeSessionEffortPreference,
   resolveClaudeCliModelId,
   resolveCliEffortFlag,
   resolveConfiguredCodexReasoningEffort,
@@ -67,14 +72,29 @@ describe('effort preferences', () => {
     expect(EFFORT_OPTIONS).toEqual(['high', 'xhigh', 'max', 'ultracode'])
     for (const effort of EFFORT_OPTIONS) expect(normalizeEffortPreference(effort)).toBe(effort)
     expect(normalizeEffortPreference('low')).toBeUndefined()
+    // Legacy surfaces (glasses, /api/query, routines, brief) still drop Medium.
+    expect(normalizeEffortPreference('medium')).toBeUndefined()
+    expect(isEffortPreference('medium')).toBe(false)
+  })
+
+  it('lets a new session ask for Medium, kept as Medium, and nothing else new', () => {
+    expect(SESSION_EFFORT_OPTIONS).toEqual(['medium', 'high', 'xhigh', 'max', 'ultracode'])
+    for (const effort of SESSION_EFFORT_OPTIONS) expect(normalizeSessionEffortPreference(effort)).toBe(effort)
+    for (const bad of ['low', 'ultra', 'MEDIUM', ' medium', '', undefined, null, 3]) expect(normalizeSessionEffortPreference(bad)).toBeUndefined()
+    expect(effortLabel('medium')).toBe('Medium')
+    expect(DEFAULT_EFFORT).toBe('high')
   })
 
   it('maps Claude and Codex effort vocabularies correctly', () => {
     expect(resolveCliEffortFlag('ultracode')).toBe('xhigh')
     expect(resolveCliEffortFlag('max')).toBe('max')
+    expect(resolveCliEffortFlag('medium')).toBe('medium')
+    expect(resolveCliEffortFlag('high')).toBe('high')
     expect(resolveCodexReasoningEffort('ultracode')).toBe('ultra')
     expect(resolveCodexReasoningEffort('max')).toBe('max')
     expect(resolveCodexReasoningEffort(undefined)).toBe('high')
+    expect(resolveCodexReasoningEffort('medium')).toBe('medium')
+    expect(resolveCodexReasoningEffort('high')).toBe('high')
   })
 
   it('accepts the documented legacy Codex effort override and fails safe', () => {

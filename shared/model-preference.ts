@@ -92,22 +92,40 @@ export function formatResolvedModelDisplay(cliModelId: string | undefined): stri
   return `${family} ${version}${oneM ? ' (1M)' : ''}`
 }
 
-export type EffortPreference = 'high' | 'xhigh' | 'max' | 'ultracode'
+/**
+ * `medium` is a session-start effort (Sessions' Start, through POST /api/query-jobs). Every bridge maps it to its
+ * own medium (or, for Ollama, to the same no-think run as High); it is never raised to High. The older surfaces
+ * (glasses cycle, /api/query, routines, morning brief) keep the four-value list below unchanged.
+ */
+export type EffortPreference = 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode'
 export const DEFAULT_EFFORT: EffortPreference = 'high'
+/** The four client effort values every pre-Start surface cycles through and accepts. Unchanged by `medium`. */
 export const EFFORT_OPTIONS: EffortPreference[] = ['high', 'xhigh', 'max', 'ultracode']
+/** What a new session's first turn may ask for: Medium, then the four above. */
+export const SESSION_EFFORT_OPTIONS: EffortPreference[] = ['medium', ...EFFORT_OPTIONS]
 const EFFORT_SET = new Set<EffortPreference>(EFFORT_OPTIONS)
+const SESSION_EFFORT_SET = new Set<EffortPreference>(SESSION_EFFORT_OPTIONS)
 export const ULTRACODE_KEYWORD = 'ultracode'
 
+/** One of the four legacy client values (`medium` is not one). */
 export function isEffortPreference(value: unknown): value is EffortPreference {
   return typeof value === 'string' && EFFORT_SET.has(value as EffortPreference)
 }
 
+/** The legacy surfaces' normalizer: anything outside EFFORT_OPTIONS, `medium` included, is dropped as before. */
 export function normalizeEffortPreference(value: unknown): EffortPreference | undefined {
   return isEffortPreference(value) ? value : undefined
 }
 
-/** Map the UI-only ultracode choice to a Claude CLI effort flag. */
-export function resolveCliEffortFlag(effort: EffortPreference): 'high' | 'xhigh' | 'max' {
+/** The durable query-job normalizer (Sessions' Start): EFFORT_OPTIONS plus `medium`, passed through as is. */
+export function normalizeSessionEffortPreference(value: unknown): EffortPreference | undefined {
+  return typeof value === 'string' && SESSION_EFFORT_SET.has(value as EffortPreference)
+    ? value as EffortPreference
+    : undefined
+}
+
+/** Map the UI-only ultracode choice to a Claude CLI effort flag. Medium runs `--effort medium`. */
+export function resolveCliEffortFlag(effort: EffortPreference): 'medium' | 'high' | 'xhigh' | 'max' {
   return effort === 'ultracode' ? 'xhigh' : effort
 }
 
@@ -118,11 +136,13 @@ export function resolveCodexReasoningEffort(effort: EffortPreference | undefined
   if (effort === 'ultracode') return 'ultra'
   if (effort === 'max') return 'max'
   if (effort === 'xhigh') return 'xhigh'
+  if (effort === 'medium') return 'medium'
   return 'high'
 }
 
 export function effortLabel(effort: EffortPreference): string {
   switch (effort) {
+    case 'medium': return 'Medium'
     case 'xhigh': return 'Extra High'
     case 'max': return 'Max'
     case 'ultracode': return 'Ultracode'

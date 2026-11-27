@@ -400,6 +400,31 @@ describe('public durable query runtime', () => {
     await runtime.shutdownQueryJobRuntime('test_shutdown')
   })
 
+  it('runs a Start Medium effort as medium for Claude and Codex, and still drops unknown efforts', async () => {
+    const runtime = await import('./query-job-runtime.js')
+    await runtime.initQueryJobRuntime()
+    const cases: Array<[string, string, string | undefined]> = [
+      ['opus', 'medium', 'medium'],
+      ['codex-frontier', 'medium', 'medium'],
+      ['opus', 'high', 'high'],
+      ['opus', 'low', undefined],
+    ]
+    for (const [model, effort, expected] of cases) {
+      const prepared = await runtime.preparePublicDurableQueryAdmission({
+        clientJobId: randomUUID(),
+        generation: 1,
+        query: `effort ${effort}`,
+        sessionId: 'runtime-session',
+        model,
+        effort,
+      })
+      const admission = await runtime.queryJobCoordinator.submit(prepared)
+      await waitForCompleted(() => runtime.queryJobCoordinator.getSnapshot(admission.job.jobId))
+      expect(mocks.callModelStreaming.mock.calls.at(-1)?.[7]).toMatchObject({ effort: expected })
+    }
+    await runtime.shutdownQueryJobRuntime('test_shutdown')
+  })
+
   it('forwards Cursor Agent mode into callModelStreaming options', async () => {
     const runtime = await import('./query-job-runtime.js')
     await runtime.initQueryJobRuntime()

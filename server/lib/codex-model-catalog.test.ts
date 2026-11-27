@@ -103,6 +103,20 @@ describe('Codex live model catalog', () => {
     expect(resolveCodexEffortForModel(catalog.options[0], 'ultracode')).toBe('xhigh')
   })
 
+  it('runs Medium as medium and never raises it to the model default', () => {
+    const base = buildCodexModelCatalog([
+      model('gpt-5.6-sol', 'Frontier'),
+      model('gpt-5.6-terra', 'Balanced'),
+    ], 'app-server', '2026-07-09T00:00:00.000Z').options[0]
+    expect(resolveCodexEffortForModel(base, 'medium')).toBe('medium')
+    // Below-medium only: step down, as every other unsupported level does.
+    expect(resolveCodexEffortForModel({ ...base, supportedReasoningEfforts: ['low', 'high'], defaultReasoningEffort: 'high' }, 'medium')).toBe('low')
+    // Nothing at or below medium advertised (e.g. the cli-default placeholder): Medium goes as asked, not as High.
+    expect(resolveCodexEffortForModel({ ...base, supportedReasoningEfforts: ['high', 'xhigh'], defaultReasoningEffort: 'high' }, 'medium')).toBe('medium')
+    // Unchanged: an unsupported High still falls back as before.
+    expect(resolveCodexEffortForModel({ ...base, supportedReasoningEfforts: ['xhigh'], defaultReasoningEffort: 'xhigh' }, 'high')).toBe('xhigh')
+  })
+
   it('retains the last-known-good catalog after a refresh failure', async () => {
     const successful = await refreshCodexModelCatalog(async () => [
       model('gpt-5.8-frontier', 'Frontier'),

@@ -323,7 +323,9 @@ html[data-story-size='small'] { --story-k: 0.72; }
 .story-points li::marker { color: var(--accent); font-size: .75em; }
 .story strong { font-weight: 650; }
 /* The Today summary's quiet age line (app.js briefWhen). */
-.story-when { display: block; margin-top: 10px; font: 400 14px/1.35 var(--body); letter-spacing: 0; color: var(--sub); }
+.brief-stale { display: flex; flex-direction: column; align-items: stretch; }
+.brief-stale .story-when { order: -1; align-self: flex-start; margin: 0 0 8px; }
+.story-when { display: table; padding: 3px 8px; border-inline-start: 2px solid var(--panel-border); background: var(--panel); margin-top: 10px; font: 400 14px/1.35 var(--body); letter-spacing: 0; color: var(--sub); }
 /* Today round 2: "Ask about this" under the summary, the COS chat composer (panes/cos-chat.css) laid flat in the page. */
 /* Size the Today action to its own column, including when the Duo rail is open. */
 .today-ask.cc-composer { position: static; background: transparent; border-top: 0; padding: 0 0 14px; container: today-ask / inline-size; }

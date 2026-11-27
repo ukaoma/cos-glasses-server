@@ -58,7 +58,9 @@
     if (!force && WM.at && Date.now() - WM.at < 60000) return Promise.resolve(WM.models);
     WM.loading = Promise.all([api('/api/health'), api('/api/models')]).then(function (both) {
       WM.models = workModelCatalog(both[0], both[1]); WM.failed = false;
-    }, function () { WM.models = null; WM.failed = true; }).then(function () { WM.at = Date.now(); WM.loading = null; return WM.models; });
+      // The efforts each agent takes, as POST /api/query-jobs accepts them (lib/model-efforts.ts), for Sessions' Start.
+      WM.efforts = both[1] && both[1].efforts && typeof both[1].efforts === 'object' ? both[1].efforts : null;
+    }, function () { WM.models = null; WM.efforts = null; WM.failed = true; }).then(function () { WM.at = Date.now(); WM.loading = null; return WM.models; });
     return WM.loading;
   }
   // WorkOrchestrator.preferredModel: Claude's Opus when it is available, else the provider's first available model.
@@ -2217,6 +2219,25 @@
     if (!st.model && st.fromSaved) list.unshift(['', 'Server default']);
     return list;
   }
+  function startModelOptionsHtml(st) {
+    return startModelOptions(st).map(function (m) { return '<option value="' + esc(m[0]) + '"' + (m[0] === st.model ? ' selected' : '') + '>' + esc(m[1]) + '</option>'; }).join('');
+  }
+  // Control audit P1: the person is in the Start form when focus is on anything inside the pane.
+  function startInUse() {
+    var a = document.activeElement;
+    return !!(a && a !== pane && typeof pane.contains === 'function' && pane.contains(a));
+  }
+  // The model list (and the "usual ones" note) change in place. A picker that has focus is not rebuilt under the finger;
+  // it is brought up to date when focus leaves it (startModelsLate, read in focusout).
+  var startModelsLate = false;
+  function startModelsInPlace(st) {
+    var note = pane.querySelector('[data-wk-models-note]'); if (note) note.hidden = !WM.failed;
+    var sel = pane.querySelector('select[data-wk-start="model"]');
+    if (!sel) return;   // Continue or Fork is chosen: picking New session draws the list again from WM
+    if (sel === document.activeElement) { startModelsLate = true; return; }
+    sel.innerHTML = startModelOptionsHtml(st);
+    sel.value = st.model;
+  }
   function startState(it) {
     var st = S.start[it.wid];
     if (st) return st;
@@ -2256,7 +2277,10 @@
     var st = startState(it), blocking = blockingHandoff(it), caps = (S.activity[it.wid] || {}).capabilities || S.openCaps || {};
     if (!WM.at && !WM.loading) loadWorkModels(false).then(function () {
       if (!st.fromSaved && !st.modelPicked && st.mode === 'newSession' && !st.request) st.model = defaultNewModel(WM.models) || st.model;
-      var r = W.parseRoute(); if (r.pane === 'work' && r.args[0] === arg && r.args[1] === 'start') renderStart(arg);
+      var r = W.parseRoute(); if (!(r.pane === 'work' && r.args[0] === arg && r.args[1] === 'start')) return;
+      // Control audit P1: models that arrive while the person is in the form (typing a note, composing, on a picker or a
+      // button) update the model list in place instead of rebuilding the form under them.
+      if (startInUse()) startModelsInPlace(st); else renderStart(arg);
     });
     if (!WM.models && !WM.failed && !st.model && !st.fromSaved) st.model = 'opus';
     var sessions = sessionChoices(it);
@@ -2267,8 +2291,8 @@
     }
     var picker = st.mode === 'newSession'
       ? '<label class="wk-pick wk-pick-wide"><span>Model</span><select class="field" data-wk-start="model"' + (st.sending || st.request ? ' disabled' : '') + '>' +
-        startModelOptions(st).map(function (m) { return '<option value="' + esc(m[0]) + '"' + (m[0] === st.model ? ' selected' : '') + '>' + esc(m[1]) + '</option>'; }).join('') + '</select></label>' +
-        (WM.failed ? '<p class="wk-small wk-muted">COS could not read the models on your Mac. These are the usual ones.</p>' : '')
+        startModelOptionsHtml(st) + '</select></label>' +
+        '<p class="wk-small wk-muted" data-wk-models-note' + (WM.failed ? '' : ' hidden') + '>COS could not read the models on your Mac. These are the usual ones.</p>'
       : '<label class="wk-pick wk-pick-wide"><span>Session</span><select class="field" data-wk-start="session"' + (st.sending || st.request ? ' disabled' : '') + '>' +
         (sessions.length ? '' : '<option value="">No session has worked on this card yet</option>') +
         sessions.filter(function (c) { return st.mode !== 'fork' || FORKABLE[c.provider]; }).map(function (c) {
@@ -2342,6 +2366,27 @@
     if (e.doneWhen.trim().length > 500) return 'Keep the finish line under 501 characters.';
     return '';
   }
+  // A status, inbox, schedule or stage change waits for the edits to be saved.
+  function editPatchOff(e, t, kind, stage) {
+    if (e.busy || e.dirty) return true;
+    if (kind === 'inbox') return t.section === 'inbox';
+    if (kind === 'schedule') return !e.runAt;
+    if (kind === 'stage') return t.stage === stage;
+    return false;
+  }
+  // Control audit P1: typing and leaving a field update the editor's buttons (and, on leaving, the validation line) in
+  // place. The form is never rebuilt between pressing Save and letting go, so one tap saves once.
+  function editSync(it, settled) {
+    var e = editState(it), t = it.task, reason = editUnavailable(t), invalid = editValidation(e);
+    var canSave = !e.busy && !reason && !invalid && e.dirty;
+    Array.prototype.forEach.call(pane.querySelectorAll('[data-wk="edit-save"]'), function (b) { b.disabled = !canSave; });
+    Array.prototype.forEach.call(pane.querySelectorAll('[data-wk="task-patch"]'), function (b) {
+      b.disabled = editPatchOff(e, t, b.getAttribute('data-patch'), b.getAttribute('data-stage'));
+    });
+    if (!settled) return;
+    var line = pane.querySelector('[data-wk-edit-invalid]');
+    if (line) { line.textContent = invalid; line.hidden = !invalid; }
+  }
   function renderEdit(arg) {
     var it = itemFor(arg);
     if (!it) return renderDetail(arg);
@@ -2356,20 +2401,20 @@
       '<span class="wk-small wk-muted">Saved with the task name. Add a finish line before running this task.</span></label>' +
       '<div class="wk-lines">' + line('Domain', t.domain) + line('Stage', str(t.workStage).charAt(0).toUpperCase() + str(t.workStage).slice(1)) + line('Source', str(t.source)) + '</div>' +
       '<details class="wk-more-actions"><summary>More task actions</summary><div class="wk-more-body">' +
-      '<div class="wk-row wk-wrap"><button type="button" class="cx-btn quiet" data-wk="task-patch" data-patch="checked"' + (e.busy || e.dirty ? ' disabled' : '') + '>' + (t.checked ? 'Reopen' : 'Done') + '</button>' +
-      '<button type="button" class="cx-btn quiet" data-wk="task-patch" data-patch="inbox"' + (e.busy || e.dirty || t.section === 'inbox' ? ' disabled' : '') + '>To inbox</button></div>' +
+      '<div class="wk-row wk-wrap"><button type="button" class="cx-btn quiet" data-wk="task-patch" data-patch="checked"' + (editPatchOff(e, t, 'checked') ? ' disabled' : '') + '>' + (t.checked ? 'Reopen' : 'Done') + '</button>' +
+      '<button type="button" class="cx-btn quiet" data-wk="task-patch" data-patch="inbox"' + (editPatchOff(e, t, 'inbox') ? ' disabled' : '') + '>To inbox</button></div>' +
       '<p class="wk-small wk-muted">Save your edits before changing status or scheduling.</p>' +
       '<div class="wk-lines">' + line('Lane', str(t.column)) + line('Section', str(t.section)) + line('Ref', str(t.ref)) + line('Agent', str(t.agentState)) + '</div>' +
       '<label class="wk-field"><span class="wk-small wk-muted">Legacy schedule for</span><input class="field" type="datetime-local" data-wk-edit="runAt" value="' + esc(e.runAt) + '"' + off + '></label>' +
-      '<div class="wk-row wk-wrap"><button type="button" class="cx-btn quiet" data-wk="task-patch" data-patch="schedule"' + (e.busy || e.dirty || !e.runAt ? ' disabled' : '') + '>Schedule</button></div>' +
+      '<div class="wk-row wk-wrap"><button type="button" class="cx-btn quiet" data-wk="task-patch" data-patch="schedule"' + (editPatchOff(e, t, 'schedule') ? ' disabled' : '') + '>Schedule</button></div>' +
       '<p class="wk-small wk-muted">Uses the existing task dispatcher. Choose a session from Work’s agent workspace for a directed handoff.</p>' +
       '<div class="wk-row wk-wrap"><span class="wk-small wk-muted">Move to</span>' + ['planning', 'active', 'review'].map(function (s) {
-        return '<button type="button" class="cx-btn quiet" data-wk="task-patch" data-patch="stage" data-stage="' + s + '"' + (e.busy || e.dirty || t.stage === s ? ' disabled' : '') + '>' + s.charAt(0).toUpperCase() + s.slice(1) + '</button>';
+        return '<button type="button" class="cx-btn quiet" data-wk="task-patch" data-patch="stage" data-stage="' + s + '"' + (editPatchOff(e, t, 'stage', s) ? ' disabled' : '') + '>' + s.charAt(0).toUpperCase() + s.slice(1) + '</button>';
       }).join('') + '</div></div></details>' +
       '<footer class="wk-edit-foot">' +
       (e.error ? '<p class="wk-error">' + esc(e.error) + '</p><p class="wk-small wk-muted">Your draft is still here.</p>' : '') +
       (reason ? '<p class="wk-small wk-muted">' + esc(reason) + '</p><button type="button" class="wk-text-btn" data-wk="edit-refresh"' + off + '>Refresh availability</button>'
-        : invalid ? '<p class="wk-error">' + esc(invalid) + '</p>' : '') +
+        : '<p class="wk-error" data-wk-edit-invalid' + (invalid ? '' : ' hidden') + '>' + esc(invalid) + '</p>') +
       (e.confirming ? '<div class="wk-confirm"><p><strong>Save task changes?</strong></p><p class="wk-small">Save your task name and finish line, discard these edits, or keep editing.</p>' +
         '<div class="wk-row wk-wrap"><button type="button" class="cx-btn primary" data-wk="edit-save"' + (canSave ? '' : ' disabled') + '>Save</button>' +
         '<button type="button" class="cx-btn quiet" data-wk="edit-discard">Discard</button><button type="button" class="wk-text-btn" data-wk="edit-keep">Keep editing</button></div></div>'
@@ -2707,6 +2752,9 @@
     if (el.name === 'wk-mode' || el.hasAttribute('data-wk-start')) {
       it = current(); if (!it) return;
       var st = startState(it);
+      // Control audit P1: leaving the note (change fires on blur) keeps the form, so the first tap on Send lands. The
+      // input handler already keeps st.note and Send's state current.
+      if (el.getAttribute('data-wk-start') === 'note') { st.note = el.value; return; }
       if (el.name === 'wk-mode') {
         st.mode = el.value; st.fromSaved = false;
         var rows = sessionChoices(it).filter(function (c) { return st.mode !== 'fork' || FORKABLE[c.provider]; });
@@ -2715,7 +2763,9 @@
       else if (el.getAttribute('data-wk-start') === 'model') { st.model = el.value; st.fromSaved = false; st.modelPicked = true; }
       return renderStart(it.id);
     }
-    if (el.hasAttribute('data-wk-edit')) { it = current(); if (it) { var ed = editState(it); ed[el.getAttribute('data-wk-edit')] = el.value; renderEdit(it.id); } }
+    // Control audit P1: leaving a field (change fires on blur) updates the editor in place. Rebuilding it here removed the
+    // Save a mouse or finger was already pressing, so the first tap after typing did nothing.
+    if (el.hasAttribute('data-wk-edit')) { it = current(); if (it) { var ed = editState(it); ed[el.getAttribute('data-wk-edit')] = el.value; editSync(it, true); } }
   });
   var typing = null;
   pane.addEventListener('input', function (e) {
@@ -2754,12 +2804,10 @@
       var send = pane.querySelector('[data-wk="start-send"]'); if (send) send.disabled = !!startProblem(it, st) || st.sending || !!blockingHandoff(it);
       return;
     }
-    if (el.hasAttribute('data-wk-edit') && el.getAttribute('data-wk-edit') !== 'runAt') {
+    if (el.hasAttribute('data-wk-edit')) {
       it = current(); if (!it) return;
       var ed = editState(it); ed[el.getAttribute('data-wk-edit')] = el.value;
-      ed.dirty = ed.text !== titleOf(it.task) || ed.doneWhen !== str(it.task.doneWhen);
-      var save = pane.querySelector('[data-wk="edit-save"]');
-      if (save) save.disabled = !(!ed.busy && !editUnavailable(it.task) && !editValidation(ed) && ed.dirty);
+      editSync(it, false);
     }
   });
   // Work chat: Command or Control Return plans (Control's shortcut); Return adds a line.
@@ -2771,6 +2819,15 @@
   });
   pane.addEventListener('focusin', function (e) { if (e.target && e.target.id === 'wk-chat-text') setTimeout(chatKeepInView, 320); });
   pane.addEventListener('focusout', function (e) {
+    if (startModelsLate && e.target && e.target.getAttribute && e.target.getAttribute('data-wk-start') === 'model') {
+      startModelsLate = false;
+      setTimeout(function () {
+        var r = W.parseRoute(), cur = current();
+        if (!cur || r.pane !== 'work' || r.args[1] !== 'start') return;
+        if (startInUse()) startModelsInPlace(startState(cur)); else renderStart(cur.id);
+      }, 0);
+      return;
+    }
     if (!e.target || e.target.id !== 'wk-chat-text') return;
     chatSave(true);
     if (S.chatDeferred) setTimeout(function () { if (!chatComposerFocused()) chatRepaintCurrent(); }, 0);
@@ -2810,6 +2867,7 @@
 
   W.registerPane('work', {
     sessionModels: loadWorkModels,
+    sessionEfforts: function () { return WM.efforts || null; },
     defaultSessionModel: defaultNewModel,
     load: function (args) {
       // #/work/sort (the Today home's "From today's meetings" link): open Sort on today's group, and leave the list's
@@ -2832,7 +2890,7 @@
     // For web-control/work-composer-web.test.ts: Work chat's steps, run against a fake server.
     _chat: { S: S, WM: WM, catalog: workModelCatalog, of: chatOf, plan: chatPlan, send: chatSend, stop: chatStop, again: chatAgain, poll: chatPoll, caps: loadChatCaps, readCaps: chatReadCaps,
       find: chatFindRound, planBody: chatPlanBody, context: chatContext, meter: chatMeter, readPlan: chatReadPlan, readInput: chatReadInput,
-      store: function () { return chatStore; }, save: chatSave, timers: CHAT_TIMERS, render: renderDetail, renderStart: renderStart, sortView: sortView, restore: chatRestored, item: itemFor,
+      store: function () { return chatStore; }, save: chatSave, timers: CHAT_TIMERS, render: renderDetail, renderStart: renderStart, renderEdit: renderEdit, sortView: sortView, restore: chatRestored, item: itemFor,
       mergeIn: function () { chatMergeIn(chatReadDisk()); }, limits: { questionChars: CHAT_MAX, pollMaxMs: CHAT_POLL.max } },
     // The Ask sheet's "Find a task about this": open the board on this query and ask by meaning.
     search: function (q) { S.q = String(q || ''); S.tab = 'board'; render(); searchMeaning(); },

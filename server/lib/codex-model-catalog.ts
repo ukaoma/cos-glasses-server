@@ -509,10 +509,14 @@ export function resolveCodexEffortForModel(
     max: ['xhigh', 'high', 'medium', 'low'],
     xhigh: ['high', 'medium', 'low'],
     high: ['medium', 'low'],
+    medium: ['low'],
   }
-  return (fallbacks[requested] ?? []).find(candidate => supported.has(candidate))
-    ?? option.defaultReasoningEffort
-    ?? 'high'
+  const fallback = (fallbacks[requested] ?? []).find(candidate => supported.has(candidate))
+  if (fallback) return fallback
+  // Medium is never raised to the model default (often high): with no medium or low advertised
+  // (e.g. the cli-default placeholder catalog) it goes to Codex as asked.
+  if (requested === 'medium') return requested
+  return option.defaultReasoningEffort ?? 'high'
 }
 
 export function resolveCodexServiceTier(option: CodexModelOption): string | undefined {

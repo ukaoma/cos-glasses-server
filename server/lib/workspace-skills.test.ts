@@ -103,6 +103,37 @@ description: Personal capture
     expect(JSON.stringify(skills)).not.toContain(home)
   })
 
+  it('marks only canonical .agents skills for Codex, with their workspace-relative SKILL.md path', () => {
+    const work = trackedTemp(mkdtempSync(join(tmpdir(), 'cos-skills-codex-')))
+    const home = trackedTemp(mkdtempSync(join(tmpdir(), 'cos-skills-codex-home-')))
+    roots.push(work, home)
+    skillDir(work, '.agents/skills/cos', '---\nname: cos\ndescription: Dashboard\n---\n')
+    skillDir(work, '.agents/skills/customer-marketing/intel', '---\nname: customer-marketing:intel\n---\n')
+    // A .claude mirror of a canonical skill stays the canonical entry.
+    skillDir(work, '.claude/skills/cos', '---\ndescription: Mirror\n---\n')
+    skillDir(work, '.claude/skills/health', '---\ndescription: Claude-only\n---\n')
+    skillDir(home, '.claude/skills/my-note', '---\nname: my-note\n---\n')
+
+    const by = Object.fromEntries(listWorkspaceSkills({ workDir: work, home }).map(s => [s.name, s]))
+    expect(by.cos).toMatchObject({ codex: true, canonicalPath: '.agents/skills/cos/SKILL.md', description: 'Dashboard' })
+    expect(by['customer-marketing:intel']).toMatchObject({ codex: true, canonicalPath: '.agents/skills/customer-marketing/intel/SKILL.md' })
+    for (const claudeOnly of ['health', 'my-note']) {
+      expect(by[claudeOnly].codex).toBe(false)
+      expect(by[claudeOnly]).not.toHaveProperty('canonicalPath')
+    }
+    expect(JSON.stringify(by)).not.toContain(work)
+    expect(JSON.stringify(by)).not.toContain(home)
+  })
+
+  it('only offers Codex skills it can resolve in its actual launch directory', () => {
+    const root = trackedTemp(mkdtempSync(join(tmpdir(), 'cos-skills-dirs-')))
+    const work = join(root, 'brain')
+    skillDir(work, '.agents/skills/qa', '---\ndescription: Check work\n---')
+    const [entry] = listWorkspaceSkills({ workDir: work, codexWorkDir: join(root, 'other'), home: root })
+    expect(entry).toMatchObject({ name: 'qa', codex: false })
+    expect(entry).not.toHaveProperty('canonicalPath')
+  })
+
   it('returns an empty list when nothing is installed', () => {
     const work = trackedTemp(mkdtempSync(join(tmpdir(), 'cos-skills-empty-')))
     const home = trackedTemp(mkdtempSync(join(tmpdir(), 'cos-skills-empty-home-')))

@@ -113,6 +113,13 @@
       var old = S.refreshing ? S.data : null;
       if (old) Object.keys(next).forEach(function (k) { if (next[k] == null && old[k] != null) next[k] = old[k]; });
       var allFailed = !!old && r.every(function (x) { return x == null; });
+      // Control audit P3: a first load where every read failed is a failure, not a page of empty sections. Nothing is
+      // stored, so the page shows why and a Try again; a later success fills it as a first load.
+      if (!old && r.every(function (x) { return x == null; })) {
+        S.data = null; S.state = 'error'; S.failedAt = Date.now();
+        render(); S.refreshing = false;
+        return;
+      }
       S.data = next; S.state = 'ready';
       if (allFailed) S.failedAt = Date.now(); else { S.loadedAt = Date.now(); S.failedAt = 0; }
       render(); S.refreshing = false;
@@ -511,6 +518,15 @@
     return '<p class="cx-note refresh-fail" role="status">Could not refresh. Showing what was there at ' + esc(W.clock(new Date(S.loadedAt))) +
       '. <button type="button" class="link-btn" data-set="refresh">Try again</button></p>';
   }
+  // Control audit P3: the first load got no answer from any read. Says so (offline when the browser knows it) with a
+  // Try again that is the same Refresh.
+  function coldFailure() {
+    var offline = typeof navigator !== 'undefined' && !!navigator && navigator.onLine === false;
+    return '<div class="cx-notice warn set-load-fail" role="alert" style="margin-top:18px"><strong>' +
+      esc(offline ? 'This device is offline.' : 'Settings could not be read from your Mac.') + '</strong> ' +
+      esc(offline ? 'Connect, then try again.' : 'Check that it is awake and on Tailscale, then try again.') +
+      ' <button type="button" class="link-btn" data-set="refresh">Try again</button></div>';
+  }
   // F1 (A4): what is being typed survives a refresh. A field (by id, data-p2 or data-set) that has focus, or a value
   // other than the one it was drawn with, is put back with its caret after the re-render. Only during a refresh.
   function keepTyped() {
@@ -539,7 +555,8 @@
       '<div class="cx-hero-text"><h1 class="cx-title">Settings</h1><p class="cx-detail-line">COS on ' + esc(host) + '. Keys, permissions and glasses pairing change only on the Mac.</p></div>' +
       '<div class="cx-actions"><button type="button" class="cx-btn quiet" data-set="refresh"><svg class="icon"><use href="#i-refresh"/></svg>Refresh</button></div></header>' +
       browserGroup() + failLine() +
-      (!S.data ? '<div class="cx-list" style="margin-top:18px">' + W.skeletonRows(4) + '</div>' :
+      (!S.data && S.state === 'error' ? coldFailure() :
+      !S.data ? '<div class="cx-list" style="margin-top:18px">' + W.skeletonRows(4) + '</div>' :
         CATEGORIES.filter(function (cat) { return !cat.p2 || p2On() || pushOn(); }).map(function (cat) {
           return '<section class="cx-set-cat" id="set-cat-' + cat.id + '"><h2 class="cx-col-title">' + esc(cat.title) + '</h2><p class="cx-set-blurb">' + esc(cat.summary) + '</p>' + categoryBody(cat) + '</section>';
         }).join('')) +
@@ -689,10 +706,23 @@
     }
     var f = e.target && e.target.closest ? e.target.closest('[data-p2]') : null;
     if (!f || f.getAttribute('data-set') === 'p2' || !S.data || !S.data.p2) return;
-    var path = f.getAttribute('data-p2'), raw = f.value;
+    var path = f.getAttribute('data-p2'), raw = f.value == null ? '' : String(f.value);
+    // Control audit P2: an emptied number field (or letters, which it reads as '') is Number('') = 0, and 0 is a real
+    // choice here ("Interruptions a day" 0 means none). So a blank number or time field is an unfinished edit: it sends
+    // nothing, shows the saved value again and says so. A typed 0 still saves as 0.
+    if ((f.type === 'number' || f.type === 'time') && raw.trim() === '') {
+      var kept = p2Get(path);
+      f.value = kept == null ? '' : String(kept);
+      var lo = f.getAttribute('min'), hi = f.getAttribute('max');
+      say(f.type === 'number'
+        ? 'Type a number' + (lo != null && hi != null ? ' from ' + lo + ' to ' + hi : '') + '. Nothing was saved.'
+        : 'Pick a time. Nothing was saved.', true);
+      return;
+    }
     var v = f.type === 'number' || f.tagName === 'SELECT' ? Number(raw) : raw;
     if (typeof v === 'number' && !isFinite(v)) return;
     p2Save(path, v).then(function (ans) {
+      if (ans) say('');
       var saved = ans && ans.settings ? p2Get(path) : undefined;
       if (saved !== undefined && String(saved) !== String(f.value)) f.value = String(saved);
     });
