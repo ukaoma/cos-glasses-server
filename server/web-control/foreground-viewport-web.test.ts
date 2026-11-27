@@ -64,6 +64,17 @@ describe('standalone viewport after foreground', () => {
       expect(x.meta.content).toBe(original)
     }
   })
+  it.each([true,false])('reports the actual height after a repair, recovered=%s', recovered => {
+    const x = setup()
+    x.resume()
+    x.vv.height = -96.37
+    vi.advanceTimersByTime(600)
+    if (recovered) x.height(787)
+    vi.runAllTimers()
+    expect(x.report).toHaveBeenCalledWith('resume-fit', expect.objectContaining({
+      stage: recovered ? 'regained-height' : 'no-height-gain', fitH: recovered ? 787 : 691
+    }))
+  })
   it('can recover after transient posture metrics prevented the first sample', () => {
     const x = setup()
     x.resume()

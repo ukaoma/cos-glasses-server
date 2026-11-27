@@ -11897,6 +11897,7 @@
         window.requestAnimationFrame(function () { if (undo === release) window.requestAnimationFrame(finish); });
         later(finish, 250);
       } else later(finish, 32);
+      return true;
     }
     function sleep() {
       if (sleeping) return;
@@ -11918,8 +11919,15 @@
         if (!attempted && first && m && first.posture === m.posture && Math.abs(m.h - first.h) <= 2 &&
             (first.invalidVisual || m.invalidVisual || (shortAgain(first) && shortAgain(m))) && handset()) {
           attempted = true;
-          restoreFit();
-          record(first.invalidVisual || m.invalidVisual ? 'invalid-height' : 'retry', m);
+          if (restoreFit()) {
+            record(first.invalidVisual || m.invalidVisual ? 'invalid-height' : 'retry', m);
+            later(function () {
+              var after = measure();
+              var outcome = !after || after.posture !== m.posture ? 'unmeasurable' :
+                after.h >= m.h + 32 && !after.invalidVisual ? 'regained-height' : 'no-height-gain';
+              record(outcome, after);
+            }, 600);
+          }
         }
         // Keep the previous healthy reference until we've compared both reads. A short,
         // positive reading can follow the impossible one before WebKit returns to normal.
