@@ -43,6 +43,56 @@ describe('standalone viewport after foreground', () => {
     const x = setup('Macintosh'); x.resume(); vi.runAllTimers()
     expect(x.changes).toEqual([original.replace('cover','contain'), original])
   })
+  it('handles repeated folded-to-unfolded returns with the recorded negative height and subpixel offset', () => {
+    const x = setup('Macintosh')
+    for (let i = 0; i < 4; i++) {
+      x.win.innerWidth = x.doc.documentElement.clientWidth = x.vv.width = 548
+      x.height(797)
+      x.visible(false)
+      x.win.innerWidth = 1118
+      x.doc.documentElement.clientWidth = 1119
+      x.vv.width = 1117.8
+      x.win.innerHeight = 690
+      x.doc.documentElement.clientHeight = x.state.large = 691
+      x.vv.height = -96.37
+      x.vv.offsetTop = .39
+      x.visible(true)
+      vi.advanceTimersByTime(200)
+      if (i % 2) x.vv.height = 690
+      vi.runAllTimers()
+      expect(x.changes).toHaveLength(2 * (i + 1))
+      expect(x.meta.content).toBe(original)
+    }
+  })
+  it('can recover after transient posture metrics prevented the first sample', () => {
+    const x = setup()
+    x.resume()
+    x.vv.width = 548
+    vi.advanceTimersByTime(201)
+    x.vv.width = 1119
+    x.vv.height = -96.37
+    vi.runAllTimers()
+    expect(x.changes).toEqual([original.replace('cover', 'contain'), original])
+  })
+  it.each(['portrait','sentinel','zero','pinch','typing','modal','height-changed','width-mismatch','already-recovered'])(
+    'ignores invalid viewport readings for %s', kind => {
+      const x = setup()
+      x.resume()
+      x.state.large = 691
+      x.vv.height = -96.37
+      if (kind === 'portrait') x.vv.width = x.win.innerWidth = x.doc.documentElement.clientWidth = 548
+      if (kind === 'sentinel') x.vv.height = -33554432
+      if (kind === 'zero') x.vv.height = 0
+      if (kind === 'pinch') x.vv.scale = 1.5
+      if (kind === 'typing') x.state.typing = true
+      if (kind === 'modal') x.state.modal = 'media'
+      if (kind === 'width-mismatch') x.vv.width = 548
+      vi.advanceTimersByTime(200)
+      if (kind === 'already-recovered') x.height(787)
+      if (kind === 'height-changed') { x.height(750); x.vv.height = 750 }
+      vi.runAllTimers()
+      expect(x.changes).toEqual([])
+    })
   it('does not renegotiate a desktop-class touch window that fits its reported small screen', () => {
     const x = setup('Macintosh'); x.win.screen.width = 960; x.win.screen.height = 748
     x.resume(); vi.runAllTimers(); expect(x.changes).toEqual([])

@@ -11843,14 +11843,21 @@
           modalLayer() || vv.scale <= 0 || vv.scale > 1.01 ||
           Math.abs(vv.offsetTop) > 1 || Math.abs(vv.offsetLeft) > 1) return null;
       var w = Math.round(vv.width), h = Math.round(vv.height);
+      // On the unfolded handset WebKit sometimes reports minus the lost strip as vv.height
+      // (-96.37), even while innerHeight and clientHeight agree on a usable 690px window.
+      // Accept only a plausible strip in landscape. Zero and WebKit's large negative
+      // transition sentinels cannot describe this state.
+      var gap = -h;
+      var invalidVisual = gap >= 32 && gap <= window.innerHeight * .3 && window.innerWidth > window.innerHeight && handset();
+      if (invalidVisual) h = Math.round(window.innerHeight);
       if (h < VV_MIN_PX || Math.abs(w - de.clientWidth) > 2 || Math.abs(h - de.clientHeight) > 2 ||
           Math.abs(w - window.innerWidth) > 2 || Math.abs(h - window.innerHeight) > 2) return null;
       var large = lrProbe('height:100lvh', 'h');
       if (!large) return null;
       var posture = [w, vv.scale, screen.width, screen.height, screen.orientation && screen.orientation.type || window.orientation].join('/');
-      return { posture: posture, h: h, large: large };
+      return { posture: posture, h: h, large: large, invalidVisual: invalidVisual };
     }
-    function remember(m) { if (m && Math.abs(m.large - m.h) <= 2) baseline = m; }
+    function remember(m) { if (m && !m.invalidVisual && Math.abs(m.large - m.h) <= 2) baseline = m; }
     function record(stage, m) {
       layoutCrumb('resume-fit', { stage: stage, pane: lrPane(), lvh: m && m.large, fitH: m && m.h,
         sat: lrProbe('padding-top:env(safe-area-inset-top)', 'paddingTop'), typing: vpTyping() });
@@ -11881,9 +11888,15 @@
         undo = null;
       };
       meta.setAttribute('content', during);
-      // An actual style read sends the intermediate policy through layout before restoration.
+      // Give WebKit a painted frame with the intermediate policy, even when the
+      // switcher throttles rendering. Timers and interaction still bound its lifetime.
+      var release = undo;
+      function finish() { if (undo === release) { release(); lrFit(); } }
       document.documentElement.getBoundingClientRect();
-      later(function () { if (undo) undo(); lrFit(); }, 32);
+      if (window.requestAnimationFrame) {
+        window.requestAnimationFrame(function () { if (undo === release) window.requestAnimationFrame(finish); });
+        later(finish, 250);
+      } else later(finish, 32);
     }
     function sleep() {
       if (sleeping) return;
@@ -11898,15 +11911,25 @@
       if (LR.frame) window.cancelAnimationFrame(LR.frame);
       LR.frame = 0; lrApply(); railSync();
       first = null;
-      later(function () { lrFit(); first = measure(); remember(first); }, 160);
-      later(function () {
+      var attempted = false;
+      function check() {
         lrFit();
         var m = measure();
-        if (shortAgain(first) && shortAgain(m) && handset() &&
-            Math.abs(m.h - first.h) <= 2) { restoreFit(); record('retry', m); }
-        remember(m);
-      }, 460);
-      later(function () { lrFit(); var m = measure(); remember(m); record('settled', m); }, 960);
+        if (!attempted && first && m && first.posture === m.posture && Math.abs(m.h - first.h) <= 2 &&
+            (first.invalidVisual || m.invalidVisual || (shortAgain(first) && shortAgain(m))) && handset()) {
+          attempted = true;
+          restoreFit();
+          record(first.invalidVisual || m.invalidVisual ? 'invalid-height' : 'retry', m);
+        }
+        // Keep the previous healthy reference until we've compared both reads. A short,
+        // positive reading can follow the impossible one before WebKit returns to normal.
+        if (m && !attempted && !m.invalidVisual) remember(m);
+        first = m;
+        return m;
+      }
+      later(check, 160);
+      later(check, 460);
+      later(function () { record('settled', check()); }, 960);
     }
     remember(measure());
     document.addEventListener('visibilitychange', function () { if (document.hidden) sleep(); else wake(); });

@@ -1,3 +1,7 @@
+## 7.0.102
+
+Control recognizes an invalid screen height reported by iOS after switching apps on an unfolded Duo and requests a fresh layout while keeping the open thread and draft.
+
 ## 7.0.101
 
 Control rechecks its usable screen area after returning to the Home Screen app. If iOS keeps reporting a shorter window at the same size and scale, Control can request a fresh layout without reloading the thread.
