@@ -11827,7 +11827,99 @@
     var field = keyboardAction(e);
     if (field) field.blur();
   }, true);
+  // On iOS an app switch may send visibilitychange alone; the first measurement back can
+  // still belong to the app switcher. Keep one foreground cycle, independent of route or draft.
+  function wireViewportResume() {
+    if (!(window.navigator && window.navigator.standalone || lrMatch('(display-mode: standalone)')) || uaClass().os !== 'ios') return;
+    var timers = [], sleeping = false, baseline = null, first = null, undo = null;
+    function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
+    function cancel() {
+      timers.forEach(clearTimeout); timers = [];
+      if (undo) undo();
+    }
+    function measure() {
+      var vv = window.visualViewport, de = document.documentElement, screen = window.screen;
+      if (!vv || !screen || vpTyping() || (document.activeElement && document.activeElement.tagName === 'IFRAME') ||
+          modalLayer() || vv.scale <= 0 || vv.scale > 1.01 ||
+          Math.abs(vv.offsetTop) > 1 || Math.abs(vv.offsetLeft) > 1) return null;
+      var w = Math.round(vv.width), h = Math.round(vv.height);
+      if (h < VV_MIN_PX || Math.abs(w - de.clientWidth) > 2 || Math.abs(h - de.clientHeight) > 2 ||
+          Math.abs(w - window.innerWidth) > 2 || Math.abs(h - window.innerHeight) > 2) return null;
+      var large = lrProbe('height:100lvh', 'h');
+      if (!large) return null;
+      var posture = [w, vv.scale, screen.width, screen.height, screen.orientation && screen.orientation.type || window.orientation].join('/');
+      return { posture: posture, h: h, large: large };
+    }
+    function remember(m) { if (m && Math.abs(m.large - m.h) <= 2) baseline = m; }
+    function record(stage, m) {
+      layoutCrumb('resume-fit', { stage: stage, pane: lrPane(), lvh: m && m.large, fitH: m && m.h,
+        sat: lrProbe('padding-top:env(safe-area-inset-top)', 'paddingTop'), typing: vpTyping() });
+    }
+    function shortAgain(m) {
+      return m && baseline && m.posture === baseline.posture && Math.abs(m.large - baseline.h) <= 2 && m.large - m.h >= 32;
+    }
+    function handset() {
+      if (/iPhone/.test(navigator.userAgent)) return true;
+      // The unfolded Duo can request a desktop site. Its landscape viewport is wider
+      // (even after page scale) than either dimension of its reported folded screen.
+      // A normal iPad window, including Split View, fits inside its reported screen.
+      var screen = window.screen, vv = window.visualViewport;
+      if (!screen || !vv || !window.CosShortScreen || !window.CosShortScreen()) return false;
+      return window.innerWidth > window.innerHeight && vv.width * vv.scale > Math.max(screen.width, screen.height) + 2;
+    }
+    function restoreFit() {
+      // Certain landscape Home Screen windows keep the smaller viewport even after settling.
+      // Ask WebKit to renegotiate only the fit policy. Never change scale, move scroll, or
+      // push a footer into the region the OS still owns. The next task or interaction restores it.
+      var meta = document.querySelector('meta[name="viewport"]');
+      if (!meta) return;
+      var before = meta.getAttribute('content') || '';
+      var during = before.replace(/(\bviewport-fit\s*=\s*)cover\b/i, '$1contain');
+      if (during === before) return;
+      undo = function () {
+        if (meta.getAttribute('content') === during) meta.setAttribute('content', before);
+        undo = null;
+      };
+      meta.setAttribute('content', during);
+      // An actual style read sends the intermediate policy through layout before restoration.
+      document.documentElement.getBoundingClientRect();
+      later(function () { if (undo) undo(); lrFit(); }, 32);
+    }
+    function sleep() {
+      if (sleeping) return;
+      if (!undo) remember(measure());
+      sleeping = true; cancel();
+    }
+    function wake() {
+      if (document.hidden || !sleeping) return;
+      sleeping = false; cancel();
+      // Discard a requestAnimationFrame parked before suspension. Re-read synchronously
+      // now and after animation, even if WebKit never fires another resize.
+      if (LR.frame) window.cancelAnimationFrame(LR.frame);
+      LR.frame = 0; lrApply(); railSync();
+      first = null;
+      later(function () { lrFit(); first = measure(); remember(first); }, 160);
+      later(function () {
+        lrFit();
+        var m = measure();
+        if (shortAgain(first) && shortAgain(m) && handset() &&
+            Math.abs(m.h - first.h) <= 2) { restoreFit(); record('retry', m); }
+        remember(m);
+      }, 460);
+      later(function () { lrFit(); var m = measure(); remember(m); record('settled', m); }, 960);
+    }
+    remember(measure());
+    document.addEventListener('visibilitychange', function () { if (document.hidden) sleep(); else wake(); });
+    window.addEventListener('pagehide', sleep);
+    window.addEventListener('pageshow', function (e) { if (e.persisted) wake(); });
+    window.addEventListener('orientationchange', cancel);
+    document.addEventListener('pointerdown', cancel, { capture: true, passive: true });
+    document.addEventListener('touchstart', cancel, { capture: true, passive: true });
+    document.addEventListener('focusin', cancel, true);
+    document.addEventListener('keydown', cancel, true);
+  }
   (function lrListen() {
+    wireViewportResume();
     var vv = window.visualViewport;
     if (vv && vv.addEventListener) { vv.addEventListener('resize', lrFit); vv.addEventListener('scroll', lrFit); }
     window.addEventListener('resize', lrFit); window.addEventListener('orientationchange', lrFit); window.addEventListener('pageshow', lrFit);

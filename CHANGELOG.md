@@ -1,3 +1,7 @@
+## 7.0.101
+
+Control rechecks its usable screen area after returning to the Home Screen app. If iOS keeps reporting a shorter window at the same size and scale, Control can request a fresh layout without reloading the thread.
+
 ## 7.0.100
 
 Sessions, Usage, and COS cost now share one dropdown that shows the current view and lets you switch or refresh.

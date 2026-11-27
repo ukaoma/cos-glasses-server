@@ -1,0 +1,73 @@
+import { readFileSync } from 'node:fs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const app = readFileSync(new URL('./app.js', import.meta.url), 'utf8')
+const listener = app.slice(app.indexOf('  function wireViewportResume()'), app.indexOf('  (function lrListen()'))
+const original = 'width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1'
+
+function setup(userAgent = 'iPhone', standalone = true) {
+  vi.useFakeTimers()
+  const doc = Object.assign(new EventTarget(), { hidden: false, activeElement: { tagName: 'BODY' }, documentElement: { clientWidth: 1119, clientHeight: 787, getBoundingClientRect() {} }, querySelector: () => meta })
+  const vv = { width: 1119, height: 787, offsetTop: 0, offsetLeft: 0, scale: 0.85 }
+  const win = Object.assign(new EventTarget(), { navigator: { standalone }, innerWidth: 1119, innerHeight: 787, visualViewport: vv, screen: { width: 466, height: 678, orientation: { type: 'landscape-secondary' } }, CosShortScreen: (): boolean => true, cancelAnimationFrame: vi.fn() })
+  if (userAgent === 'iPad') { win.screen.width = 1024; win.screen.height = 1366; win.CosShortScreen = () => false }
+  const changes: string[] = []
+  const meta = { content: original, getAttribute() { return this.content }, setAttribute(_: string, value: string) { this.content = value; changes.push(value) } }
+  const state = { large: 787, typing: false, modal: '', frame: 15 }
+  const fit = vi.fn(), apply = vi.fn(), report = vi.fn()
+  new Function('document','window','navigator','uaClass','lrMatch','vpTyping','modalLayer','VV_MIN_PX','lrProbe','layoutCrumb','lrPane','lrFit','lrApply','railSync','LR',
+    listener + '\nwireViewportResume();')(doc, win, { userAgent, standalone }, () => ({ os: 'ios' }), () => false, () => state.typing, () => state.modal, 80,
+    (s: string) => s.includes('lvh') ? state.large : 0, report, () => 'sessions', fit, apply, () => {}, state)
+  function visible(v: boolean) { doc.hidden = !v; doc.dispatchEvent(new Event('visibilitychange')) }
+  function height(n: number) { vv.height = win.innerHeight = doc.documentElement.clientHeight = n }
+  function resume() { visible(false); height(691); visible(true) }
+  return { state, win, doc, vv, meta, resume, visible, height, changes, fit, apply, report }
+}
+afterEach(() => vi.useRealTimers())
+
+describe('standalone viewport after foreground', () => {
+  it('refreshes pending frame on visibility alone; asks once for fit only when the same full size is still reported in lvh', () => {
+    const x = setup()
+    x.resume()
+    expect(x.apply).toHaveBeenCalledTimes(1)
+    expect(x.win.cancelAnimationFrame).toHaveBeenCalledWith(15)
+    vi.advanceTimersByTime(461)
+    expect(x.changes).toEqual([original.replace('cover','contain')])
+    vi.runAllTimers()
+    expect(x.changes[1]).toBe(original)
+    x.visible(true)
+    vi.runAllTimers()
+    expect(x.changes).toHaveLength(2)
+  })
+  it('handles the measured unfolded Duo with desktop-class UA', () => {
+    const x = setup('Macintosh'); x.resume(); vi.runAllTimers()
+    expect(x.changes).toEqual([original.replace('cover','contain'), original])
+  })
+  it('does not renegotiate a desktop-class touch window that fits its reported small screen', () => {
+    const x = setup('Macintosh'); x.win.screen.width = 960; x.win.screen.height = 748
+    x.resume(); vi.runAllTimers(); expect(x.changes).toEqual([])
+  })
+  it.each(['touchstart','focusin','keydown','pagehide','orientationchange'])('restores the exact policy when interrupted by %s', event => {
+    const x = setup()
+    x.resume(); vi.advanceTimersByTime(461)
+    const target = ['pagehide','orientationchange'].includes(event) ? x.win : x.doc
+    target.dispatchEvent(new Event(event)); expect(x.meta.content).toBe(original)
+    vi.runAllTimers(); expect(x.changes).toHaveLength(2)
+  })
+  it.each(['input','iframe','pinch','modal','touch','posture','split-screen','iPad','browser-tab','settled-early','already-short','partial-sample'])('preserves the viewport for %s', kind => {
+    const x = setup(kind === 'iPad' ? 'iPad' : 'iPhone', kind !== 'browser-tab')
+    x.visible(false)
+    x.height(kind === 'already-short' ? 787 : 691)
+    if (kind === 'input') x.state.typing = true
+    if (kind === 'iframe') x.doc.activeElement.tagName = 'IFRAME'
+    if (kind === 'pinch') x.vv.scale = 1.6
+    if (kind === 'modal') x.state.modal = 'media'
+    if (kind === 'posture') x.win.screen.orientation.type = 'landscape-primary'
+    if (kind === 'split-screen') x.state.large = 691
+    if (kind === 'partial-sample') x.vv.offsetTop = 96
+    x.visible(true); vi.advanceTimersByTime(180)
+    if (kind === 'touch') x.doc.dispatchEvent(new Event('pointerdown'))
+    if (kind === 'settled-early') x.height(787)
+    vi.runAllTimers(); expect(x.changes).toEqual([])
+  })
+})
