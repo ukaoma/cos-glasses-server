@@ -1654,11 +1654,10 @@
     var thumb = t.thumb || t.localThumb;
     var remote = !thumb && t.kind === 'photo' && MEDIA_ID.test(t.mediaId) ? '/api/media/' + t.mediaId + '/content?variant=draft-image' : '';
     var icon = thumb ? '<img src="' + esc(thumb) + '" alt="">' : '<svg class="icon" aria-hidden="true"><use href="#i-' + (t.kind === 'video' ? 'video' : t.kind === 'photo' ? 'photo' : 'doc') + '"/></svg>';
-    var preview = thumb || remote
-      ? '<button type="button" class="cc-chip-thumb cc-image-trigger" data-image-preview="' + esc(remote) + '" data-image-name="' + esc(t.name) + '" aria-label="Preview ' + esc(t.name) + '">' + icon + '</button>'
-      : '<span class="cc-chip-thumb">' + icon + '</span>';
-    return '<div class="cc-chip ' + t.state + '" data-chip="' + t.id + '">' + preview +
-      '<span class="cc-chip-text"><span class="cc-chip-name">' + esc(t.name) + '</span><span class="cc-chip-meta" data-chip-meta>' + esc(chipMeta(t)) + '</span></span>' +
+    var contents = '<span class="cc-chip-thumb">' + icon + '</span>' +
+      '<span class="cc-chip-text"><span class="cc-chip-name">' + esc(t.name) + '</span><span class="cc-chip-meta" data-chip-meta>' + esc(chipMeta(t)) + '</span></span>';
+    if (thumb || remote) contents = '<button type="button" class="cc-image-trigger" data-image-preview="' + esc(remote) + '" data-image-name="' + esc(t.name) + '" aria-label="Preview ' + esc(t.name) + '">' + contents + '</button>';
+    return '<div class="cc-chip ' + t.state + '" data-chip="' + t.id + '">' + contents +
       (t.state === 'failed' ? '<button type="button" class="link-btn cc-chip-retry" ' + attr + '="att-retry" data-att="' + t.id + '">Retry</button>' : '') +
       '<button type="button" class="cc-chip-x" ' + attr + '="att-remove" data-att="' + t.id + '" aria-label="Remove ' + esc(t.name) + '"><span aria-hidden="true">×</span></button>' +
       (t.state === 'uploading' || t.state === 'reading' ? '<span class="cc-chip-bar" data-chip-bar style="width:' + Math.round(t.progress * 100) + '%"></span>' : '') + '</div>';
@@ -1666,22 +1665,56 @@
   // A native modal also opens above the Start session dialog. Opening it never changes the attachment box.
   function wireImagePreview(dialog) {
     var img = $('attachment-image-full'), title = $('attachment-image-title'), status = $('attachment-image-status');
-    var opener, chipId;
-    document.addEventListener('click', function (e) {
-      var button = e.target.closest && e.target.closest('[data-image-preview]');
-      if (!button) return;
-      var thumbnail = button.querySelector('img'), src = button.getAttribute('data-image-preview') || (thumbnail && thumbnail.src);
-      if (!src || dialog.open) return;
-      opener = button;
-      var chip = button.closest('[data-chip]');
-      chipId = chip && chip.getAttribute('data-chip');
-      var name = button.getAttribute('data-image-name') || 'Image';
-      title.textContent = name; img.alt = name;
+    var nav = $('attachment-image-nav'), previous = $('attachment-image-prev'), next = $('attachment-image-next');
+    var stage = $('attachment-image-stage'), count = $('attachment-image-count');
+    var opener, chipId, items = [], index = 0, start = null;
+
+    function show(at) {
+      if (at < 0 || at >= items.length) return;
+      index = at;
+      var item = items[index];
+      title.textContent = img.alt = item.name;
+      nav.hidden = items.length < 2;
+      count.textContent = nav.hidden ? '' : (index + 1) + ' of ' + items.length;
+      previous.disabled = index === 0;
+      next.disabled = index === items.length - 1;
+      if (!nav.hidden && document.activeElement && document.activeElement.disabled) (previous.disabled ? next : previous).focus();
       status.textContent = 'Loading image…'; img.hidden = true;
       img.onload = function () { status.textContent = ''; img.hidden = false; };
       img.onerror = function () { status.textContent = 'This image preview is unavailable.'; img.hidden = true; };
-      dialog.showModal(); img.src = src;
+      img.src = item.src;
+    }
+
+    document.addEventListener('click', function (e) {
+      var button = e.target.closest && e.target.closest('[data-image-preview]');
+      if (!button || dialog.open) return;
+      var chip = button.closest('[data-chip]');
+      var group = chip ? chip.parentElement : button.parentElement;
+      var buttons = Array.from(group.querySelectorAll('[data-image-preview]'));
+      items = buttons.map(function (b) {
+        var thumbnail = b.querySelector('img');
+        return { name: b.getAttribute('data-image-name') || 'Image', src: b.getAttribute('data-image-preview') || (thumbnail && thumbnail.src) };
+      });
+      opener = button;
+      chipId = chip && chip.getAttribute('data-chip');
+      dialog.showModal(); show(buttons.indexOf(button));
     });
+    previous.onclick = function () { show(index - 1); };
+    next.onclick = function () { show(index + 1); };
+    dialog.addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault(); e.stopPropagation(); show(index + (e.key === 'ArrowRight' ? 1 : -1));
+    });
+    stage.addEventListener('touchstart', function (e) {
+      start = e.touches.length === 1 ? e.touches[0] : null;
+    }, { passive: true });
+    stage.addEventListener('touchcancel', function () { start = null; }, { passive: true });
+    stage.addEventListener('touchend', function (e) {
+      var from = start; start = null;
+      if (!from || e.touches.length || !e.changedTouches.length || (window.visualViewport && window.visualViewport.scale > 1.01)) return;
+      var end = e.changedTouches[0], dx = end.clientX - from.clientX, dy = end.clientY - from.clientY;
+      if (Math.abs(dx) >= 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) show(index + (dx < 0 ? 1 : -1));
+    }, { passive: true });
     $('attachment-image-close').onclick = function () { dialog.close(); };
     dialog.addEventListener('close', function () {
       img.onload = img.onerror = null; img.removeAttribute('src');
@@ -1691,7 +1724,7 @@
         target = chip && chip.querySelector('[data-image-preview]');
       }
       if (target && target.isConnected) target.focus({ preventScroll: true });
-      opener = chipId = null;
+      opener = chipId = start = null; items = [];
     });
     window.addEventListener('hashchange', function () { if (dialog.open) dialog.close(); });
   }

@@ -1,3 +1,7 @@
+## 7.0.98
+
+Tap an image attachment card in a draft or queued edit, then swipe through that message’s images in order. Previous and Next also work with a keyboard.
+
 ## 7.0.97
 
 Tap a photo in an unsent draft to inspect it at full size. The queued-message editor also opens images kept with that entry and preserves unsaved edits when you close the preview.

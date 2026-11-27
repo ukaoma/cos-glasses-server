@@ -229,7 +229,16 @@ html.kb-up .cc-kb .cc-model .field { width: 100%; }
 .cc-composer.dragging { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: 12px; }
 
 
-.cc-chip .cc-image-trigger { width: 44px; height: 44px; padding: 0; cursor: zoom-in; }
+/* The preview button also covers the card padding. Sibling actions keep their own hit areas. */
+.cc-chip .cc-image-trigger { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 44px; padding: 0; background: transparent; border: 0; color: inherit; text-align: start; cursor: zoom-in; }
+.cc-image-trigger::after { content: ""; position: absolute; inset: 0; }
+.cc-chip .cc-chip-retry, .cc-chip .cc-chip-x { position: relative; z-index: 1; }
+.cc-chip-bar { pointer-events: none; }
+#attachment-image-stage { min-height: 72px; touch-action: pan-y pinch-zoom; }
+#attachment-image-nav:not([hidden]) { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 6px; }
+#attachment-image-nav button { min-height: 44px; min-width: 44px; font-size: 24px; }
+#attachment-image-count { font-variant-numeric: tabular-nums; color: var(--sub); }
+#attachment-image-dialog:has(#attachment-image-nav:not([hidden])) { --attachment-image-controls: 50px; }
 .cc-queue-files { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cc-queue-files .cc-queue-image { min-height: 44px; height: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 #attachment-image-dialog { box-sizing: border-box; width: min(55rem, calc(100% - 1rem)); max-height: min(90dvh, var(--vv-h, 90dvh)); padding: 12px; border: 1px solid var(--panel-border); border-radius: 14px; background: var(--panel); color: var(--ink); }
@@ -238,7 +247,7 @@ html.kb-up .cc-kb .cc-model .field { width: 100%; }
 #attachment-image-title { margin: 0; overflow-wrap: anywhere; font-size: 1rem; }
 #attachment-image-close { min-width: 44px; min-height: 44px; }
 #attachment-image-status:empty { display: none; }
-#attachment-image-full:not([hidden]) { display: block; width: 100%; max-height: max(100px, calc(min(90dvh, var(--vv-h, 90dvh)) - 76px)); object-fit: contain; margin-top: 6px; }
+#attachment-image-full:not([hidden]) { display: block; width: 100%; max-height: max(100px, calc(min(90dvh, var(--vv-h, 90dvh)) - 76px - var(--attachment-image-controls, 0px))); object-fit: contain; margin-top: 6px; }
 
 /* What went with an Ask: the photo itself, or the file's kind and name. */
 .cc-sent-atts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 6px; max-width: min(80%, 560px); }

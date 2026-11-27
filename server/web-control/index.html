@@ -373,8 +373,15 @@
 
   <dialog id="attachment-image-dialog" aria-labelledby="attachment-image-title">
     <header><h2 id="attachment-image-title"></h2><button type="button" class="cx-btn" id="attachment-image-close" autofocus>Close</button></header>
-    <p id="attachment-image-status" role="status"></p>
-    <img id="attachment-image-full" alt="">
+    <div id="attachment-image-stage">
+      <p id="attachment-image-status" role="status"></p>
+      <img id="attachment-image-full" alt="">
+    </div>
+    <div id="attachment-image-nav" hidden>
+      <button type="button" class="cx-btn" id="attachment-image-prev" aria-label="Previous image">‹</button>
+      <span id="attachment-image-count" aria-live="polite" aria-atomic="true"></span>
+      <button type="button" class="cx-btn" id="attachment-image-next" aria-label="Next image">›</button>
+    </div>
   </dialog>
 
   <dialog id="session-start-dialog" aria-labelledby="session-start-heading">
