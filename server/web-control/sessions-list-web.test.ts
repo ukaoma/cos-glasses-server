@@ -305,10 +305,14 @@ describe('the list head: the Sessions menu and one sort menu', () => {
     expect(sort).toContain("[['match', 'Best match'], ['newest', 'Updated']] : [['updated', 'Updated'], ['opened', 'Opened']]")
     expect(APP).toContain("clock: sxPref('clock', 'updated', ['updated', 'opened']),")
   })
-  it('the Sessions menu holds Sessions, Usage, COS cost and Refresh; the header and switches are for Usage and COS cost', () => {
+  it('one picker holds Sessions, Usage, COS cost and Refresh across all three views', () => {
     const html = readFileSync(join(HERE, 'index.html'), 'utf8')
     const menu = slice(html, '<div class="sx-menu hidden" id="sessions-view-menu" role="menu" aria-label="Sessions">', '</div>')
     for (const item of ['data-view="sessions">Sessions<', 'data-view="usage">Usage<', 'data-view="cost">COS cost<', 'data-sx="refresh">Refresh<']) expect(menu).toContain(item)
+    expect(html.match(/id="sessions-view-menu"/g)).toHaveLength(1)
+    const paint = slice(APP, '  function paintSessionsHero() {', '\n  }\n')
+    expect(paint).toContain('sxPlaceViewPicker();')
+    expect(paint).not.toContain('views.innerHTML')
     expect(APP).toContain("hero.classList.toggle('hidden', view === 'sessions');")
   })
 })

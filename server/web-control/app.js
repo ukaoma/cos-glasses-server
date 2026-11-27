@@ -3716,23 +3716,11 @@
       '<div class="cx-hero-text"><h1 class="cx-title">' + esc(SX_VIEWS[view] || 'Sessions') + '</h1><p class="cx-detail-line">' + esc(detail) + liveHeroNote(view) + '</p></div>' +
       '<div class="cx-actions"><button type="button" class="cx-btn quiet" data-sx="refresh"' + (busy ? ' disabled' : '') + '><svg class="icon"><use href="#i-refresh"/></svg>' + (view === 'usage' ? 'Refresh usage and plans' : 'Refresh') + '</button></div>' +
       (stats.length ? '<div class="cx-stats">' + stats.map(function (s) { return '<span class="cx-stat"><b>' + esc(typeof s[0] === 'number' ? s[0].toLocaleString() : s[0]) + '</b><span>' + s[1] + '</span></span>'; }).join('') + '</div>' : '');
-    // 7.0.23 step 2b: Updated and Opened are the sort menu now, and Pinned a group; no clock switches here.
-    var clockOn = false;
-    views.innerHTML = '<div class="cx-switch" role="group" aria-label="Sessions view">' +
-        Object.keys(SX_VIEWS).map(function (v) { return '<button type="button" data-sx="view" data-view="' + v + '" aria-pressed="' + (v === view) + '">' + SX_VIEWS[v] + '</button>'; }).join('') +
-      '</div>' +
-      (clockOn ? '<div class="cx-switch sx-clock" role="group" aria-label="Clock">' +
-        [['updated', 'Updated'], ['opened', 'Opened'], ['pinned', 'Pinned']].map(function (c) { return '<button type="button" data-sx="clock" data-clock="' + c[0] + '" aria-pressed="' + (c[0] === SX.clock) + '">' + c[1] + '</button>'; }).join('') +
-      '</div>' : '');
     var split = $('sessions-split'), usage = $('sessions-usage');
     if (split) split.classList.toggle('hidden', view !== 'sessions');
     if (usage) usage.classList.toggle('hidden', view === 'sessions');
-    // 7.0.23 step 2b: in Sessions the list's own head (the Sessions menu, Search, the quiet line, the sort menu) takes
-    // the place of this header and the switches; Usage and COS cost keep them, so there is a way back.
     hero.classList.toggle('hidden', view === 'sessions');
-    // Under 600 px the list's own Sessions button steps aside for the top bar's (sessions.css), and this switch stays
-    // the way to Usage and COS cost there; from 600 px the Sessions menu is that way.
-    views.classList.toggle('sx-wide-hide', view === 'sessions');
+    sxPlaceViewPicker();
     sxFrameSync();
   }
   // 7.0.23 (step 1 of the chat-style Sessions, DESIGN_PLAN v2 "The frame"): while Sessions shows its list and reader,
@@ -4554,6 +4542,23 @@
     if (line) { var t = sxQueryActive() ? '' : sxQuietLine(); line.textContent = t; line.classList.toggle('hidden', !t); }
     sxPaintSort();
   }
+  // Keep one picker so an async usage refresh never replaces an open menu or its focused item.
+  function sxPlaceViewPicker() {
+    var picker = $('sessions-view-picker'), views = $('sessions-views'), button = $('sessions-view-btn');
+    var inList = SX.view === 'sessions' && window.matchMedia('(min-width: 600px)').matches;
+    var host = inList ? $('sessions-lhead').querySelector('.sx-lh-top') : views;
+    var focused = document.activeElement;
+    if (picker.parentElement !== host) {
+      host.prepend(picker);
+      if (picker.contains(focused)) focused.focus({ preventScroll: true });
+    }
+    views.classList.toggle('hidden', inList);
+    button.firstElementChild.textContent = SX_VIEWS[SX.view];
+    picker.querySelectorAll('[data-view]').forEach(function (item) {
+      if (item.getAttribute('data-view') === SX.view) item.setAttribute('aria-current', 'page');
+      else item.removeAttribute('aria-current');
+    });
+  }
   // The Sessions menu: Sessions, Usage, COS cost, and Refresh.
   function sxViewMenu(open) {
     var btn = $('sessions-view-btn'), menu = $('sessions-view-menu');
@@ -5374,6 +5379,8 @@
   var sxPane = $('pane-sessions');
   if (sxPane) {
     wireSessionLauncher(sxPane);
+    sxListWatch();
+    window.matchMedia('(min-width: 600px)').addEventListener('change', sxPlaceViewPicker);
     sxPaintSort();
     sxPane.addEventListener('click', function (e) {
       var t = e.target.closest('[data-sx]');

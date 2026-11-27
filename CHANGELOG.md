@@ -1,3 +1,7 @@
+## 7.0.100
+
+Sessions, Usage, and COS cost now share one dropdown that shows the current view and lets you switch or refresh.
+
 ## 7.0.99
 
 Open the photos you sent from the pending Sessions bubble, queue list, or delivered user turn. Stored COS uploads also appear when reopening older threads.

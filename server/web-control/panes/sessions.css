@@ -56,7 +56,6 @@
 @media (max-width: 599px) {
   .sx-views { gap: 2px 18px; }
   .sx-clock { margin-left: 0; }
-  .sx-views .cx-switch button { min-height: 38px; }
 }
 /* A reader on a narrow screen is a pushed page: the header and switches step aside. */
 @media (max-width: 759px) {
@@ -802,14 +801,15 @@ html.sx-frame.kb-up .sx-docked .sx-dock-why { display: none; }
    rows divided by hairlines (no boxed cards). A row's state is on its left edge and always in words too; the open row
    has the panel background and a 1 px outline, so selection never rests on colour alone. */
 .sx-lhead { display: grid; gap: 8px; padding: 2px 2px 8px; border-bottom: 1px solid var(--hairline); position: sticky; top: 0; z-index: 3; background: var(--page); }
-/* Under 600 px the top bar already names Sessions; the view switch (Sessions, Usage, COS cost) stays for the other two. */
+/* On folded screens the picker sits above the list. Start stays beside Search. */
 @media (max-width: 599px) {
   .sx-lhead .sx-lh-top { display: none; }
   /* The same switch leads all three views. In the short Sessions grid its hero is hidden. */
-  #sessions-views { margin: 4px 0 8px; }
-  #sessions-views.sx-wide-hide { grid-column: 1 / -1; }
+  #sessions-views { margin: 4px 0 8px; grid-column: 1 / -1; }
 }
-@media (min-width: 600px) { .sx-views.sx-wide-hide { display: none; } }
+.sx-view-picker { flex: none; position: relative; }
+.sx-menu button[aria-current="page"] { font-weight: 700; }
+.sx-menu button[aria-current="page"]::after { content: "✓" / ""; float: right; margin-inline-start: 12px; color: var(--accent); }
 .sx-lh-top { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .sx-view-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; font: 600 18px/1.1 var(--body); color: var(--ink); }
 .sx-view-btn .caret { width: 7px; height: 7px; border-right: 2px solid var(--sub); border-bottom: 2px solid var(--sub); transform: rotate(45deg) translateY(-2px); }
