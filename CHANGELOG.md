@@ -1,3 +1,7 @@
+## 7.0.106
+
+On the Duo, a text follow-up keeps its passkey action when the keyboard closes or the screen rotates, including when another message is already queued.
+
 ## 7.0.105
 
 The unfolded Duo can recover its portrait header after switching apps. Control also corrects a displaced page origin if WebKit restores the full window but leaves the header below the top edge.

@@ -7622,8 +7622,11 @@
   }
   function phoneGoLabel(go, withReq, queued) {
     var label = queued ? 'Queue with passkey' : 'Send with passkey';
+    var description = withReq ? 'Approve the request and send, confirmed with this phone' : label + ', confirmed with this phone';
+    // A poll can land between touch-down and click. Keep the tapped label node alive.
+    if (go.getAttribute('aria-label') === description) return;
     go.innerHTML = PHONE_KEY_SVG + (withReq ? '<span class="pa-short">Approve</span><span class="pa-long">Approve and send</span>' : '<span>' + label + '</span>');
-    go.setAttribute('aria-label', withReq ? 'Approve the request and send, confirmed with this phone' : label + ', confirmed with this phone');
+    go.setAttribute('aria-label', description);
   }
   function phoneComposerOn(r, view, opts) {
     var form = view.form;

@@ -269,7 +269,41 @@ for (const engine of [webkit, chromium]) {
     assert.equal(handoffs[1].clientTurnId, handoffs[0].clientTurnId);
     assert.equal(handoffs[1].acknowledgedRevision, 'a'.repeat(32));
     assert.deepEqual(submissions, [draft, 'Queue once']);
-    console.log(engine.name() + ' passed 48 viewport transitions with the expanded Sessions composer.');
+    // An earlier queued attachment belongs to its own turn. The next text-only
+    // follow-up keeps its signed action after keyboard dismissal and rotation.
+    fileReceiptPhase = 'queued';
+    await page.goto(origin + '/control/');
+    await page.evaluate(() => localStorage.setItem('cos.sxDock', 'middle'));
+    await page.goto('about:blank');
+    await page.goto(origin + '/control/#/sessions/codex/fold-fixture');
+    await page.locator('#session-queue').getByText('review.png', {exact: true}).waitFor();
+    const followup = 'Please report the test results here.';
+    const signedFollowup = page.getByRole('button', { name: /Queue with passkey, confirmed/ });
+    await field.fill(followup);
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => document.activeElement?.id === 'session-input' ? 380 : innerHeight });
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    await signedFollowup.waitFor();
+    await page.locator('#session-form [data-hide-keyboard]').tap();
+    await page.waitForFunction(() => !document.documentElement.classList.contains('kb-up'));
+    for (const [width, height] of [[449, 798], [787, 1119], [1119, 787]]) {
+      await page.setViewportSize({ width, height });
+      await signedFollowup.waitFor();
+      assert.ok(await signedFollowup.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return r.width >= 44 && r.height >= 44 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }), 'Signed follow-up receives a tap after dismissal at width ' + width);
+    }
+    await signedFollowup.tap();
+    await page.waitForURL(signerOrigin + '/**');
+    assert.equal(handoffs.length, 3);
+    assert.equal(handoffs[2].prompt, followup);
+    assert.equal(handoffs[2].delivery, 'queue');
+    assert.equal(handoffs[2].provider, 'codex');
+    assert.equal(handoffs[2].sessionId, 'fold-fixture');
+    assert.deepEqual(submissions, [draft, 'Queue once']);
+    console.log(engine.name() + ' passed 48 viewport transitions and a signed follow-up from the compact composer.');
   } finally {
     await browser.close();
   }
