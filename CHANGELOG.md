@@ -1,3 +1,7 @@
+## 7.0.105
+
+The unfolded Duo can recover its portrait header after switching apps. Control also corrects a displaced page origin if WebKit restores the full window but leaves the header below the top edge.
+
 ## 7.0.104
 
 On an unfolded Duo, Control rechecks a shortened window after an app switch even when the last full-height reading came from the folded screen.

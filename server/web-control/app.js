@@ -11851,24 +11851,25 @@
   // still belong to the app switcher. Keep one foreground cycle, independent of route or draft.
   function wireViewportResume() {
     if (!(window.navigator && window.navigator.standalone || lrMatch('(display-mode: standalone)')) || uaClass().os !== 'ios') return;
-    var timers = [], sleeping = false, baseline = null, first = null, undo = null;
+    var timers = [], sleeping = false, baseline = null, first = null, undo = null, postureTimer = null, observedWidth = window.innerWidth;
+    var observedOrientation = window.screen.orientation && window.screen.orientation.type || window.orientation;
     function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
     function cancel() {
+      clearTimeout(postureTimer); postureTimer = null;
       timers.forEach(clearTimeout); timers = [];
       if (undo) undo();
     }
     function measure() {
       var vv = window.visualViewport, de = document.documentElement, screen = window.screen;
-      if (!vv || !screen || vpTyping() || (document.activeElement && document.activeElement.tagName === 'IFRAME') ||
-          modalLayer() || vv.scale <= 0 || vv.scale > 1.01 ||
+      if (!vv || !screen || editingOrModal() || vv.scale <= 0 || vv.scale > 1.01 ||
           Math.abs(vv.offsetTop) > 1 || Math.abs(vv.offsetLeft) > 1) return null;
       var w = Math.round(vv.width), h = Math.round(vv.height);
       // On the unfolded handset WebKit sometimes reports minus the lost strip as vv.height
       // (-96.37), even while innerHeight and clientHeight agree on a usable 690px window.
-      // Accept only a plausible strip in landscape. Zero and WebKit's large negative
+      // Accept only a plausible strip on a landscape handset or an unfolded portrait panel. Zero and WebKit's large negative
       // transition sentinels cannot describe this state.
       var gap = -h;
-      var invalidVisual = gap >= 32 && gap <= window.innerHeight * .3 && window.innerWidth > window.innerHeight && handset();
+      var invalidVisual = gap >= 32 && gap <= window.innerHeight * .3 && (window.innerWidth > window.innerHeight || unfoldedPanel()) && handset();
       if (invalidVisual) h = Math.round(window.innerHeight);
       if (h < VV_MIN_PX || Math.abs(w - de.clientWidth) > 2 || Math.abs(h - de.clientHeight) > 2 ||
           Math.abs(w - window.innerWidth) > 2 || Math.abs(h - window.innerHeight) > 2) return null;
@@ -11880,9 +11881,9 @@
       // On the Duo after an app switch the three positive window heights can all be
       // 691 while 100lvh stays 787. Its screen still describes the folded panel.
       var unfoldedGap = !invalidVisual && missing >= 32 && missing <= large * .25 &&
-        h < w && vv.scale < 1 && w * vv.scale > Math.max(screen.width, screen.height) + 2 &&
+        vv.scale < 1 && unfoldedPanel() &&
         lrProbe('padding-top:env(safe-area-inset-top)', 'paddingTop') === 0;
-      return { posture: posture, orientation: orientation, landscape: w > h, h: h, large: large,
+      return { posture: posture, orientation: orientation, scale: vv.scale, width: w, landscape: w > h, h: h, large: large,
         invalidVisual: invalidVisual, unfoldedGap: unfoldedGap };
     }
     function remember(m) { if (m && !m.invalidVisual && Math.abs(m.large - m.h) <= 2) baseline = m; }
@@ -11893,14 +11894,44 @@
     function shortAgain(m) {
       return m && baseline && m.posture === baseline.posture && Math.abs(m.large - baseline.h) <= 2 && m.large - m.h >= 32;
     }
+    function unfoldedPanel() {
+      var screen = window.screen, vv = window.visualViewport;
+      var longSide = Math.max(screen.width, screen.height);
+      if (window.innerWidth > window.innerHeight) return vv.width * vv.scale > longSide + 2;
+      // In portrait neither width alone exceeds the reported panel's long side.
+      // At the actual display scale BOTH axes of the unfolded window exceed it
+      // on their corresponding sides. A folded handset or iPad split view fits.
+      return vv.width * vv.scale > Math.min(screen.width, screen.height) + 2 &&
+        window.innerHeight * vv.scale > longSide + 2;
+    }
     function handset() {
       if (/iPhone/.test(navigator.userAgent)) return true;
-      // The unfolded Duo can request a desktop site. Its landscape viewport is wider
-      // (even after page scale) than either dimension of its reported folded screen.
-      // A normal iPad window, including Split View, fits inside its reported screen.
-      var screen = window.screen, vv = window.visualViewport;
-      if (!screen || !vv || !window.CosShortScreen || !window.CosShortScreen()) return false;
-      return window.innerWidth > window.innerHeight && vv.width * vv.scale > Math.max(screen.width, screen.height) + 2;
+      return unfoldedPanel() && (window.innerWidth < window.innerHeight ||
+        (window.CosShortScreen && window.CosShortScreen()));
+    }
+    // A fit reset can restore all 97 lost pixels while leaving the *document*
+    // in negative overscroll. Only correct the matching host displacement;
+    // Sessions and Messages keep their real scroll positions inside the shell.
+    function restoreOrigin(before) {
+      var vv = window.visualViewport, de = document.documentElement;
+      if (document.hidden || editingOrModal() || !vv || vv.height !== 0 || vv.scale > 1 || vv.scale <= 0 ||
+          Math.abs(vv.offsetLeft) > 1 || Math.abs(vv.scale - before.scale) > .01 ||
+          Math.abs(window.innerWidth - before.width) > 2 || Math.abs(window.innerHeight - before.large) > 2 ||
+          Math.abs(de.clientHeight - before.large) > 2 || Math.abs(vv.width - window.innerWidth) > 2) return;
+      var expected = before.large - before.h, shell = document.querySelector('.app-shell');
+      if (expected < 32 || !shell || Math.abs(window.scrollY + expected) > 2 ||
+          Math.abs(vv.offsetTop + expected) > 2 || Math.abs(shell.getBoundingClientRect().top - expected) > 2) return;
+      window.scrollTo({ left: window.scrollX, top: 0, behavior: 'instant' });
+      lrFit();
+      record('reset-negative-origin', null);
+      later(function () {
+        var aligned = Math.abs(window.scrollY) <= 2 && Math.abs(shell.getBoundingClientRect().top) <= 2;
+        record(aligned ? 'origin-aligned' : 'origin-displaced', measure());
+      }, 180);
+    }
+    function editingOrModal() {
+      return vpTyping() || modalLayer() ||
+        (document.activeElement && document.activeElement.tagName === 'IFRAME');
     }
     function restoreFit() {
       // Certain landscape Home Screen windows keep the smaller viewport even after settling.
@@ -11945,13 +11976,14 @@
         lrFit();
         var m = measure();
         var unfolded = first && m && first.unfoldedGap && m.unfoldedGap && Math.abs(first.large - m.large) <= 2 &&
-          (!baseline || !baseline.landscape || baseline.orientation === m.orientation);
+          (!baseline || baseline.landscape !== m.landscape || baseline.orientation === m.orientation);
         if (!attempted && first && m && first.posture === m.posture && Math.abs(m.h - first.h) <= 2 &&
             (unfolded || first.invalidVisual || m.invalidVisual || (shortAgain(first) && shortAgain(m))) && handset()) {
           attempted = true;
           if (restoreFit()) {
             record(first.invalidVisual || m.invalidVisual ? 'invalid-height' : unfolded ? 'unfolded-gap' : 'retry', m);
             later(function () {
+              restoreOrigin(m);
               var after = measure();
               var outcome = !after || after.posture !== m.posture ? 'unmeasurable' :
                 after.h >= m.h + 32 && !after.invalidVisual ? 'regained-height' : 'no-height-gain';
@@ -11975,7 +12007,27 @@
     document.addEventListener('visibilitychange', function () { if (document.hidden) sleep(); else wake(); });
     window.addEventListener('pagehide', sleep);
     window.addEventListener('pageshow', function (e) { if (e.persisted) wake(); });
-    window.addEventListener('orientationchange', cancel);
+    function postureChange() {
+      var previousWidth = observedWidth, previousOrientation = observedOrientation;
+      observedWidth = window.innerWidth;
+      cancel();
+      if (sleeping || document.hidden || editingOrModal()) return;
+      // The viewport can still be reporting the previous posture at orientationchange.
+      // Sample after the transition, then use the same two-read checks as a foreground return.
+      postureTimer = setTimeout(function () {
+        postureTimer = null;
+        var m = measure();
+        if (document.hidden || !m) return;
+        observedOrientation = m.orientation;
+        if (Math.abs(m.width - previousWidth) <= 2 && m.orientation === previousOrientation) return;
+        if (m.unfoldedGap || m.invalidVisual) { sleeping = true; wake(); }
+        else remember(m);
+      }, 400);
+    }
+    window.addEventListener('orientationchange', postureChange);
+    window.addEventListener('resize', function () {
+      if (Math.abs(window.innerWidth - observedWidth) > 2) postureChange();
+    });
     document.addEventListener('pointerdown', cancel, { capture: true, passive: true });
     document.addEventListener('touchstart', cancel, { capture: true, passive: true });
     document.addEventListener('focusin', cancel, true);

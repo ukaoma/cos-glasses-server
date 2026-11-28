@@ -7,9 +7,10 @@ const original = 'width=device-width, initial-scale=1, viewport-fit=cover, maxim
 
 function setup(userAgent = 'iPhone', standalone = true) {
   vi.useFakeTimers()
-  const doc = Object.assign(new EventTarget(), { hidden: false, activeElement: { tagName: 'BODY' }, documentElement: { clientWidth: 1119, clientHeight: 787, getBoundingClientRect() {} }, querySelector: () => meta })
+  const shell = { top: 0, getBoundingClientRect() { return { top: this.top } } }
+  const doc = Object.assign(new EventTarget(), { hidden: false, activeElement: { tagName: 'BODY' }, documentElement: { clientWidth: 1119, clientHeight: 787, getBoundingClientRect() {} }, querySelector: (s: string) => s === '.app-shell' ? shell : meta })
   const vv = { width: 1119, height: 787, offsetTop: 0, offsetLeft: 0, scale: 0.85 }
-  const win = Object.assign(new EventTarget(), { navigator: { standalone }, innerWidth: 1119, innerHeight: 787, visualViewport: vv, screen: { width: 466, height: 678, orientation: { type: 'landscape-secondary' } }, CosShortScreen: (): boolean => true, cancelAnimationFrame: vi.fn() })
+  const win = Object.assign(new EventTarget(), { navigator: { standalone }, scrollY: 0, scrollX: 0, scrollTo: vi.fn(), innerWidth: 1119, innerHeight: 787, visualViewport: vv, screen: { width: 466, height: 678, orientation: { type: 'landscape-secondary' } }, CosShortScreen: (): boolean => true, cancelAnimationFrame: vi.fn() })
   if (userAgent === 'iPad') { win.screen.width = 1024; win.screen.height = 1366; win.CosShortScreen = () => false }
   const changes: string[] = []
   const meta = { content: original, getAttribute() { return this.content }, setAttribute(_: string, value: string) { this.content = value; changes.push(value) } }
@@ -21,7 +22,7 @@ function setup(userAgent = 'iPhone', standalone = true) {
   function visible(v: boolean) { doc.hidden = !v; doc.dispatchEvent(new Event('visibilitychange')) }
   function height(n: number) { vv.height = win.innerHeight = doc.documentElement.clientHeight = n }
   function resume() { visible(false); height(691); visible(true) }
-  return { state, win, doc, vv, meta, resume, visible, height, changes, fit, apply, report }
+  return { state, win, doc, vv, meta, shell, resume, visible, height, changes, fit, apply, report }
 }
 afterEach(() => vi.useRealTimers())
 
@@ -85,6 +86,46 @@ describe('standalone viewport after foreground', () => {
     expect(x.report).toHaveBeenCalledWith('resume-fit', expect.objectContaining({stage:'unfolded-gap', fitH:691, lvh:787}))
     expect(x.report).toHaveBeenCalledWith('resume-fit', expect.objectContaining({stage:'no-height-gain'}))
   })
+  it.each(['Macintosh','iPhone'])('recognizes the recorded 787 × 1022 unfolded portrait return on %s', ua => {
+    const x = setup(ua)
+    x.visible(false)  // last healthy baseline was landscape
+    x.win.innerWidth = x.doc.documentElement.clientWidth = x.vv.width = 787
+    x.win.screen.orientation.type = 'portrait-secondary'
+    x.win.CosShortScreen = () => false
+    x.height(1022); x.state.large = 1119
+    x.visible(true)
+    vi.runAllTimers()
+    expect(x.changes).toEqual([original.replace('cover','contain'), original])
+    expect(x.report).toHaveBeenCalledWith('resume-fit', expect.objectContaining({stage:'unfolded-gap', fitH:1022, lvh:1119}))
+  })
+  it.each(['orientationchange','resize'])('recovers on foreground posture change via %s alone', event => {
+    const x = setup()
+    x.win.innerWidth = x.doc.documentElement.clientWidth = x.vv.width = 787
+    x.win.screen.orientation.type = 'portrait-secondary'
+    x.win.CosShortScreen = () => false
+    x.height(1022); x.state.large = 1119
+    x.win.dispatchEvent(new Event(event))
+    vi.runAllTimers()
+    expect(x.changes).toEqual([original.replace('cover','contain'), original])
+  })
+  it.each(['captured','typing','positive-scroll','in-flight','offset-disagrees','tap','shell-aligned'])(
+    'restores only a matching negative document origin (%s)', kind => {
+      const x = setup()
+      x.resume()
+      vi.advanceTimersByTime(600)
+      x.height(787); x.vv.height = 0; x.vv.offsetTop = -96.48
+      x.win.scrollY = -96; x.shell.top = 96
+      if (kind === 'typing') x.state.typing = true
+      if (kind === 'positive-scroll') x.win.scrollY = 24
+      if (kind === 'in-flight') x.height(700)
+      if (kind === 'offset-disagrees') x.vv.offsetTop = 2
+      if (kind === 'tap') x.doc.dispatchEvent(new Event('pointerdown'))
+      if (kind === 'shell-aligned') x.shell.top = 0
+      x.win.scrollTo.mockImplementation(() => { x.win.scrollY = 0; x.shell.top = 0 })
+      vi.runAllTimers()
+      expect(x.win.scrollTo).toHaveBeenCalledTimes(kind === 'captured' ? 1 : 0)
+      if (kind === 'captured') expect(x.report).toHaveBeenCalledWith('resume-fit', expect.objectContaining({stage:'origin-aligned'}))
+    })
   it.each(['fits-screen','large-gap','recovered','keyboard','pinch'])('leaves a positive reading alone for %s', kind => {
     const x = setup()
     foldedToShort(x)
