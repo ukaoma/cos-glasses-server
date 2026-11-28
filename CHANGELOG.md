@@ -1,3 +1,7 @@
+## 7.0.107
+
+Copy session now confirms the clipboard write on the button you tapped. If the browser blocks the copy, the same button offers a retry.
+
 ## 7.0.106
 
 On the Duo, a text follow-up keeps its passkey action when the keyboard closes or the screen rotates, including when another message is already queued.

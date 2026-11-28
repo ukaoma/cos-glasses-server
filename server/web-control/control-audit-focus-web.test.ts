@@ -181,7 +181,7 @@ function reader(routes: Record<string, (body?: any) => { status: number; body: a
   // The dock's markup, with the template's string pieces joined (the svg constants left out).
   const dockSrc = DOCK_HTML.replace(/\/\/[^\n]*\n/g, '\n')
   // eslint-disable-next-line no-new-func
-  const dock = new Function('esc', 'provider', 'id', 'SX_BUBBLE_SVG', 'SX_EXPAND_SVG', 'return ' + dockSrc.trim().replace(/\+\s*$/, '') + ';')(esc, 'claude', 'S1', '', '')
+  const dock = new Function('esc', 'provider', 'id', 'SX_BUBBLE_SVG', 'SX_EXPAND_SVG', 'r', 'return ' + dockSrc.trim().replace(/\+\s*$/, '') + ';')(esc, 'claude', 'S1', '', '', { copyHint: 'Copy session context' })
   doc.body.innerHTML = '<main>' + dock + '</main>'
   const state: any = { reading: null, turnPoll: null }
   const timers: Array<() => void> = []

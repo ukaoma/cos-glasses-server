@@ -129,6 +129,35 @@ for (const engine of [webkit, chromium]) {
       document.documentElement.style.removeProperty('--safe-bottom');
     });
     await page.getByRole('button', { name: 'Show all actions' }).click();
+    const copy = page.locator('#session-form [data-sx="copy-session"]');
+    const copyNote = page.locator('#session-form [data-copy-note]');
+    await page.setViewportSize({ width: 548, height: 798 });
+    // Hold the browser write open and exercise denial without touching the tester's clipboard.
+    await page.evaluate(() => {
+      window.copyWrites = [];
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writeText(text) {
+          window.copyWrites.push(text);
+          return new Promise((resolve, reject) => { window.finishCopy = ok => ok ? resolve() : reject(new Error('Blocked')); });
+        },
+      } });
+      document.execCommand = () => false;
+    });
+    await copy.tap();
+    assert.equal(await copy.textContent(), 'Copying…');
+    await page.evaluate(() => window.finishCopy(false));
+    await page.getByRole('button', { name: 'Retry copy' }).waitFor();
+    assert.match(await copyNote.textContent(), /Clipboard write failed/);
+    await copy.tap();
+    await page.evaluate(() => window.finishCopy(true));
+    await page.getByRole('button', { name: '✓ Copied' }).waitFor();
+    assert.equal(await copyNote.textContent(), 'Session context copied to clipboard.');
+    assert.ok(await copyNote.isVisible());
+    const writes = await page.evaluate(() => window.copyWrites);
+    assert.equal(writes.length, 2);
+    assert.equal(writes[0], writes[1]);
+    assert.ok(writes[1].includes('Transcript line.'));
+    await page.evaluate(() => { delete navigator.clipboard; delete document.execCommand; });
     const draft = 'Keep this draft through every fold.';
     await field.fill(draft);
     for (let cycle = 0; cycle < 8; cycle++) {

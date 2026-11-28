@@ -5808,6 +5808,7 @@
       var title = sxTitle(d);
       window.COSWeb.setCrumb(title);
       var trunc = sxTruncNote(d, turns, r.more);
+      r.copyHint = 'Kickstart brief for another agent. Not a Claude Code resume.';
       reader.innerHTML =
         '<div class="sx-reader-head"><div class="sx-head-line">' + sxBadge(provider) + '<h2 class="sx-reader-title">' + esc(title) + '</h2>' + sxFullButton() + '</div>' +
           '<p class="sx-subtitle">' + esc(sxSubtitle(d, provider, turns, r.more)) + '</p></div>' +
@@ -5816,8 +5817,7 @@
           (trunc ? '<p class="sx-note">' + esc(trunc) + '</p>' : '') +
           '<div class="turns sx-turns" id="session-turns">' + renderTurns(turns, d) + '</div>' +
           '<div class="sx-foot"><button type="button" class="cx-btn quiet" data-sx="copy-session" title="A kickstart brief for another agent, built from the turns COS serves. Not a Claude Code resume: it does not reopen this session.">Copy session</button>' +
-            '<span class="sx-foot-note">Kickstart brief for another agent. Not a Claude Code resume.</span></div>' +
-          '<p class="sx-copy-note hidden" id="session-copy-note" role="status"></p>' +
+            '<span class="sx-foot-note" id="session-copy-note" data-copy-note role="status">' + r.copyHint + '</span></div>' +
           // DESIGN.md step 4 #3: this session's question cards (held and answerable, or at the Mac with its words), the
           // same component Today's sheet mounts. 7.0.23: at the end of the conversation, the newest thing in it, right
           // above the reply box: a card is too tall for the dock on the Duo (it hid the choices or the reply box), and
@@ -5848,7 +5848,7 @@
             // 7.0.56: full only (.sx-docked): one Fork (the same fork-session), Copy session with its note, and Stop.
             '<div class="sx-x2"><button type="button" class="cx-btn quiet" data-action="fork-session" title="Runs your message in a copy of this thread. The original is untouched.">Fork with this message</button>' +
               '<button type="button" class="cx-btn quiet" data-sx="copy-session" title="A kickstart brief for another agent, built from the turns COS serves. Not a Claude Code resume: it does not reopen this session.">Copy session</button></div>' +
-            '<p class="sx-x2-note">Kickstart brief for another agent. Not a Claude Code resume.</p>' +
+            '<p class="sx-x2-note" data-copy-note role="status">' + r.copyHint + '</p>' +
             '<div class="sx-stop-row" id="session-stop-row"></div>' +
             '<button type="button" class="keyboard-dismiss" data-hide-keyboard>Hide keyboard</button>' +
           '</form><div class="status-line" id="session-status" role="status" aria-live="polite" aria-atomic="true"></div>' +
@@ -8330,12 +8330,32 @@
     return out.length > 100000 ? out.slice(0, 100000) + '\n[truncated]\n' : out;
   }
   function copySessionBrief() {
-    var r = state.reading, note = $('session-copy-note');
-    if (!r || !r.detail) return;
+    var r = state.reading, reader = $('session-reader');
+    if (!r || !r.detail || !reader || r.copyPending) return;
+    clearTimeout(r.copyReset);
+    function feedback(label, message, status) {
+      if (state.reading !== r) return;
+      reader.querySelectorAll('[data-sx="copy-session"]').forEach(function (button) {
+        button.textContent = label;
+        if (status) button.setAttribute('data-copy-state', status);
+        else button.removeAttribute('data-copy-state');
+        button.setAttribute('aria-disabled', String(status === 'pending'));
+      });
+      reader.querySelectorAll('[data-copy-note]').forEach(function (note) { note.textContent = message; });
+    }
     var text = sxKickstart(r);
-    var say = function (msg) { if (note) { note.textContent = msg; note.classList.remove('hidden'); } };
-    if (!text.trim()) return say('Nothing to copy');
-    copyText(text).then(function () { say('Copied kickstart for another agent'); }, function (err) { say((err && err.message) || 'This browser would not copy.'); });
+    if (!text.trim()) { feedback('Copy session', 'There is no session context to copy yet.', ''); return; }
+    r.copyPending = true;
+    feedback('Copying…', 'Copying session context…', 'pending');
+    return copyText(text).then(function () {
+      r.copyPending = false;
+      if (state.reading !== r) return;
+      feedback('✓ Copied', 'Session context copied to clipboard.', 'copied');
+      r.copyReset = setTimeout(function () { feedback('Copy session', r.copyHint, ''); }, 5000);
+    }, function () {
+      r.copyPending = false;
+      feedback('Retry copy', 'Clipboard write failed. Tap Retry copy to try again.', 'failed');
+    });
   }
 
   // Markdown for an assistant turn (Control renders replies with COSMarkdownView): headings, lists,

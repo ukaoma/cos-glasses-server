@@ -179,7 +179,7 @@ describe('flag off: the composer is exactly as before', () => {
             // 7.0.56: full only (.sx-docked): one Fork (the same fork-session), Copy session with its note, and Stop.
             '<div class="sx-x2"><button type="button" class="cx-btn quiet" data-action="fork-session" title="Runs your message in a copy of this thread. The original is untouched.">Fork with this message</button>' +
               '<button type="button" class="cx-btn quiet" data-sx="copy-session" title="A kickstart brief for another agent, built from the turns COS serves. Not a Claude Code resume: it does not reopen this session.">Copy session</button></div>' +
-            '<p class="sx-x2-note">Kickstart brief for another agent. Not a Claude Code resume.</p>' +
+            '<p class="sx-x2-note" data-copy-note role="status">' + r.copyHint + '</p>' +
             '<div class="sx-stop-row" id="session-stop-row"></div>' +
             '<button type="button" class="keyboard-dismiss" data-hide-keyboard>Hide keyboard</button>' +
           '</form>`
