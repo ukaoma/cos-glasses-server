@@ -547,10 +547,10 @@
   }
   // Back from an enlarged image (panes/reader-media.js pushes one entry over the sheet's) is the image's Back: the
   // viewer closes and the sheet, its scroll and a half-typed note stay (11/08). The viewer says which pops are its own.
-  function imagePop(e) { return !!(W.readerMedia && typeof W.readerMedia.popIsMine === 'function' && W.readerMedia.popIsMine(e)); }
+  function imagePop(e) { return !!(W.readerMedia && typeof W.readerMedia.popIsMine === 'function' && W.readerMedia.popIsMine(e)) || !!(W.imageDialogPop && W.imageDialogPop(e)); }
   window.addEventListener('popstate', function (e) {
     if (O.pops.length) { var w = O.pops.shift(); clearTimeout(w.timer); O.ignorePops = O.pops.length; if (w.then) w.then(); return; }
-    if (imagePop(e)) return;
+    if (imagePop(e)) { if (dockShown() === 'full') dockFull(); return; }
     // The phone's Back from a session opened off the pet's list goes back to that list, as Back to sessions does.
     if (O.open && O.back) { backToList(); return; }
     if (O.open) close('pop');
@@ -619,8 +619,13 @@
   /** A fold or an unfold with the sheet open: the stored height is drawn by the stylesheet at once (data-dock is always
    *  on the layer, so nothing needs painting), and folding to a stored Full makes the sheet the Sessions surface it is
    *  at Full (dockFull: a no-op with the sheet closed, on the side sheet, or when it already is). */
+  // 7.0.113 (Codex delta review): with an enlarged image over the sheet, the image owns the top history entry, so a fold
+  // never rewrites history then: the lift runs when the image's own Back lands (popstate below). dockFull is a no-op
+  // there unless the sheet is folded, at Full and not yet lifted, which only a fold under the image leaves.
   function dockBreakpoint() {
-    if (dockShown() === 'full') dockFull();
+    if (dockShown() !== 'full') return;
+    if (W.readerMedia && W.readerMedia.isOpen && W.readerMedia.isOpen()) return;
+    dockFull();
   }
   function dockWatch() {
     var mq = window.matchMedia ? window.matchMedia(DOCK_MQ) : null;
@@ -1001,6 +1006,7 @@
     if (foot) {
       foot.innerHTML = O.r ? '<div id="ta-session-reply">' + composerHtml(kind) + '</div>' : '';
       foot.hidden = false;
+      if (W.sendActSync) W.sendActSync($('ta-send'));   // 7.0.113: the round button's icon follows its word
       var reply = $('ta-session-reply');
       if (reply && W.chatDivider) W.chatDivider.mount(reply, { key: 'today-session', label: 'Session reply area', frame: $('ta-layer'), scroller: body });
     }

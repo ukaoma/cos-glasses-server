@@ -6110,6 +6110,30 @@ describe('7.0.111: the sheet at Full is a Sessions surface on open and on restor
     fold(false)
     expect([h.els['ta-grip']!.hidden, h.ta._state.open?.kind, (h.history.state as any).kind], 'folded: the list, in the same entry').toEqual([false, 'pet', 'pet'])
   })
+  it('7.0.113 (Codex delta review): folding with an enlarged image open waits for the image\'s own Back, then lifts', async () => {
+    const media = { wide: true, fns: [] as Array<() => void> }
+    const h = at({ media })
+    let viewer = false, mine = false
+    ;(h.ctx as any).window.COSWeb.readerMedia = { isOpen: () => viewer, popIsMine: () => mine }
+    h.ta.open('run', KEY, h.opener())
+    await flush()
+    viewer = true                                   // the image pushed its own entry over the sheet's
+    const before = [h.history.pushes, h.history.replaces]
+    media.wide = false; media.fns.forEach(fn => fn())
+    expect([h.history.pushes, h.history.replaces, h.els['ta-back']!.hidden], 'no history written under the image').toEqual([...before, true])
+    viewer = false; mine = true; h.pop()            // the image's Back lands on the session's entry
+    expect([h.history.pushes, h.ta._state.depth, h.els['ta-back']!.hidden, h.ta._state.open?.kind], 'then the lift').toEqual([before[0]! + 1, 2, false, 'run'])
+    // A second image Back with nothing waiting writes nothing.
+    h.pop()
+    expect(h.history.pushes).toBe(before[0]! + 1)
+    // At a stored Middle an image's Back never lifts the session.
+    const m = at({ media: { wide: false, fns: [] }, local: new Map([['cos.taDock', 'middle']]) })
+    ;(m.ctx as any).window.COSWeb.readerMedia = { isOpen: () => false, popIsMine: () => true }
+    m.ta.open('run', KEY, m.opener()); await flush()
+    const p0 = m.history.pushes
+    m.pop()
+    expect([m.history.pushes, m.els['ta-back']!.hidden, m.ta._state.depth]).toEqual([p0, true, 1])
+  })
   it('7.0.112: at a stored Middle a fold or unfold changes nothing but the drawing', async () => {
     const media = { wide: false, fns: [] as Array<() => void> }
     const h = at({ media, local: new Map([['cos.taDock', 'middle']]) })

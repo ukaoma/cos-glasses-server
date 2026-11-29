@@ -213,6 +213,20 @@ html.ta-open #sq-host { display: none; }
 .ta-composer .ta-files.hidden { display: none; }
 .ta-clip:empty { display: none; }
 .ta-clip .cc-attach { height: 38px; width: 42px; border-radius: var(--radius-sm); }
+/* 7.0.113 (compact reply box, as the reader's): one row inside the rounded field, the paperclip at its leading edge, the
+   words, the passkey send as a 44 px key where it shows, the round button; files above. A request card keeps its row. */
+#ta-form { border-radius: 26px; padding: 5px; }   /* the pill, as the reader's */
+#ta-form:not(.pa-req) > .composer-actions { display: contents; }
+#ta-form:not(.pa-req) > .ta-files { order: 0; }
+#ta-form:not(.pa-req) .ta-clip { order: 1; align-self: flex-end; }
+#ta-form:not(.pa-req) > textarea { order: 2; flex: 1 1 0; min-width: 0; }
+#ta-form:not(.pa-req) .pa-go { order: 3; }   /* phoneArrange puts it in the actions row, which is display: contents here */
+#ta-form:not(.pa-req) #ta-send { order: 4; }
+#ta-form:not(.pa-req) .ta-clip .cc-attach { width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: var(--sub); }
+@media (max-width: 599px) { #ta-form:not(.pa-req) .ta-clip .cc-camera { display: none; } }
+#ta-form:not(.pa-req) .pa-go { position: relative; width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; border: 0; border-radius: 50%; background: transparent; color: var(--accent); flex: none; align-self: flex-end; }
+#ta-form:not(.pa-req) .pa-go > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+#ta-form:not(.pa-req) .pa-go .pa-key { display: block; width: 22px; height: 22px; }
 /* 6.99.30 (canary): with the keyboard up a sticky question footer covered all but part of one option; it scrolls with
    the card instead while typing. */
 .ta-layer.ta-kb .ta-q .sq-foot, .ta-layer.ta-kb-strip .ta-q .sq-foot { position: static; }

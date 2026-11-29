@@ -1676,8 +1676,30 @@
     var img = $('attachment-image-full'), title = $('attachment-image-title'), status = $('attachment-image-status');
     var nav = $('attachment-image-nav'), previous = $('attachment-image-prev'), next = $('attachment-image-next');
     var video = $('attachment-video-full');
-    var stage = $('attachment-image-stage'), count = $('attachment-image-count');
+    var stage = $('attachment-image-stage'), count = $('attachment-image-count'), strip = $('attachment-image-strip');
     var opener, chipId, items = [], index = 0, start = null;
+    // 7.0.113 (Miles 14:59, reply-box-preview.html): Back closes the viewer and stays where he was. Opening pushes one
+    // history entry on the same address (no hashchange); Back pops it and closes the viewer; closing any other way takes
+    // it back off quietly, and that popstate is ours (the wait lapses after POP_WAIT_MS so a later real Back is never
+    // eaten). The page's other popstate listeners (Ask's, Today's sheet) ask imageDialogPop first, as with reader-media.
+    var hist = { pushed: false, own: 0 }, POP_WAIT_MS = 700;
+    function popMark(e) { try { if (e) e.__cosImagePop = true; } catch (_e) { /* a frozen event: the counters still say */ } }
+    window.addEventListener('popstate', function (e) {
+      if (hist.own > 0) { hist.own--; popMark(e); return; }
+      if (dialog.open && hist.pushed) { hist.pushed = false; popMark(e); dialog.close(); }
+    });
+    W.imageDialogPop = function (e) { return !!(e && e.__cosImagePop) || hist.own > 0 || (dialog.open && hist.pushed); };
+    // The thumbnail strip: one small button per image of the group, the one showing marked current.
+    function stripPaint() {
+      if (!strip) return;
+      strip.hidden = items.length < 2;
+      if (strip.hidden) { strip.innerHTML = ''; return; }
+      strip.innerHTML = items.map(function (it, i) {
+        return '<button type="button" class="ai-thumb" data-ai-at="' + i + '" aria-label="' + esc(it.name + ', ' + (i + 1) + ' of ' + items.length) + '">' +
+          (it.poster ? '<img src="' + esc(it.poster) + '" alt="">' : '<span aria-hidden="true">' + (i + 1) + '</span>') + '</button>';
+      }).join('');
+    }
+    if (strip) strip.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-ai-at]'); if (b) show(Number(b.getAttribute('data-ai-at'))); });
 
     function stopVideo() {
       if (!video || !video.hasAttribute('src')) return;
@@ -1694,6 +1716,7 @@
       count.textContent = nav.hidden ? '' : (index + 1) + ' of ' + items.length;
       previous.disabled = index === 0;
       next.disabled = index === items.length - 1;
+      if (strip) Array.prototype.forEach.call(strip.querySelectorAll('[data-ai-at]'), function (b) { if (Number(b.getAttribute('data-ai-at')) === index) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
       if (!nav.hidden && document.activeElement && document.activeElement.disabled) (previous.disabled ? next : previous).focus();
       if (item.video && video) {
         img.onload = img.onerror = null; img.removeAttribute('src'); img.hidden = true;
@@ -1724,7 +1747,8 @@
       });
       opener = button;
       chipId = chip && chip.getAttribute('data-chip');
-      dialog.showModal(); show(buttons.indexOf(button));
+      dialog.showModal(); stripPaint(); show(buttons.indexOf(button));
+      try { history.pushState(Object.assign({}, history.state || {}, { cosImageDialog: 1 }), ''); hist.pushed = true; } catch (_e) { hist.pushed = false; }
     });
     previous.onclick = function () { show(index - 1); };
     next.onclick = function () { show(index + 1); };
@@ -1746,6 +1770,9 @@
     // 7.0.110 audit A6: a tap on the dark area around the image closes it (app.js backdropClose; a swipe never does).
     if (window.COSWeb && window.COSWeb.backdropClose) window.COSWeb.backdropClose(dialog);
     dialog.addEventListener('close', function () {
+      // Closed by Close, the dark area or Escape: take its history entry back off, quietly.
+      if (hist.pushed) { hist.pushed = false; hist.own++; setTimeout(function () { if (hist.own > 0) hist.own--; }, POP_WAIT_MS); try { history.back(); } catch (_e) { hist.own--; } }
+      if (strip) { strip.innerHTML = ''; strip.hidden = true; }
       stopVideo();
       img.onload = img.onerror = null; img.removeAttribute('src');
       var target = opener;
@@ -1756,7 +1783,8 @@
       if (target && target.isConnected) target.focus({ preventScroll: true });
       opener = chipId = start = null; items = [];
     });
-    window.addEventListener('hashchange', function () { if (dialog.open) dialog.close(); });
+    // The page went somewhere else: close, and leave history as the navigation made it.
+    window.addEventListener('hashchange', function () { if (dialog.open) { hist.pushed = false; dialog.close(); } });
   }
   var imageDialog = $('attachment-image-dialog');
   if (imageDialog && typeof imageDialog.showModal === 'function') wireImagePreview(imageDialog);
@@ -2261,12 +2289,15 @@
     return '<a class="cc-note-link' + (quiet ? ' quiet' : '') + '" href="' + esc(href) + '" data-cos="tl-open" ' + attrs + '>' + label + '</a>';
   }
   // 7.0.109 (screenshot 17): a note's words without the agent harness's wrapper text (W.harnessStrip); display only.
+  var HARNESS_KINDS = { session_question: 1, notification: 1 };
   function noteWords(v) { return typeof v === 'string' && W.harnessStrip ? W.harnessStrip(v) : (v == null ? '' : String(v)); }
   function noteHtml(e) {
     var r = e.ref || {}, s = '';
     // 7.0.111 (Codex 7.0.110 #4): only words an agent or COS wrote are cleaned. His own are shown as he wrote them: his
     // answer to a session's question, and the question he asked in Messages or on the glasses (a message note's line).
-    if (e.kind !== 'message') e = Object.assign({}, e, { line: noteWords(e.line) });
+    // 7.0.113 (Codex delta review): and a meeting's title, which he can write himself. Only these two lines are an
+    // agent's or COS's: a session's question and a notification COS sent.
+    if (HARNESS_KINDS[e.kind]) e = Object.assign({}, e, { line: noteWords(e.line) });
     if (e.kind === 'notification') {
       var q = e.line ? '“' + esc(e.line) + '”' : 'a notification';
       s = 'COS sent ' + (r.id ? noteLink(q, 'data-kind="notification" data-id="' + esc(r.id) + '"', false, hashOf('messages', ['cos'])) : q) + '.' + (NOTE_DONE[e.outcome] ? ' ' + NOTE_DONE[e.outcome] : '');

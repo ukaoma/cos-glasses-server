@@ -366,6 +366,12 @@ describe('7.0.109: a note never shows the harness’s system-reminder text', () 
     expect(harnessStrip('<s> keep this'), 'another tag at the start, whose name ends like a harness tag\'s, is not a cut').toBe('<s> keep this')
     expect(harnessStrip('</s> keep this'), 'nor a close of one').toBe('</s> keep this')
   })
+  it('7.0.113 (Codex delta review): a meeting\'s title (he can write it) is never cleaned; a notification and a session\'s question still are', () => {
+    const h = load({}); h.W.harnessStrip = harnessStrip
+    expect(words(h, note('mt', at(29, 9), 'meeting', { line: 'on> Staff planning', ref: {} }))).toContain('Meeting recorded: on> Staff planning')
+    expect(words(h, note('n', at(29, 9), 'notification', { line: 'on> hidden </task-notification> Reply ready' }))).toContain('COS sent “Reply ready”.')
+    expect(words(h, note('q', at(29, 9), 'session_question', { line: 'on> Staff planning' }))).toContain('A session asked you a question.')
+  })
   it('7.0.111 (Codex #4): his own words are never cleaned: the answer he gave and the question he asked in Messages', () => {
     const h = load({}); h.W.harnessStrip = harnessStrip
     expect(words(h, note('q', at(29, 9), 'session_question', { line: 'Ship it?', outcome: 'answered', answer: 'Use <system-reminder> as the tag name' })))

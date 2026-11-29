@@ -287,11 +287,14 @@
   // oldest of them, never by the line shown (a fresh Cursor reading there must not hold back a stale Codex one). A
   // provider held (paused) or off (no_plan) waits out its hold. Null: nothing it could read is due; 0: one was never read.
   var BG_PROVIDERS = ['claude', 'codex'];
-  function bgOldest() {
+  // 7.0.113 (Codex delta review): a hold counts only while it lasts (its `until`); once it lapses the cached row still
+  // says paused, and the provider is due again (scheduleExpiry wakes the line at `until`).
+  function heldNow(l, nowMs) { return l.state === 'paused' && !(Date.parse(l.until) <= nowMs); }
+  function bgOldest(nowMs) {
     if (!passive || !Array.isArray(passive.lines)) return 0;
     var at = null;
     passive.lines.forEach(function (l) {
-      if (!l || BG_PROVIDERS.indexOf(l.provider) < 0 || l.state === 'paused' || l.state === 'no_plan') return;
+      if (!l || BG_PROVIDERS.indexOf(l.provider) < 0 || heldNow(l, nowMs) || l.state === 'no_plan') return;
       var t = Date.parse(l.readAt); t = t > 0 ? t : 0;
       if (at === null || t < at) at = t;
     });
@@ -315,7 +318,10 @@
   }
   function readNowWanted(s, nowMs) {
     var l = s.line;
-    if (!l) return failedRead(s, nowMs) || providerFailed(passive);
+    // 7.0.113 (Codex delta review): a failed read on ANY provider offers Read now, whatever line is shown (a fresh or
+    // limited Cursor line must not hide a Codex read that just failed).
+    if (providerFailed(passive)) return true;
+    if (!l) return failedRead(s, nowMs);
     if (l.state === 'paused') return failedLine(l);   // a hold is current, unless a failed read put it there
     if (l.state === 'limit' || l.state === 'no_plan') return false;   // a limit is current
     return failedRead(s, nowMs) || l.state === 'not_read' || l.state === 'failed' || (numeric(l) && ageOf(l, nowMs) > FRESH_MS);
@@ -324,12 +330,12 @@
   // Never beside another read: read() returns while one is in flight, and the cache-only read is waited for here.
   function autoDue(nowMs) {
     if (!onScreen() || pendingPassive || nowMs - askedAt < AUTO_MS) return false;
-    var oldest = bgOldest();
+    var oldest = bgOldest(nowMs);
     return oldest !== null && nowMs - oldest > AUTO_MS;
   }
   function autoTimes(nowMs) {
     if (!onScreen()) return [];
-    var s = shown(nowMs), at = Date.parse(s.line && s.line.readAt), out = [refreshedAt + REFRESH_MS], oldest = bgOldest();
+    var s = shown(nowMs), at = Date.parse(s.line && s.line.readAt), out = [refreshedAt + REFRESH_MS], oldest = bgOldest(nowMs);
     if (oldest !== null) out.push(Math.max(askedAt + AUTO_MS, oldest > 0 ? oldest + AUTO_MS + 1 : 0));
     if (at > 0) out.push(at + FRESH_MS + 1);
     return out;

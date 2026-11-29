@@ -1,3 +1,19 @@
+## 7.0.113
+
+The reply box in a session is now one rounded field in every state: with the keyboard up or down, while a turn runs, with files attached, on the folded or open Duo. The paperclip sits at its start, then your words, then one round button at the end. The button shows an arrow when it sends and a queue mark when your message will wait for the current turn; its name says which. Where you can send with your phone's passkey, a small key sits just before it. Hide keyboard is gone: use the check above the iOS keyboard, or tap outside the field. With a request to approve, Approve and send keeps its place. The Today sheet's reply box matches.
+
+Photos you attach to a reply show as small thumbnails above the field, each with an x to remove it. Tap one to see it large, step through the others with the arrows, a swipe or the row of small thumbnails, and see which one you are on. Back closes the viewer and keeps you in the session. Files that are not images keep their card with the name.
+
+On the Duo, the Ask sheet, Start a session, the Today sheet, the image viewers and the other sheets stay inside the app and no longer run under the clock and battery strip at the side, so the attach button and Cancel can be reached.
+
+Fixes from the third review, before it goes on the Mac.
+
+The plan use line in Sessions offers Read now whenever a provider's last read failed, even when the line is showing a fresh or limited Cursor reading. After COS waits out a failed read, the line reads again as soon as the wait ends.
+
+Folding the Duo while an enlarged image is open over the Today sheet no longer mixes up Back. The sheet waits until you close the image, then becomes the Sessions list if it was left at full screen.
+
+Meeting titles in COS notes are shown exactly as written. Only text an agent or COS wrote is cleaned.
+
 ## 7.0.112
 
 Fixes from the second review, before it goes on the Mac.

@@ -230,6 +230,33 @@ describe('7.0.110 item 10: the Sessions plan-use line keeps itself current', () 
       expect(t.shownReadNow(), state + ' ' + reason).toBe(want)
     }
   })
+  it('7.0.113 (Codex delta review): a failed read on any provider offers Read now, even with a fresh or limited Cursor line shown', async () => {
+    for (const cursorState of ['fresh', 'limit']) {
+      const p: any = pane(T0 - MIN)
+      p.lines = p.lines.map((l: any) => l.provider === 'cursor' ? { ...l, state: cursorState, usedPct: cursorState === 'limit' ? 100 : 95, readAt: new Date(T0 - MIN).toISOString(), resetsAt: RESETS, shortLong: '95% used' }
+        : { ...l, state: 'paused', usedPct: null, reason: 'error', until: new Date(T0 + 9 * MIN).toISOString() })
+      p.closest = 'cursor'
+      const t = load()
+      await t.open(p)
+      expect(t.button.textContent, cursorState + ': Cursor is the line shown').toContain('Cursor')
+      expect(t.shownReadNow(), cursorState + ': Codex just failed').toBe(true)
+    }
+  })
+  it('7.0.113 (Codex delta review): when Claude\'s and Codex\'s holds lapse, the line reads again at once, though the cached rows still say paused', async () => {
+    const until = T0 + 10 * MIN
+    const p: any = pane(T0 - 30 * MIN)
+    const codex = p.lines[0]
+    p.lines = [{ ...codex, state: 'paused', usedPct: null, reason: 'error', until: new Date(until).toISOString() },
+      { ...codex, provider: 'claude', name: 'Claude', state: 'paused', usedPct: null, reason: 'error', until: new Date(until).toISOString() }, p.lines[1]]
+    p.closest = null
+    const t = load()
+    await t.open(p)
+    expect(t.calls, 'both held: nothing to read').toEqual([CACHED])
+    await t.advance(10 * MIN - 1)
+    expect(t.calls, 'still held').toEqual([CACHED])
+    await t.advance(1)
+    expect(t.calls, 'the holds lapsed: read').toEqual([CACHED, BG])
+  })
   it('7.0.112 (Codex re-review): opening Usage or Refresh while the line\'s own read is out waits for it and then goes, never dropped', async () => {
     const t = load()
     await t.open(pane(T0 - 15 * MIN))

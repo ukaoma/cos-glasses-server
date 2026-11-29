@@ -170,7 +170,8 @@ describe('flag off: the composer is exactly as before', () => {
   })
   // 7.0.56: 6.99.29's composer plus the dock's parts (the small Fork's class, the full-only extras and the Stop row);
   // the flag still adds nothing to it.
-  it('the base composer contains a keyboard dismissal button and no static approval action', () => {
+  // 7.0.113 (compact reply box): no Hide keyboard in the reader's composer; iOS's own done check and a tap outside.
+  it('the base composer has no keyboard dismissal button and no static approval action', () => {
     const PINNED = `'<form class="composer att-composer" id="session-form" data-provider="' + esc(provider) + '" data-id="' + esc(id) + '">' +
             '<div class="cc-chips att-files hidden" id="session-files"></div>' +
             '<textarea id="session-input" rows="1" placeholder="Continue this session…" enterkeyhint="' + (typeof enterHint === 'function' ? enterHint() : 'enter') + '" data-enter-send aria-label="Continue this session"></textarea>' +
@@ -181,7 +182,6 @@ describe('flag off: the composer is exactly as before', () => {
               '<button type="button" class="cx-btn quiet" data-sx="copy-session" title="A kickstart brief for another agent, built from the turns COS serves. Not a Claude Code resume: it does not reopen this session.">Copy session</button></div>' +
             '<p class="sx-x2-note" data-copy-note role="status">' + r.copyHint + '</p>' +
             '<div class="sx-stop-row" id="session-stop-row"></div>' +
-            '<button type="button" class="keyboard-dismiss" data-hide-keyboard>Hide keyboard</button>' +
           '</form>`
     expect(APP.split(PINNED).length - 1).toBe(1)
     // The only button the composer markup can ever carry for phone approval is added by paintWebKeyOffer.

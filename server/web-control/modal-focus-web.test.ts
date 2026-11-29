@@ -496,7 +496,8 @@ describe('Usage Dates: a modal sheet with a real radio group', () => {
   })
 
   it('browser Back under Ask or Dates takes the layer down', () => {
-    const pop = cut("  window.addEventListener('popstate', function () {\n    var ask", '  });')
+    // 7.0.113: the image viewer's own Back is skipped first (compact-reply-7113-web.test.ts).
+    const pop = cut("  window.addEventListener('popstate', function (e) {\n    // 7.0.113: Back from the image viewer", '  });')
     expect(pop).toContain("if (ask && !ask.classList.contains('hidden')) closeAsk();")
     expect(pop).toContain('if (SX.uSheet) uCloseRange(false);')
   })

@@ -368,8 +368,9 @@ describe('7.0.111: the Working dot\'s phase lives on the node, so an unchanged r
 
 // ── 6A: round Send ────────────────────────────────────────────────────────────────────────────────────────────────
 describe('6A: Send is a round button inside the rounded field', () => {
-  it('only where the field and Send share the row; the word stays its name', () => {
-    expect(SX_CSS).toContain("html:not(.kb-up) .sx-docked #session-form:not(.has-turn-files):not(.pa-req):is(:not(.pa-on), :has(#session-input:placeholder-shown)) #session-send {")
+  // 7.0.113: in every state but a request card (compact-reply-7113-web.test.ts covers the states).
+  it('round in every state but a request card; the word stays its name', () => {
+    expect(SX_CSS).toContain('.sx-docked #session-form:not(.pa-req) #session-send {')
     expect(SX_CSS).toContain('border-radius: 50%; font-size: 0; line-height: 0; color: transparent;')
     expect(TA_CSS).toContain('#ta-send { position: relative; width: 44px; height: 44px;')
     // Every writer of Send's words is unchanged (Uploading, Queue with files): the label is not replaced by an icon.

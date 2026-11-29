@@ -233,6 +233,8 @@ describe('enlarge, then Back or Escape: the same session, the same scroll spot, 
     const O: any = { open: { kind: 'run', key: 'claude:session-one' }, pops: [], back: null }
     new Function('deps', 'with(deps){' + region(TODAY, '  // Back from an enlarged image', "  // The pet's list again") + '}')({
       W: t.W, O, window: t.window, history: t.history, clearTimeout() {}, close: (why: string) => closes.push(why), backToList: () => closes.push('list'),
+      // 7.0.113: an image's Back also runs the sheet's deferred lift (only at a stored Full); here the sheet is at Middle.
+      dockShown: () => 'middle', dockFull: () => closes.push('lift'),
     })
     // Today's listener registered after the viewer's here; the event the viewer marked is skipped.
     t.history.back(); await flush()

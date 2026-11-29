@@ -1045,72 +1045,10 @@ button.sx-gh[aria-expanded='false'] .chev { transform: rotate(-45deg); }
   }
 }
 
-/* Keep the field on its own line. The signed message action uses the existing
-   handoff. Request approval stays paired with the full, readable request. */
+/* With a draft and a disabled passkey send, its reason shows (the draft row itself is the compact reply row, 7.0.113). */
 @media (pointer: coarse) {
-  html.sx-frame.kb-up .sx-docked #session-form {
-    grid-template-columns: minmax(var(--rail-hit, 44px), 1fr) minmax(var(--rail-hit, 44px), 1.25fr) minmax(var(--rail-hit, 44px), 0.9fr);
-    grid-template-areas: 'files files files' 'input input input' 'hide pk send';
-    gap: 0 4px;
-  }
-  html.sx-frame.kb-up .sx-docked #session-form .keyboard-dismiss {
-    display: inline-flex; grid-area: hide; justify-self: start; max-width: 100%;
-  }
-  html.sx-frame.kb-up .sx-docked #session-form:not(.pa-req) .pa-go {
-    display: inline-flex; grid-area: pk; justify-self: end; justify-content: center; margin: 0; width: auto; max-width: 100%;
-  }
-  html.sx-frame.kb-up .sx-docked #session-form #session-send,
-  html.sx-frame.kb-up .sx-docked #session-form .pa-go {
-    min-width: var(--rail-hit, 44px); width: auto; max-width: 100%; min-height: var(--rail-hit, 44px) !important;
-    padding-inline: 8px; font-size: 13px; line-height: 1.2; white-space: normal;
-  }
-  html.sx-frame.kb-up .sx-docked #session-form #session-input { margin-bottom: 4px; }
-}
-@media (pointer: coarse) and (max-width: 599px) {
-  html.sx-frame.kb-up .sx-docked #session-form:not(.pa-req) .pa-go .pa-key { display: none; }
-}
-@media (pointer: coarse) and (max-width: 320px) {
-  html.sx-frame.kb-up .sx-docked #session-form button { padding-inline: 2px; overflow-wrap: anywhere; }
-}
-
-/* Retain both delivery choices when iOS dismisses the keyboard around a
-   text draft. The input keeps its full row even inside a narrow split pane. */
-@media (pointer: coarse) {
-  html.sx-frame:not(.kb-up) .sx-docked[data-dock='middle'] #session-form.pa-on:not(.pa-req):not(.has-turn-files):has(#session-input:not(:placeholder-shown)) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-areas: 'note note' 'input input' 'pk send';
-    row-gap: 4px;
-  }
-  html.sx-frame:not(.kb-up) .sx-docked[data-dock='middle'] #session-form.pa-on:not(.pa-req):not(.has-turn-files):has(#session-input:not(:placeholder-shown)) :is(.pa-go, #session-send) {
-    display: inline-flex; justify-content: center; width: auto; min-width: 0;
-    min-height: var(--rail-hit, 44px); margin: 0; padding-inline: 6px; white-space: normal;
-  }
   html.sx-frame:not(.kb-up) .sx-docked[data-dock='middle'] #session-form:not(.pa-req):has(#session-input:not(:placeholder-shown)):has(.pa-go:disabled) > .pa-note {
     display: block;
-  }
-}
-
-/* The compact reply field shares its grid area with the existing native picker.
-   Reserving the leading edge keeps the action row and the full dock independent. */
-@media (pointer: coarse) {
-  html.sx-frame .sx-docked[data-dock='middle'] #session-form,
-  html.sx-frame.kb-up .sx-docked #session-form {
-    --compact-file-hit: max(48px, calc(var(--rail-hit, 44px) + 2px));
-  }
-  html.sx-frame .sx-docked[data-dock='middle'] #session-form #session-clip:not(:empty),
-  html.sx-frame.kb-up .sx-docked #session-form #session-clip:not(:empty) {
-    grid-area: input; justify-self: start; align-self: center;
-    display: inline-flex; margin: 0;
-  }
-  html.sx-frame .sx-docked[data-dock='middle'] #session-clip .cc-camera,
-  html.sx-frame.kb-up .sx-docked #session-clip .cc-camera { display: none; }
-  html.sx-frame .sx-docked[data-dock='middle'] #session-clip .cc-attach,
-  html.sx-frame.kb-up .sx-docked #session-clip .cc-attach {
-    width: var(--compact-file-hit); height: var(--compact-file-hit);
-  }
-  html.sx-frame .sx-docked[data-dock='middle'] #session-form:has(#session-clip:not(:empty)) #session-input,
-  html.sx-frame.kb-up .sx-docked #session-form:has(#session-clip:not(:empty)) #session-input {
-    margin-inline-start: calc(var(--compact-file-hit) + 6px); min-width: 0;
   }
 }
 
@@ -1173,25 +1111,48 @@ html.sx-frame.kb-up .sx-dock #session-files:has(#session-file-timing:not([hidden
 .session-start-skill-list small { display: block; color: var(--sub); }
 .session-start-picks button { background: var(--page); max-width: 100%; }
 
-/* ── 7.0.110 item 6A (Miles 11/29: "this more rounded feel where everything is properly kind of laid out looks really
-   good"): Send is a round button inside the rounded reply field, so the placeholder keeps one line beside the clip at
-   382 (it wrapped to three beside a 140 px Send). Only where the field and Send share the reply row: not with files on
-   the message (its label grows to "Queue with files"), not with a request card (Approve and send keeps its place), and
-   not while the phone's two sends sit under a typed draft. The word stays the button's name: it is drawn at size 0 and
-   the arrow is a mask in the accent's ink, so every writer of its textContent and its tests are unchanged. The keyboard-
-   up layout keeps its own row of worded buttons. */
-.sx-docked #session-form { --send-round: 44px; }
-html:not(.kb-up) .sx-docked #session-form:not(.has-turn-files):not(.pa-req):is(:not(.pa-on), :has(#session-input:placeholder-shown)) { grid-template-columns: auto auto minmax(0, 1fr) var(--send-round); }
-html:not(.kb-up) .sx-docked #session-form:not(.has-turn-files):not(.pa-req):is(:not(.pa-on), :has(#session-input:placeholder-shown)) #session-send {
-  position: relative; width: var(--send-round); height: var(--send-round); min-height: var(--send-round); min-width: 0; padding: 0;
-  border-radius: 50%; font-size: 0; line-height: 0; color: transparent; align-self: end; justify-self: end;
+/* ── 7.0.110 item 6A, and 7.0.113 (Miles 14:37 "Fold into 7.0.113", his IMG_1341: keyboard up, a turn running) ──
+   The reply box is compact in EVERY state but one: keyboard up or down, folded or open Duo, idle or running, with or
+   without files. One row inside the rounded field (the form is the field): the paperclip at its leading edge, the words,
+   the passkey send as a small key button where that path shows today, and one round primary button. The button's job
+   follows its word, which stays its accessible name (drawn at size 0; every writer of its textContent is unchanged):
+   an arrow for Send, a queue mark for Queue (app.js sendActSync writes data-act from the word). Files sit above the row
+   and never widen the button. Hide keyboard is gone: iOS draws its own done check, and a tap outside still dismisses.
+   The one exception is a request card (.pa-req): Approve and send keeps its worded place in the reply row, as before. */
+.sx-docked #session-form { --send-round: 44px; border-radius: 26px; padding: 5px; }   /* the pill (reply-box-preview.html) */
+.sx-docked #session-form:not(.pa-req) {
+  grid-template-columns: auto minmax(0, 1fr) auto var(--send-round); column-gap: 2px;
+  grid-template-areas: 'card card card card' 'note note note note' 'x2 x2 x2 x2' 'x2n x2n x2n x2n' 'stop stop stop stop' 'files files files files' 'clip input pk send';
 }
-html:not(.kb-up) .sx-docked #session-form:not(.has-turn-files):not(.pa-req):is(:not(.pa-on), :has(#session-input:placeholder-shown)) #session-send::before {
+.sx-docked #session-form:not(.pa-req) > #session-input { align-self: end; }
+.sx-docked #session-form:not(.pa-req) #session-clip, .sx-docked #session-form:not(.pa-req) .pa-go { margin-bottom: 0; align-self: end; }
+.sx-docked #session-form:not(.pa-req) #session-clip:not(:empty) { display: inline-flex; }
+.sx-docked #session-form:not(.pa-req) #session-clip .cc-attach { width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: var(--sub); }
+/* Below 600 px one icon at the edge: iOS's own file picker offers the camera. */
+@media (max-width: 599px) { .sx-docked #session-form:not(.pa-req) #session-clip .cc-camera { display: none; } }
+/* The passkey send, where it shows: a 44 px key in the accent's outline; its words are its name (aria-label). */
+.sx-docked #session-form:not(.pa-req) .pa-go { position: relative; width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; border: 0; border-radius: 50%; background: transparent; color: var(--accent); }
+.sx-docked #session-form:not(.pa-req) .pa-go > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sx-docked #session-form:not(.pa-req) .pa-go .pa-key { display: block; width: 22px; height: 22px; }
+/* With the keyboard up on a touch screen the passkey send stays in the row (as the worded row had it). */
+@media (pointer: coarse) { html.sx-frame.kb-up .sx-docked #session-form:not(.pa-req) .pa-go { display: inline-flex; }
+  html.sx-frame:not(.kb-up) .sx-docked[data-dock='middle'] #session-form.pa-on:not(.pa-req):not(.has-turn-files):has(#session-input:not(:placeholder-shown)) .pa-go { display: inline-flex; } }
+.sx-docked #session-form:not(.pa-req) #session-send {
+  display: inline-flex; position: relative; width: var(--send-round); height: var(--send-round); min-height: var(--send-round); min-width: 0; padding: 0;
+  border-radius: 50%; font-size: 0; line-height: 0; color: transparent; align-self: end; justify-self: end; margin-bottom: 0;
+}
+.sx-docked #session-form:not(.pa-req) #session-send::before {
   content: ''; position: absolute; inset: 0; margin: auto; width: 22px; height: 22px; background: var(--on-accent);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V6M6.5 11.5 12 6l5.5 5.5'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V6M6.5 11.5 12 6l5.5 5.5'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-html:not(.kb-up) .sx-docked #session-form:not(.has-turn-files):not(.pa-req):is(:not(.pa-on), :has(#session-input:placeholder-shown)) #session-send:disabled { opacity: 0.5; }
+.sx-docked #session-form:not(.pa-req) #session-send[data-act='queue']::before, #ta-send[data-act='queue']::before {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8h14M5 12h14M5 16h9'/%3E%3Cpath d='M17 15l3 2-3 2'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8h14M5 12h14M5 16h9'/%3E%3Cpath d='M17 15l3 2-3 2'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.sx-docked #session-form:not(.pa-req) #session-send:disabled { opacity: 0.5; }
+/* No Hide keyboard in the reply box (7.0.113): the done check iOS draws above the keyboard, or a tap outside. */
+#session-form .keyboard-dismiss { display: none !important; }
 
 /* ── 7.0.110 items 2B and 3A: the Sessions header on a phone ─────────────────────────────────────────────────────────
    Under 600 px the bar's title is the Sessions menu (app.js sectionSwitchSync), so the list's own "Sessions" button is

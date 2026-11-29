@@ -85,6 +85,18 @@
       return l;
     }).join('\n');
   }
+  // 7.0.113 (compact reply box): the round send button's icon follows its word, which every writer keeps setting as
+  // before (Send, Queue, Queue message, Queue with files, Uploading...): data-act 'queue' when the word starts with
+  // Queue, else 'send'. Read now and on every change of the word, so no writer has to know about it.
+  function sendActOf(btn) { return /^\s*queue/i.test(String(btn && btn.textContent || '')) ? 'queue' : 'send'; }
+  function sendActSync(btn) {
+    if (!btn || !btn.setAttribute) return;
+    var put = function () { var a = sendActOf(btn); if (btn.getAttribute('data-act') !== a) btn.setAttribute('data-act', a); };
+    put();
+    if (btn.__actWatch || typeof MutationObserver !== 'function') return;
+    btn.__actWatch = new MutationObserver(put);
+    btn.__actWatch.observe(btn, { childList: true, characterData: true, subtree: true });
+  }
   function plain(text) { return String(text == null ? '' : text).replace(/\*\*|`/g, '').replace(/^#{1,4}\s+/, ''); }
   // ── BEGIN harness text strip (7.0.109) ──
   // Duo review 2026-11-29, screenshot 17: a COS thread note read 'A session asked "<system-reminder> Linked sessions now
@@ -6269,7 +6281,6 @@
               '<button type="button" class="cx-btn quiet" data-sx="copy-session" title="A kickstart brief for another agent, built from the turns COS serves. Not a Claude Code resume: it does not reopen this session.">Copy session</button></div>' +
             '<p class="sx-x2-note" data-copy-note role="status">' + r.copyHint + '</p>' +
             '<div class="sx-stop-row" id="session-stop-row"></div>' +
-            '<button type="button" class="keyboard-dismiss" data-hide-keyboard>Hide keyboard</button>' +
           '</form><div class="status-line" id="session-status" role="status" aria-live="polite" aria-atomic="true"></div>' +
           // Control audit C2 (the line above): the reply's delivery result and its failures are heard once, from one
           // stable region (sessionStatus does not rewrite a result said again).
@@ -6282,6 +6293,7 @@
       readerImagesMount($('session-turns'), r);
       if (typeof unsentRestore === 'function') unsentRestore(r);
       var si0 = $('session-input'); if (si0 && !si0.value && typeof autoGrow === 'function') autoGrow(si0);
+      if (typeof sendActSync === 'function') sendActSync($('session-send'));   // 7.0.113: the round button's icon
       SX_DOCK.stopAsk = false; sxDockHook(); sxDockPaint();
       sxNoteList(r, d);
       setLive({});
@@ -11507,7 +11519,9 @@
   window.addEventListener('hashchange', route);
   // Browser Back or Forward under Ask or Usage Dates takes the layer down with the page it covered (the section picker
   // closes in route itself), so an inert page never sits under a sheet for a route it no longer belongs to.
-  window.addEventListener('popstate', function () {
+  window.addEventListener('popstate', function (e) {
+    // 7.0.113: Back from the image viewer over Ask closes the viewer only (panes/cos-chat.js imageDialogPop).
+    var CW = window.COSWeb; if (CW && CW.imageDialogPop && CW.imageDialogPop(e)) return;
     var ask = $('ask-sheet');
     if (ask && !ask.classList.contains('hidden')) closeAsk();
     if (SX.uSheet) uCloseRange(false);
@@ -11912,7 +11926,7 @@
 
   window.COSWeb = {
     uploadPreview: uploadPreview, mediaCard: mediaCard,
-    $: $, esc: esc, md: md, plain: plain, structureLensAnswer: structureLensAnswer, harnessStrip: harnessStrip, tableFit: tableFit, api: api, toast: toast, ago: ago, clock: clock, toDate: toDate,
+    $: $, esc: esc, md: md, plain: plain, structureLensAnswer: structureLensAnswer, harnessStrip: harnessStrip, sendActSync: sendActSync, tableFit: tableFit, api: api, toast: toast, ago: ago, clock: clock, toDate: toDate,
     plural: plural, countWord: countWord, dayWord: dayWord, plainDay: plainDay, providerLabel: providerLabel, domainLabel: domainLabel,
     skeletonRows: skeletonRows, emptyBox: emptyBox, setStatus: setStatus, autoGrow: autoGrow,
     readStore: readStore, writeStore: writeStore, copyText: copyText, isPhone: isPhone,
