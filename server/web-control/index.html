@@ -15,6 +15,13 @@
   <!-- iOS "Add to Home Screen" ignores SVG icons: without this, a saved Control Web shortcut is a grey letter. -->
   <link rel="manifest" href="/control/manifest.json">
   <link rel="apple-touch-icon" href="/control/apple-touch-icon.png">
+  <!-- 7.0.109 (Duo review 2026-11-29, screenshot 09): the Home Screen app showed a plain white screen for 5 to 10 s
+       before the page painted, although the manifest's background_color has been cream since 2026-11-15. iOS draws a Home
+       Screen app's launch screen from these images, and only from one that matches the screen exactly: the folded Duo
+       is 466 x 678 points at 3x. Plain page colour: light is the Amber cream, dark is the first-paint dark below. iOS
+       reads them when the app is added to the Home Screen. -->
+  <link rel="apple-touch-startup-image" media="(device-width: 466px) and (device-height: 678px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="/control/startup/duo-folded-light.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 466px) and (device-height: 678px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="/control/startup/duo-folded-dark.png">
   <!-- 7.0.28: the sign-in card and the first paint must look right before, or without, the 10 stylesheets below
        (Miles 19:28: "Connect this browser" with no styling, the mark twice at full size, when the phone opened the page
        before it could reach the Mac). These rules are copies of app.css, word for word (a test compares them), so the
@@ -147,6 +154,7 @@
         <div id="auth-code-block">
           <label for="auth-code">Sign-in code</label>
           <input id="auth-code" class="field code-field" type="text" inputmode="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="17" placeholder="K7P3-QX9M">
+          <p id="auth-error" class="status-line error hidden" role="alert"></p>
           <p class="auth-foot" style="margin-top:8px">Scan the QR with your phone's camera. A browser that is already signed in shows one under Settings, Use COS on another phone or browser. COS Control on your Mac shows one under Open COS on your phone. Or type the code shown with the QR.</p>
           <p class="auth-foot">The glasses pairing code does not work here.</p>
         </div>
@@ -156,7 +164,6 @@
           <button type="button" class="link-btn" id="auth-token-show" aria-controls="auth-token" aria-pressed="false">Show token</button>
           <p class="auth-foot" style="margin-top:8px">In the COS menu-bar panel on your Mac, choose Copy pairing token. The copy clears after 60 seconds, so paste within a minute.</p>
         </div>
-        <p id="auth-error" class="status-line error hidden" role="alert"></p>
         <button type="submit" class="btn primary block">Connect</button>
         <button type="button" class="link-btn" id="auth-switch">Use the pairing token instead</button>
       </form>

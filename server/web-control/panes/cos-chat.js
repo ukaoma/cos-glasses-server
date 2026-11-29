@@ -2258,15 +2258,18 @@
   function noteLink(label, attrs, quiet, href) {
     return '<a class="cc-note-link' + (quiet ? ' quiet' : '') + '" href="' + esc(href) + '" data-cos="tl-open" ' + attrs + '>' + label + '</a>';
   }
+  // 7.0.109 (screenshot 17): a note's words without the agent harness's wrapper text (W.harnessStrip); display only.
+  function noteWords(v) { return typeof v === 'string' && W.harnessStrip ? W.harnessStrip(v) : (v == null ? '' : String(v)); }
   function noteHtml(e) {
     var r = e.ref || {}, s = '';
+    e = Object.assign({}, e, { line: noteWords(e.line) }, typeof e.answer === 'string' ? { answer: noteWords(e.answer) } : {});
     if (e.kind === 'notification') {
-      var q = '“' + esc(e.line) + '”';
+      var q = e.line ? '“' + esc(e.line) + '”' : 'a notification';
       s = 'COS sent ' + (r.id ? noteLink(q, 'data-kind="notification" data-id="' + esc(r.id) + '"', false, hashOf('messages', ['cos'])) : q) + '.' + (NOTE_DONE[e.outcome] ? ' ' + NOTE_DONE[e.outcome] : '');
     } else if (e.kind === 'session_question') {
       var prov = r.provider || 'claude';
       s = 'A ' + (r.type === 'session' && r.id ? noteLink('session', 'data-kind="session" data-provider="' + esc(prov) + '" data-sid="' + esc(r.id) + '"', false, hashOf('sessions', [prov, r.id])) : 'session') +
-        ' asked “' + esc(e.line) + '”.';
+        (e.line ? ' asked “' + esc(e.line) + '”.' : ' asked you a question.');
       if (e.outcome === 'answered') s += typeof e.answer === 'string' && e.answer ? ' You answered “' + esc(e.answer) + '”.' : ' You answered.';
       else if (QUESTION_DONE[e.outcome]) s += ' ' + QUESTION_DONE[e.outcome];
     } else if (e.kind === 'meeting') {
@@ -2277,7 +2280,7 @@
       // to the message only in the era the Mac is on now (an older era's number names another message there).
       var no = Number.isInteger(r.no) && r.no > 0 ? r.no : 0;
       var num = !no ? '' : C.msgEra && r.era === C.msgEra ? noteLink('#' + no, 'data-kind="message" data-no="' + no + '"', true, hashOf('messages', ['m', no])) : '<span class="cc-note-no">#' + no + '</span>';
-      s = (e.surface === 'glasses' ? 'Asked on glasses' : 'Asked in Messages') + ': “' + esc(e.line) + '”' + (num ? ' ' + num : '');
+      s = (e.surface === 'glasses' ? 'Asked on glasses' : 'Asked in Messages') + (e.line ? ': “' + esc(e.line) + '”' : '') + (num ? ' ' + num : '');
     }
     return '<p class="cc-note" data-hist="' + esc(e.id) + '"><span></span><span class="cc-note-text">' + s + '</span><span class="cc-note-t">' + esc(clockOnly(e.at)) + '</span></p>';
   }

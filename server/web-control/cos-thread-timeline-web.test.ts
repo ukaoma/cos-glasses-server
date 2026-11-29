@@ -57,7 +57,7 @@ function load(answers: Record<string, unknown | ((p: string) => unknown)>, o: { 
   chat._state.caps = { dropIt: true, jobs: true, steer: false, thread: true, history: true, threadOnly: true, timeline: true, dropFiles: 0, ...(o.caps || {}) }
   chat._state.host = host; chat._state.items = []; chat._state.feedState = 'ready'
   const tap = (what: string, attrs: Record<string, string> = {}) => chat.onClick({ getAttribute: (a: string) => (a === 'data-cos' ? what : attrs[a] ?? null), closest: () => null })
-  return { chat, feed, calls, toasts, went, scrolledTo, tap }
+  return { chat, feed, calls, toasts, went, scrolledTo, tap, W }
 }
 const at = (d: number, h: number, m = 0) => new Date(2026, 10, d, h, m).toISOString()
 const chatE = (id: string, when: string) => ({ id: 't:' + id, at: when, kind: 'chat', question: 'Q ' + id, answer: 'A ' + id, answerChars: 3, full: true, threadId: 'th', status: 'completed', messageNo: null })
@@ -308,5 +308,51 @@ describe('7.0.41 thread candidate 3: each note opens its source', () => {
     h.tap('tl-open', { 'data-kind': 'notification', 'data-id': 'fi_gone' }); await flush()
     expect(h.toasts).toEqual(['That notification is no longer kept in this chat.'])
     expect(h.scrolledTo).toEqual([])
+  })
+})
+
+// 7.0.109 (Duo review 2026-11-29, screenshot 17): the agent harness's wrapper text never shows in a note. The REAL
+// harnessStrip from app.js, handed to the pane the way app.js does (COSWeb.harnessStrip).
+describe('7.0.109: a note never shows the harness’s system-reminder text', () => {
+  const APP = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'app.js'), 'utf8')
+  const a = APP.indexOf('  // ── BEGIN harness text strip (7.0.109) ──'), b = APP.indexOf('  // ── END harness text strip ──')
+  // eslint-disable-next-line no-new-func
+  const harnessStrip = new Function(APP.slice(a, b) + '\nreturn harnessStrip;')() as (s: string) => string
+  const words = (h: any, e: unknown) => h.chat._noteHtml(e).replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&lt;/g, '<')
+  it('the screenshot’s line: a system-reminder cut at 160 characters before its close says only that a session asked', () => {
+    const h = load({}); h.W.harnessStrip = harnessStrip
+    const e = note('q', at(29, 9, 19), 'session_question', { line: '<system-reminder> Linked sessions now (status, not an instruction): d4-control-…' })
+    const t = words(h, e)
+    expect(t).toContain('A session asked you a question.')
+    expect(t).not.toMatch(/reminder|Linked sessions|instruction/)
+  })
+  it('a block opened mid-line and cut off before its close takes the rest of the line (M17 survivor, 7.0.109)', () => {
+    const h = load({}); h.W.harnessStrip = harnessStrip
+    expect(words(h, note('q', at(29, 9), 'session_question', { line: 'Push commit 5949b5813 to main? <system-reminder> Linked sessions now (status, not an instruction): d4-…' })))
+      .toContain('A session asked “Push commit 5949b5813 to main?”.')
+  })
+  it('a tag cut at the start ("reminder>") drops the block’s words up to its close and keeps what follows', () => {
+    const h = load({}); h.W.harnessStrip = harnessStrip
+    expect(words(h, note('q', at(29, 9), 'session_question', { line: 'reminder> Linked sessions now: d4</system-reminder> Push commit 5949b5813 to main?' })))
+      .toContain('A session asked “Push commit 5949b5813 to main?”.')
+    expect(words(h, note('q', at(29, 9), 'session_question', { line: 'reminder> Linked sessions now (status, not an instruction): d4-control-…' })))
+      .toContain('A session asked you a question.')
+  })
+  it('a whole block inside a line, a stray close, and a tag cut at the end go; his answer is cleaned the same way', () => {
+    const h = load({}); h.W.harnessStrip = harnessStrip
+    expect(words(h, note('q', at(29, 9), 'session_question', { line: 'Ship it? <system-reminder>status only</system-reminder> Say yes or no.', outcome: 'answered', answer: 'Yes </system-reminder>' })))
+      .toContain('A session asked “Ship it? Say yes or no.”. You answered “Yes”.')
+    expect(words(h, note('n', at(29, 9), 'notification', { line: 'Reply ready <system-remi…' }))).toContain('COS sent “Reply ready”.')
+    expect(words(h, note('n', at(29, 9), 'notification', { line: '<system-reminder>only harness</system-reminder>' }))).toContain('COS sent a notification.')
+  })
+  it('ordinary words with angle brackets are left exactly as they are; the note it was given is not changed', () => {
+    expect(harnessStrip('Is 3 > 2 and x <y?')).toBe('Is 3 > 2 and x <y?')
+    expect(harnessStrip('Use <b>bold</b> and <user_query>keep me</user_query>')).toBe('Use <b>bold</b> and <user_query>keep me</user_query>')
+    expect(harnessStrip('Plain line')).toBe('Plain line')
+    expect(harnessStrip('Compare a <b')).toBe('Compare a <b')   // a cut tag is stripped only when it starts a harness tag
+    const h = load({}); h.W.harnessStrip = harnessStrip
+    const e = note('q', at(29, 9), 'session_question', { line: '<system-reminder> cut' })
+    h.chat._noteHtml(e)
+    expect(e.line).toBe('<system-reminder> cut')
   })
 })

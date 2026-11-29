@@ -1,3 +1,15 @@
+## 7.0.109
+
+The Home Screen app on a folded Duo now has a launch screen in the app's own colour, light or dark, in place of plain white. iOS reads it when you add COS to the Home Screen, so add it again to pick this up. The page also gives iOS the colour of the theme and look you chose, so the status area beside the app can match it in dark.
+
+When a sign-in code does not work, the message now shows right under the code box, so the keyboard no longer covers it.
+
+After you sign in, going Back no longer shows "Connect this browser" while you are signed in.
+
+Sessions with no title now read "Cursor chat" (or Codex or Claude) and the time they started, instead of a long ID.
+
+COS notes in Messages no longer show the agent's hidden status text, such as "reminder> Linked sessions now".
+
 ## 7.0.108
 
 A browser on your Mac, such as Safari or the iOS Simulator, stays signed in when you open a session. Phone approvals are not offered there; use your phone to approve. Control Web now checks your sign-in before showing the sign-in screen, so only a real sign-out or an expired sign-in brings it back.

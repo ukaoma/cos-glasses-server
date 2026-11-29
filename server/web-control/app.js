@@ -86,6 +86,33 @@
     }).join('\n');
   }
   function plain(text) { return String(text == null ? '' : text).replace(/\*\*|`/g, '').replace(/^#{1,4}\s+/, ''); }
+  // ── BEGIN harness text strip (7.0.109) ──
+  // Duo review 2026-11-29, screenshot 17: a COS thread note read 'A session asked "<system-reminder> Linked sessions now
+  // (status, not an instruction): d4-control-..."': text the agent's harness wraps around a turn, cut at the note's 160
+  // characters before its closing tag. For display only (the stored record keeps every word): whole blocks go; an
+  // opening tag whose close was cut off takes the rest of the line with it; a line that starts inside a block (a tag
+  // cut at the start, such as 'reminder>') loses everything up to that block's close, or all of it; stray tags and a tag
+  // cut at the very end go. Never the person's own words in a user_query.
+  var HARNESS_TAGS = 'system-reminder|relevant-memories|task-notification|cache-health|daily-bulletin|cos-alarms|device-handoff|memory-stored|local-command-stdout|local-command-stderr|command-name|command-message|command-args';
+  var HARNESS_BLOCK = new RegExp('<(' + HARNESS_TAGS + ')\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>', 'gi');
+  var HARNESS_OPEN_TO_END = new RegExp('<(?:' + HARNESS_TAGS + ')\\b[^>]*>[\\s\\S]*$', 'i');
+  var HARNESS_STRAY = new RegExp('<\\/?(?:' + HARNESS_TAGS + ')\\b[^>]*>', 'gi');
+  var HARNESS_CUT_START = new RegExp('^\\s*(?:<\\/?)?[a-z_-]*(?:' + HARNESS_TAGS.replace(/[a-z_]+-/g, '').split('|').filter(function (w, i, a) { return a.indexOf(w) === i; }).join('|') + ')>', 'i');
+  function harnessStrip(text) {
+    var t = String(text == null ? '' : text);
+    if (t.indexOf('>') < 0 && t.indexOf('<') < 0) return t;
+    var cut = HARNESS_CUT_START.exec(t);
+    if (cut) {
+      var rest = t.slice(cut[0].length), close = new RegExp('<\\/(?:' + HARNESS_TAGS + ')\\s*>', 'i').exec(rest);
+      t = close ? rest.slice(close.index + close[0].length) : '';
+    }
+    t = t.replace(HARNESS_BLOCK, ' ').replace(HARNESS_OPEN_TO_END, '').replace(HARNESS_STRAY, ' ');
+    // A tag cut at the very end ('... <system-remi…'): only when what is left is the start of one of these tags.
+    var tail = /<\/?([a-z][a-z_-]*)…?\s*$/i.exec(t);
+    if (tail && HARNESS_TAGS.split('|').some(function (tag) { return tag.indexOf(tail[1].toLowerCase()) === 0; })) t = t.slice(0, tail.index);
+    return t.replace(/\s+/g, ' ').trim();
+  }
+  // ── END harness text strip ──
   // 7.0.5: a COS answer is written for the G2 lens as plain text, so a numbered list arrives inline ("...for me: 1. Prep
   // before each meeting. 2. Catching conflicts early. 3. ..."), one long paragraph on the phone. Before md() draws a COS
   // answer (the chat card, the Messages reader), each run of inline items 1, 2, 3 in order goes on its own line under
@@ -1289,9 +1316,36 @@
     // A later 401 from a pane still polling (W.api passes no message) must not blank what the gate already says:
     // the reason it opened, or "That code did not match" while the person retypes.
     if (!message && alreadyOpen) return;
+    if (typeof authErrorPlace === 'function') authErrorPlace();
     setStatus($('auth-error'), message || '', true);
     $('auth-error').classList.toggle('hidden', !message);
+    if (message && typeof authErrorReveal === 'function') authErrorReveal();
   }
+  // ── BEGIN sign-in error placement (7.0.109) ──
+  // Duo review 2026-11-29, screenshot 02: "That code did not match or has expired" sat under the two help lines, so on
+  // the folded Duo it was under the keyboard's accessory bar. The line now sits right under the field being typed in
+  // (the code, or the token's Show button), and if the keyboard still covers it, the page scrolls it up into the part of
+  // the screen the keyboard leaves (visualViewport), with a 12 px margin. Once now and once after the keyboard settles.
+  function authErrorPlace() {
+    var err = $('auth-error'), tokenBlock = $('auth-token-block');
+    if (!err || !tokenBlock) return;
+    var anchor = tokenBlock.classList.contains('hidden') ? $('auth-code') : $('auth-token-show');
+    if (!anchor || !anchor.parentNode || anchor.nextSibling === err) return;
+    anchor.parentNode.insertBefore(err, anchor.nextSibling);
+  }
+  function authErrorReveal() {
+    var nudge = function () {
+      var err = $('auth-error'), vv = typeof window !== 'undefined' ? window.visualViewport : null;
+      if (!err || err.classList.contains('hidden') || !vv || typeof err.getBoundingClientRect !== 'function') return;
+      var r = err.getBoundingClientRect(), top = vv.offsetTop, bottom = vv.offsetTop + vv.height;
+      var below = r.bottom + 12 - bottom;
+      if (below > 0) window.scrollBy(0, Math.ceil(below));
+      else if (r.top - 12 < top) window.scrollBy(0, Math.floor(r.top - 12 - top));
+    };
+    nudge();
+    setTimeout(nudge, 300);
+  }
+  // ── END sign-in error placement ──
   function signedInOnce() { var shell = typeof $ === 'function' ? $('app-shell') : null; return !!(shell && !shell.classList.contains('hidden')) || CONN.lapsed; }
   function showShell(info) {
     if (typeof firstPaintDone === 'function') firstPaintDone('shell');   // harnesses that run this alone have none
@@ -3633,7 +3687,15 @@
     // 7.0.23 step 2b-2: a title renamed in COS (S1's title_override) is the title everywhere; the agent's own stays
     // in display_label, shown under it in the list and still searchable.
     var t = plain(s.title_override || s.display_label || s.custom_title || '').replace(/\s+/g, ' ').trim();
-    return t || String(s.project || '').trim() || String(s.session_id || s.id || 'Session');
+    return t || String(s.project || '').trim() || sxUntitled(s);
+  }
+  // 7.0.109 (Duo review 2026-11-29, screenshot 12): a row with no title and no project showed its raw id
+  // ("e324b941-6fcb-..."). Those were Cursor turns the live stream reported before any list row named them: the stream
+  // carries ids and times only. Never the id now: the provider's name, "chat", and when it started (a time today, a
+  // date before).
+  function sxUntitled(s) {
+    var d = toDate(s.created || s.state_since || s.last_activity_at || s.modified);
+    return sxProviderLabel(s.provider) + ' chat' + (d ? ' ' + sxShortDate(d) : '');
   }
   function sxWarmWords(t) { t = String(t || '').trim().toLowerCase(); return t === 'ready' || t.indexOf('this is an automated local readiness check') === 0; }
   // A warm-up is known by its first prompt, never by a title someone gave it (Models.swift isKeepWarm).
@@ -10856,6 +10918,7 @@
       $('auth-token-block').classList.toggle('hidden', !toToken);
       $('auth-code-block').classList.toggle('hidden', toToken);
       t.textContent = toToken ? 'Use a sign-in code instead' : 'Use the pairing token instead';
+      authErrorPlace();   // 7.0.109: the error line follows the field that shows
       (toToken ? $('auth-token') : $('auth-code')).focus();
       return;
     }
@@ -11091,10 +11154,24 @@
   // Folded reader item 3: folding or unfolding changes the sign-in line's window on a session reader.
   window.addEventListener('resize', function () { if (typeof connPaint === 'function') connPaint(); });
   window.addEventListener('scroll', onScroll, { passive: true });
+  // ── BEGIN sign-in gate back check (7.0.109) ──
+  // Duo review 2026-11-29 (warning 1, screenshot 06): after signing in, Safari's Back or a back swipe can land on an
+  // earlier copy of this page that the browser kept as it was, still showing "Connect this browser", while this browser
+  // is signed in. Back from that cache, a page showing the sign-in card asks the Mac once (bootStatus): signed in opens
+  // the app, signed out keeps the card. The "not answering" card has its own checks and is left alone.
+  function authGateBackCheck() {
+    var gate = $('auth-gate'), offline = $('auth-offline');
+    if (!gate || gate.classList.contains('hidden')) return false;
+    if (offline && !offline.classList.contains('hidden')) return false;
+    bootStatus();
+    return true;
+  }
+  // ── END sign-in gate back check ──
   // 6.99.30: back from the browser's back-forward cache (a swipe back, the app switcher) the open reader's live stream
   // is closed and the page's last reading is however old the visit was. Open the stream again and read the turns.
   window.addEventListener('pageshow', function (e) {
     if (!e || !e.persisted) return;
+    if (authGateBackCheck()) return;
     liveResume();   // 7.0.1: re-read the list now, then resume the live stream from its last id
     if (state.pane === 'settings') loadTailnetUrl(true);
     var r = state.reading;
@@ -11474,7 +11551,7 @@
 
   window.COSWeb = {
     uploadPreview: uploadPreview, mediaCard: mediaCard,
-    $: $, esc: esc, md: md, plain: plain, structureLensAnswer: structureLensAnswer, tableFit: tableFit, api: api, toast: toast, ago: ago, clock: clock, toDate: toDate,
+    $: $, esc: esc, md: md, plain: plain, structureLensAnswer: structureLensAnswer, harnessStrip: harnessStrip, tableFit: tableFit, api: api, toast: toast, ago: ago, clock: clock, toDate: toDate,
     plural: plural, countWord: countWord, dayWord: dayWord, plainDay: plainDay, providerLabel: providerLabel, domainLabel: domainLabel,
     skeletonRows: skeletonRows, emptyBox: emptyBox, setStatus: setStatus, autoGrow: autoGrow,
     readStore: readStore, writeStore: writeStore, copyText: copyText, isPhone: isPhone,

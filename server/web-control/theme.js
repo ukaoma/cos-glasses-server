@@ -39,7 +39,24 @@
   function apply(choice) {
     var mode = resolve(choice);
     document.documentElement.setAttribute('data-theme', mode);
+    themeColorSync();
     return mode;
+  }
+  // 7.0.109 (Duo review 2026-11-29, screenshot 16): in the Home Screen app on the open Duo the status strip beside the
+  // page stayed cream while the app was dark. index.html's two theme-color tags follow the SYSTEM scheme only, and the
+  // dark one carried Espresso's dark while Amber is the default look. Every theme-color tag now carries the colour of the
+  // page actually on screen (the theme he chose, or the system's, and the look): the same --page values as app.css and
+  // amber.css (a test compares them). The manifest has one colour and cannot follow a scheme; it stays the light page.
+  var THEME_PAGE = { light: '#f5f0e6', dark: '#17120e', amberDark: '#1a0f09' };
+  function themeColorSync() {
+    try {
+      var de = document.documentElement;
+      if (!document.querySelectorAll || !de.getAttribute) return;
+      var dark = de.getAttribute('data-theme') === 'dark', amber = de.getAttribute('data-look') === 'amber';
+      var colour = !dark ? THEME_PAGE.light : amber ? THEME_PAGE.amberDark : THEME_PAGE.dark;
+      var tags = document.querySelectorAll('meta[name="theme-color"]');
+      for (var i = 0; i < tags.length; i++) if (tags[i].getAttribute('content') !== colour) tags[i].setAttribute('content', colour);
+    } catch (_e) { /* the tags keep the system-scheme colours from index.html */ }
   }
   window.CosTheme = {
     choice: read,
@@ -75,6 +92,7 @@
     var de = document.documentElement;
     if (choice === 'espresso') { if (de.hasAttribute ? de.hasAttribute('data-look') : de.removeAttribute) de.removeAttribute('data-look'); }
     else de.setAttribute('data-look', 'amber');
+    themeColorSync();
     return choice;
   }
   // The look on screen is held here, so the Settings check always names what he sees, even when storage refuses the
