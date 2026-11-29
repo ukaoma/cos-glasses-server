@@ -1433,8 +1433,8 @@
     var parsed = a.answer ? parseAnswer(a.answer.answer) : null;
     return '<section class="cx-card mm-card mm-ask"' + (a.busy ? ' aria-busy="true"' : '') + '><div class="mm-card-head"><h3 class="mm-card-title">Ask the graph</h3><span class="mm-step-meta" data-role="ask-meta">' + (a.busy ? 'Working · ' + askSecs() + ' s' : 'About a minute') + '</span></div>' +
       '<p class="mm-muted">Ask about a person, an idea, or how things connect. COS picks the points and traces their connections.</p>' +
-      '<form class="mm-inline" data-mm-form="ask"><input class="field" id="mm-ask-q" aria-label="Ask the graph" placeholder="' + esc(hint) + '" value="' + esc(a.q) + '"' + (a.busy ? ' disabled' : '') + ' maxlength="400" enterkeyhint="go">' +
-      '<button type="submit" class="cx-btn primary"' + (a.busy ? ' disabled' : '') + '>' + (a.busy ? 'Asking…' : 'Ask') + '</button></form>' +
+      '<form class="mm-inline cmp-shell" data-mm-form="ask"><input class="field cmp-field" id="mm-ask-q" aria-label="Ask the graph" placeholder="' + esc(hint) + '" value="' + esc(a.q) + '"' + (a.busy ? ' disabled' : '') + ' maxlength="400" enterkeyhint="go">' +
+      '<button type="submit" class="cx-btn primary cmp-go"' + (a.busy ? ' disabled' : '') + '>' + (a.busy ? 'Asking…' : 'Ask') + '</button></form>' +
       (tries ? '<p class="mm-muted mm-try">Try the relation between</p><ul class="mm-tries">' + tries + '</ul>' : '') +
       (a.busy ? '<p class="mm-progress" role="status" aria-live="polite" data-role="ask-progress">' + esc(askBusyCopy(askSecs())) + '</p>' : '') +
       (a.message ? '<p class="mm-muted" role="status">' + esc(a.message) + '</p>' : '') +

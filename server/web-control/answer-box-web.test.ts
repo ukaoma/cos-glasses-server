@@ -446,7 +446,9 @@ describe('Answer on a Reply ready row', () => {
     // The phone composer finds the box by these (prefix rr): one box at a time keeps them unique.
     expect(f.id).toBe('rr-form')
     expect(f.innerHTML).toContain('id="rr-input"')
-    expect(f.innerHTML).toContain('<button type="submit" class="cx-btn" id="rr-send" data-rr-send>')
+    // 7.0.115: one pill row (panes/composer.css): Close as a small x, Send round, its word its name.
+    expect(f.innerHTML).toContain('<button type="submit" class="cx-btn cmp-go" id="rr-send" data-rr-send>')
+    expect(f.innerHTML).not.toContain('Hide keyboard')
     expect(f.innerHTML).toContain('placeholder="Message this session"')
     // No prefill and no chips: nothing of the reply's text is in the box.
     expect(f.innerHTML).not.toContain('Publish 7.0.53')

@@ -107,7 +107,7 @@
   // back off, quietly: its popstate is ours, and the wait lapses after POP_WAIT_MS so a later real Back is never eaten.
   var ownPops = 0, POP_WAIT_MS = 700;
   function pushEntry(v) {
-    try { history.pushState(Object.assign({}, history.state || {}, { cosImageViewer: 1 }), ''); v.pushed = true; } catch (_e) { v.pushed = false; }
+    try { history.pushState(Object.assign({}, history.state || {}, { cosImageViewer: 1 }), ''); v.pushed = true; seenState(); } catch (_e) { v.pushed = false; }
   }
   function dropEntry() {
     ownPops++;
@@ -116,11 +116,26 @@
   }
   // Another popstate listener (Today's sheet) may run before or after this one, so the event is marked as well.
   function mark(e) { try { if (e) e.__cosImagePop = true; } catch (_e) { /* a frozen event: popIsMine still sees the state */ } }
+  // 7.0.115 (Codex): an entry this viewer left behind (Forward after it closed, or Back onto one) is skipped in the
+  // direction of travel: from the entry it was pushed over (the same state but the mark) it is a Forward, else a Back.
+  function staleEntry(e) { return !viewer && !!(e && e.state && e.state.cosImageViewer); }
+  function baseOf(st) { var o = Object.assign({}, st || {}); delete o.cosImageViewer; return JSON.stringify(o); }
+  var prevState = (function () { try { return history.state; } catch (_e) { return null; } })();
+  function seenState() { try { prevState = history.state; } catch (_e) { /* keep the last */ } }
+  window.addEventListener('hashchange', seenState);
   window.addEventListener('popstate', function (e) {
-    if (ownPops > 0) { ownPops--; mark(e); return; }
-    if (viewer && viewer.pushed) { viewer.pushed = false; mark(e); closeViewer(); }
+    var from = prevState;
+    if (ownPops > 0) { ownPops--; mark(e); seenState(); return; }
+    if (viewer && viewer.pushed) { viewer.pushed = false; mark(e); closeViewer(); seenState(); return; }
+    if (staleEntry(e)) {
+      var forward = !!from && !from.cosImageViewer && baseOf(from) === baseOf(e.state);
+      mark(e); ownPops++; setTimeout(function () { if (ownPops > 0) ownPops--; }, POP_WAIT_MS);
+      try { if (forward) history.forward(); else history.back(); } catch (_e) { ownPops--; }
+      return;
+    }
+    seenState();
   });
-  function popIsMine(e) { return !!(e && e.__cosImagePop) || ownPops > 0 || !!(viewer && viewer.pushed); }
+  function popIsMine(e) { return !!(e && e.__cosImagePop) || ownPops > 0 || !!(viewer && viewer.pushed) || staleEntry(e); }
   // The scroll spots under the opener: the page and every scrolled box it sits in (Today's sheet body).
   function scrollSpots(el) {
     var out = { x: window.scrollX || 0, y: window.scrollY || 0, boxes: [] };

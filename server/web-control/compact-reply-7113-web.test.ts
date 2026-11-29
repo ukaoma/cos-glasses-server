@@ -140,7 +140,7 @@ function viewer(nImages: number) {
     const img = new N('img', doc); img.src = 'blob:thumb' + i; t.children.push(img); triggers.push(t)
   }
   const win: any = { listeners: {} as Record<string, Array<(e: any) => void>>, addEventListener(t: string, f: any) { (this.listeners[t] ??= []).push(f) }, COSWeb: {} }
-  const history: any = { length: 5, state: { cosNav: 1 }, pushState(s: unknown) { this.length++; this.state = s }, back() { this.length--; this.state = { cosNav: 1 }; queueMicrotask(() => (win.listeners.popstate || []).forEach((f: any) => f({ state: this.state }))) } }
+  const history: any = { length: 5, state: { cosNav: 1 }, forwards: 0, pushState(s: unknown) { this.length++; this.state = s }, back() { this.length--; this.state = { cosNav: 1 }; queueMicrotask(() => (win.listeners.popstate || []).forEach((f: any) => f({ state: this.state }))) }, forward() { this.forwards++ } }
   const W: any = win.COSWeb
   const src = fnOf(CHAT, 'wireImagePreview')
   // eslint-disable-next-line no-new-func
@@ -235,9 +235,15 @@ describe('draft photos: thumbnails above the field, the viewer steps through the
     expect(v.W.imageDialogPop(e), 'Ask\'s and Today\'s listeners leave it alone').toBe(true)
     v.forward(e)
     expect([e.__cosImagePop, v.dialog.open], 'marked, nothing reopened').toEqual([true, false])
-    await Promise.resolve()
-    expect(v.history.length, 'stepped back over it').toBe(len)
+    // 7.0.115 (Codex): it came from the entry under it (a Forward), so it goes on forward, never back (no bounce).
+    expect([v.history.forwards, v.history.length], 'skipped forward').toEqual([1, len + 1])
     expect(v.W.imageDialogOpen()).toBe(false)
+    // Back onto it from a newer page (anything but the entry under it) skips back.
+    const b: any = { state: { cosNav: 1, cosImageDialog: 1 } }
+    v.history.state = { cosNav: 2 }; v.hashchange()   // a newer page, reached after the viewer closed
+    v.back(b)
+    await Promise.resolve()
+    expect([b.__cosImagePop, v.history.forwards], 'marked, and not forward').toEqual([true, 1])
   })
   it('7.0.114 (Codex): a viewer entry is an overlay for the nav trail, and a reload steps back over one before restoring', () => {
     expect(APP).toContain('function navOverlay(st) { return !!(st && (st.cosImageViewer || st.cosImageDialog || st.cosTodayOverlay)); }')

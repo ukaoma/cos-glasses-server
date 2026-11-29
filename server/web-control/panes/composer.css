@@ -1,0 +1,78 @@
+/* COS Control Web, 7.0.115: one pill row for every composer (Miles 16:4x, "roll all of these into a future 115"; the
+   Sessions reply box of 7.0.113 and 7.0.114, reply-box-preview.html). A composer opts in with classes, its markup and every
+   send, queue, passkey and drop path unchanged:
+     :is(form, div).cmp-shell            the rounded field (radius 26), one row: what is inside lays out left to right
+     .cmp-row                 a wrapper the row looks through (display: contents)
+     .cmp-field               the words: the field itself, borderless inside the pill
+     .cc-attach (inside)      the camera and the clip, plain 44 px icons at the start (the camera folds into the picker
+                              below 600 px, where iOS's own picker offers it)
+     .cmp-icon                a secondary action as a small 44 px icon; its word stays its accessible name
+     .cmp-go                  the one round primary button; its icon follows its word (app.js sendActSync: arrow, queue)
+     .cmp-wide                anything that belongs on its own line under the row (notes, menus, the hint)
+   Loaded last of the panes' stylesheets, so these rules win over each composer's own older layout. No Hide keyboard
+   anywhere: iOS draws its own done check above the keyboard, and a tap outside still dismisses. */
+:is(form, div).cmp-shell {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px; padding: 5px; margin-top: 8px;
+  border: 1px solid var(--btn-border); border-radius: 26px; background: var(--panel); box-shadow: none;
+}
+:is(form, div).cmp-shell:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--btn-border)); }
+:is(form, div).cmp-shell .cmp-row { display: contents; }
+:is(form, div).cmp-shell > :is(.cc-chips, .att-files, .cmp-wide, .cc-foot, .cc-note, .pa-note, .status-line, label.cmp-label) { flex: 1 1 100%; order: 0; min-width: 0; }
+:is(form, div).cmp-shell .cmp-field {
+  order: 2; flex: 1 1 0; width: 0; min-width: 0; min-height: 44px; max-height: 140px; margin: 0; padding: 11px 8px;
+  border: 0; border-radius: 20px; background: transparent; box-shadow: none; outline: none; resize: none;
+  font-size: var(--composer-field-size, 16px); line-height: 1.4;
+}
+:is(form, div).cmp-shell .cmp-field:focus-visible { outline: none; }
+:is(form, div).cmp-shell :is(.cc-attach, .cc-camera) {
+  order: 1; flex: none; display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0;
+  border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: var(--sub);
+}
+@media (max-width: 599px) { :is(form, div).cmp-shell .cc-camera { display: none; } }
+:is(form, div).cmp-shell .cmp-icon {
+  order: 3; flex: none; position: relative; display: inline-grid; place-items: center; width: 44px; height: 44px; min-height: 44px;
+  min-width: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; box-shadow: none;
+  color: transparent; font-size: 0; line-height: 0; text-decoration: none;
+}
+:is(form, div).cmp-shell .cmp-icon::before { content: ''; width: 22px; height: 22px; background: var(--sub); -webkit-mask: var(--cmp-glyph) center / contain no-repeat; mask: var(--cmp-glyph) center / contain no-repeat; }
+:is(form, div).cmp-shell .cmp-icon:disabled { opacity: 0.45; }
+:is(form, div).cmp-shell .cmp-icon[aria-expanded='true']::before { background: var(--accent); }
+:is(form, div).cmp-shell .cmp-go {
+  order: 4; flex: none; position: relative; width: 44px; height: 44px; min-height: 44px; min-width: 0; padding: 0; margin: 0;
+  border: 0; border-radius: 50%; background: var(--accent); box-shadow: none;
+  color: transparent; font-size: 0; line-height: 0;
+}
+:is(form, div).cmp-shell .cmp-go::before { content: ''; position: absolute; inset: 0; margin: auto; width: 22px; height: 22px; background: var(--on-accent); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V6M6.5 11.5 12 6l5.5 5.5'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V6M6.5 11.5 12 6l5.5 5.5'/%3E%3C/svg%3E") center / contain no-repeat; }
+:is(form, div).cmp-shell .cmp-go[data-act='queue']::before { -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8h14M5 12h14M5 16h9'/%3E%3Cpath d='M17 15l3 2-3 2'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8h14M5 12h14M5 16h9'/%3E%3Cpath d='M17 15l3 2-3 2'/%3E%3C/svg%3E") center / contain no-repeat; }
+:is(form, div).cmp-shell .cmp-go.cmp-plus::before { -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E") center / contain no-repeat; }
+:is(form, div).cmp-shell .cmp-go:disabled { opacity: 0.5; }
+:is(form, div).cmp-shell .cmp-go:focus-visible { outline: 2px solid var(--on-accent); outline-offset: -4px; }
+:is(form, div).cmp-shell .cmp-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+:is(form, div).cmp-shell > select.cmp-pick, :is(form, div).cmp-shell .cmp-row > select.cmp-pick { order: 3; flex: none; max-width: 40%; min-height: 44px; border: 0; background-color: transparent; box-shadow: none; color: var(--sub); }
+/* The glyphs. */
+.cmp-i-drop { --cmp-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v10M8 10l4 4 4-4'/%3E%3Cpath d='M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3'/%3E%3C/svg%3E"); }
+.cmp-i-tune { --cmp-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h10M18 7h2M4 17h4M12 17h8'/%3E%3Ccircle cx='16' cy='7' r='2'/%3E%3Ccircle cx='10' cy='17' r='2'/%3E%3C/svg%3E"); }
+.cmp-i-x { --cmp-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E"); }
+:is(form, div).cmp-shell .keyboard-dismiss { display: none !important; }
+/* Messages: Model and Effort sit behind the one tune icon (cc-me, data-cos="menus"), with the drop hint. */
+:is(form, div).cmp-shell.cc-composer .cc-me { display: inline-grid; }
+:is(form, div).cmp-shell.cc-composer:not(.menus-open) > .cc-foot { display: none; }
+:is(form, div).cmp-shell.cc-composer > .cc-foot { order: 5; padding: 4px 6px 2px; }
+/* A close as an x in a sheet's corner (the Ask sheet's Cancel, Start a session's Cancel): a 44 px icon, its word its name. */
+.cmp-close { position: relative; display: inline-grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: transparent; font-size: 0; line-height: 0; flex: none; }
+.cmp-close::before { content: ''; width: 20px; height: 20px; background: var(--ink); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat; }
+.cmp-close:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+:is(form, div).cmp-shell > label.cmp-wrap { display: contents; }
+:is(form, div).cmp-shell > label.cmp-wrap > span, :is(form, div).cmp-shell .cmp-wide, :is(form, div).cmp-shell > ul { flex: 1 1 100%; order: 0; padding: 4px 8px 0; }
+:is(form, div).cmp-shell .cmp-row > :not(.cmp-go):not(.cmp-icon):not(.pa-go):not(.cc-attach):not(.cc-camera):not(label):not(select) { order: 3; }
+/* The phone's passkey send in a pill, where it shows (not over a request card): a 44 px key in the accent, its words its name. */
+:is(form, div).cmp-shell:not(.pa-req) .pa-go { order: 3; position: relative; flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; border: 0; border-radius: 50%; background: transparent; color: var(--accent); }
+:is(form, div).cmp-shell:not(.pa-req) .pa-go > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+:is(form, div).cmp-shell:not(.pa-req) .pa-go .pa-key { display: block; width: 22px; height: 22px; }
+:is(form, div).cmp-shell.pa-req .pa-go { order: 3; }
+:is(form, div).cmp-shell[hidden] { display: none; }
+/* A label with an icon and a word (Add file): the icon at the start, the word its name. */
+:is(form, div).cmp-shell .cc-attach > span:not(.sr-only) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+:is(form, div).cmp-shell .cmp-gap { display: none; }
+.session-start-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.session-start-head h2 { margin: 0; }

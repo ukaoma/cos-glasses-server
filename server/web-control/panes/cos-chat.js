@@ -379,16 +379,17 @@
   function composerHtml(k, o) {
     var drop = !!o.drop;
     var hint = keyboardFirst() ? (drop ? 'Return asks. Option-Return drops. Shift-Return starts a new line.' : 'Return asks. Shift-Return starts a new line.') : '';
-    return '<form class="cc-composer" data-cos-form="' + esc(k.name) + '" autocomplete="off">' +
+    return '<form class="cc-composer cmp-shell" data-cos-form="' + esc(k.name) + '" autocomplete="off">' +
       '<div class="cc-chips hidden" data-cos-chips></div>' +
-      '<textarea class="field cc-input" id="' + esc(k.inputId) + '" rows="1" maxlength="2000" placeholder="' + esc(o.placeholder) + '" aria-label="' + esc(o.label) + '"></textarea>' +
-      '<div class="cc-buttons">' +
-        '<button type="button" class="keyboard-dismiss" data-hide-keyboard>Hide keyboard</button>' +
+      '<textarea class="field cc-input cmp-field" id="' + esc(k.inputId) + '" rows="1" maxlength="2000" placeholder="' + esc(o.placeholder) + '" aria-label="' + esc(o.label) + '"></textarea>' +
+      // 7.0.115: one pill row (panes/composer.css): camera and clip at its start, Drop and Model and Effort as small icons,
+      // one round Ask; no Hide keyboard.
+      '<div class="cc-buttons cmp-row">' +
         cameraHtml('data-cos-file') + clipHtml('data-cos-file') +
         // 7.0.53 focus mode: Model and Effort fold into this one line (shown only in focus; app.css). A tap opens them.
-        (k === CHAT ? '<button type="button" class="link-btn cc-me" data-cos="menus" aria-expanded="false">' + esc(meLabel()) + '</button>' : '') +
-        '<button type="button" class="cx-btn primary cc-ask" data-cos="ask">Ask</button>' +
-        (drop ? '<button type="button" class="cx-btn cc-drop" data-cos="drop">Drop</button>' : '') + '</div>' +
+        (drop ? '<button type="button" class="cx-btn cc-drop cmp-icon cmp-i-drop" data-cos="drop" aria-label="Drop">Drop</button>' : '') +
+        (k === CHAT ? '<button type="button" class="link-btn cc-me cmp-icon cmp-i-tune" data-cos="menus" aria-expanded="false">' + esc(meLabel()) + '</button>' : '') +
+        '<button type="button" class="cx-btn primary cc-ask cmp-go" data-cos="ask">Ask</button>' + '</div>' +
       '<div class="cc-foot"><span class="cc-menus" data-cos-model-slot>' + (C.models ? modelMenuHtml() : '') + '</span>' +
         (hint || drop ? '<span class="cc-hint">' + esc(hint + (drop ? (hint ? ' ' : '') + 'A drop never sends anything to anyone.' : '')) + '</span>' : '') + '</div>' +
       '<p class="cc-note hidden" data-cos-note role="status"></p>' +
@@ -895,17 +896,17 @@
   function rrAnswerNode(g) {
     var id = 'rr-a-' + rrSafeKey(g.key).replace(/[^a-z0-9]/gi, '-');
     var f = document.createElement('form');
-    f.className = 'rr-answer';
+    f.className = 'rr-answer cmp-shell';   // 7.0.115: one pill row, no Hide keyboard
     // One box at a time, so these ids are unique: the phone composer finds the box by them (prefix 'rr').
     f.id = 'rr-form';
     f.setAttribute('data-cos-rr-answer', g.key);
-    f.innerHTML = '<p class="rr-to" id="' + id + '-to">To <strong><bdi>' + esc(rrTitle(g)) + '</bdi></strong>, ' + esc(RR_WHO[g.provider]) + ', <span class="rr-id">' + esc(String(g.id).slice(0, 8)) + '</span></p>' +
-      '<textarea class="rr-input" id="rr-input" rows="2" data-cos-rr-input="' + esc(g.key) + '" aria-labelledby="' + id + '-to" placeholder="' + esc(RR_PLACEHOLDER) + '"></textarea>' +
-      '<p class="rr-caution hidden" data-rr-caution></p>' +
-      '<div class="rr-verdict" data-rr-verdict></div>' +
-      '<p class="rr-note" data-rr-note role="status" aria-live="polite"></p>' +
-      '<div class="rr-answer-actions"><button type="button" class="keyboard-dismiss" data-hide-keyboard>Hide keyboard</button><button type="submit" class="cx-btn" id="rr-send" data-rr-send>' + esc(RR_SEND) + '</button>' +
-      '<button type="button" class="link-btn" data-cos="rr-answer-close" data-rr="' + esc(g.key) + '">Close</button></div>';
+    f.innerHTML = '<p class="rr-to cmp-wide" id="' + id + '-to">To <strong><bdi>' + esc(rrTitle(g)) + '</bdi></strong>, ' + esc(RR_WHO[g.provider]) + ', <span class="rr-id">' + esc(String(g.id).slice(0, 8)) + '</span></p>' +
+      '<textarea class="rr-input cmp-field" id="rr-input" rows="2" data-cos-rr-input="' + esc(g.key) + '" aria-labelledby="' + id + '-to" placeholder="' + esc(RR_PLACEHOLDER) + '"></textarea>' +
+      '<p class="rr-caution hidden cmp-wide" data-rr-caution></p>' +
+      '<div class="rr-verdict cmp-wide" data-rr-verdict></div>' +
+      '<p class="rr-note cmp-wide" data-rr-note role="status" aria-live="polite"></p>' +
+      '<div class="rr-answer-actions cmp-row"><button type="button" class="link-btn cmp-icon cmp-i-x" data-cos="rr-answer-close" data-rr="' + esc(g.key) + '" aria-label="Close">Close</button>' +
+      '<button type="submit" class="cx-btn cmp-go" id="rr-send" data-rr-send>' + esc(RR_SEND) + '</button></div>';
     var box = f.querySelector('[data-cos-rr-input]');
     if (box) box.value = C.ansDraft[g.key] || '';
     return f;
@@ -1313,7 +1314,7 @@
       (a.error ? '<p class="cc-fine warn">' + esc(a.error) + '</p>' : '') +
       (a.againError ? '<p class="cc-fine warn">' + esc(a.againError) + '</p>' : '') +
       '<div class="cc-acts" data-ask-acts>' + acts + '</div>' +
-      (a.steering ? '<form class="cc-steer" data-cos-steer="' + a.cid + '"><input class="field" type="text" maxlength="2000" placeholder="Steer the answer" aria-label="Steer the answer"><button type="submit" class="cx-btn">Send</button></form>' : '') +
+      (a.steering ? '<form class="cc-steer cmp-shell" data-cos-steer="' + a.cid + '"><input class="field cmp-field" type="text" maxlength="2000" placeholder="Steer the answer" aria-label="Steer the answer"><button type="submit" class="cx-btn cmp-go">Send</button></form>' : '') +
       '</div></div>';
   }
   function paintFeed(stick) {
@@ -1687,10 +1688,23 @@
     // 7.0.114 (Codex): an entry of the viewer's with no viewer open (Forward after it closed, or Back onto one left behind)
     // is stale: it is skipped, one more step back, and that pop is the viewer's too, so no sheet or route acts on it.
     function stale(e) { return !dialog.open && !!(e && e.state && e.state.cosImageDialog); }
+    // 7.0.115 (Codex): skip a stale entry in the direction of travel. The entry the viewer pushed copies the one under it
+    // (plus cosImageDialog), so landing on it from that entry is a Forward (go on forward); from anywhere else, a Back.
+    function baseOf(st) { var o = Object.assign({}, st || {}); delete o.cosImageDialog; return JSON.stringify(o); }
+    hist.prev = (function () { try { return history.state; } catch (_e) { return null; } })();
+    function seen() { try { hist.prev = history.state; } catch (_e) { /* keep the last */ } }
+    window.addEventListener('hashchange', seen);
     window.addEventListener('popstate', function (e) {
-      if (hist.own > 0) { hist.own--; popMark(e); return; }
-      if (dialog.open && hist.pushed) { hist.pushed = false; popMark(e); dialog.close(); return; }
-      if (stale(e)) { popMark(e); hist.own++; setTimeout(function () { if (hist.own > 0) hist.own--; }, POP_WAIT_MS); try { history.back(); } catch (_e) { hist.own--; } }
+      var from = hist.prev;
+      if (hist.own > 0) { hist.own--; popMark(e); seen(); return; }
+      if (dialog.open && hist.pushed) { hist.pushed = false; popMark(e); dialog.close(); seen(); return; }
+      if (stale(e)) {
+        var forward = !!from && !from.cosImageDialog && baseOf(from) === baseOf(e.state);
+        popMark(e); hist.own++; setTimeout(function () { if (hist.own > 0) hist.own--; }, POP_WAIT_MS);
+        try { if (forward) history.forward(); else history.back(); } catch (_e) { hist.own--; }
+        return;
+      }
+      seen();
     });
     W.imageDialogPop = function (e) { return !!(e && e.__cosImagePop) || hist.own > 0 || (dialog.open && hist.pushed) || stale(e); };
     W.imageDialogOpen = function () { return !!dialog.open; };
@@ -1753,7 +1767,7 @@
       opener = button;
       chipId = chip && chip.getAttribute('data-chip');
       dialog.showModal(); stripPaint(); show(buttons.indexOf(button));
-      try { history.pushState(Object.assign({}, history.state || {}, { cosImageDialog: 1 }), ''); hist.pushed = true; } catch (_e) { hist.pushed = false; }
+      try { history.pushState(Object.assign({}, history.state || {}, { cosImageDialog: 1 }), ''); hist.pushed = true; seen(); } catch (_e) { hist.pushed = false; }
     });
     previous.onclick = function () { show(index - 1); };
     next.onclick = function () { show(index + 1); };
@@ -2903,7 +2917,7 @@
       // 7.0.30 item 2 (Anand: "the reply box stays at the bottom"): the box sits OUTSIDE the section, as a child of the
       // reader's column, so the composer's own sticky rule keeps it at the bottom of the screen while he reads the
       // message above (a sticky box cannot leave its parent, and the section is only at the end of the page).
-      composerHtml(k, { drop: false, placeholder: label, label: label }).replace('class="cc-composer"', 'class="cc-composer cx-reply-form"');
+      composerHtml(k, { drop: false, placeholder: label, label: label }).replace('class="cc-composer cmp-shell"', 'class="cc-composer cmp-shell cx-reply-form"');
   }
   function replyFeedHtml(key) {
     return C.asks.filter(function (a) { return a.replyKey === replyName(key); }).map(function (a) { return askHtml(a, false); }).join('');
@@ -3570,12 +3584,13 @@
         '<span class="cc-prep-head-acts"><button type="button" class="mt-link" data-cos="prep-archive">Archive this prep</button>' +
         '<button type="button" class="mt-link" data-cos="prep-close">Close</button></span></div>' +
       '<p class="mt-ask-line">' + esc(prepHeadLine(p)) + '</p>' +
-      '<form class="mt-composer cc-prep-form" data-cos-prep-form autocomplete="off">' +
-        '<textarea class="field" rows="3" data-cos-prep-steer maxlength="' + prepChars() + '" placeholder="What should this prep focus on?" aria-label="What should this prep focus on?">' + esc(p.steer) + '</textarea></form>' +
-      '<div class="cc-prep-acts"><span class="mt-muted cc-prep-count" data-prep-count>' + esc(prepCountText(p)) + '</span>' +
-        '<label class="cx-btn quiet mt-addfile cc-prep-add" title="Add a screenshot or files to this prep">' + '<svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg><span>Add file</span>' +
+      '<form class="mt-composer cc-prep-form cmp-shell" data-cos-prep-form autocomplete="off">' +
+        '<textarea class="field cmp-field" rows="3" data-cos-prep-steer maxlength="' + prepChars() + '" placeholder="What should this prep focus on?" aria-label="What should this prep focus on?">' + esc(p.steer) + '</textarea>' +
+      // 7.0.115: the actions join the box's pill row (Add file as the clip, Prep me round); the count sits above it.
+      '<div class="cc-prep-acts cmp-row"><span class="mt-muted cc-prep-count cmp-wide" data-prep-count>' + esc(prepCountText(p)) + '</span>' +
+        '<label class="cx-btn quiet mt-addfile cc-prep-add cc-attach" title="Add a screenshot or files to this prep">' + '<svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg><span>Add file</span>' +
           '<input type="file" class="cc-file" multiple accept="' + PREP_ACCEPT + '" data-cos-prep-file aria-label="Add files to this prep"></label>' +
-        '<button type="button" class="cx-btn primary" data-cos="prep-run">' + esc(prepRunLabel(p)) + '</button></div>' +
+        '<button type="button" class="cx-btn primary cmp-go" data-cos="prep-run">' + esc(prepRunLabel(p)) + '</button></div></form>' +
       '<p class="' + (p.warn ? 'mt-amber-line' : 'mt-muted') + ' cc-prep-note" data-prep-note role="status"' + (p.note ? '' : ' hidden') + '>' + esc(p.note) +
         (p.signedOut ? ' <button type="button" class="link-btn cc-text-btn" data-cos="sign-in">Sign in again</button>' : '') + '</p>' +
       // The box and Prep me first, so both show as soon as it opens; the files list under them grows downward.

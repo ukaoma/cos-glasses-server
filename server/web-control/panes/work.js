@@ -666,13 +666,13 @@
     if (!S.captureOpen) return '';
     var names = domainNames();
     var ok = S.captureText.trim() && names.indexOf(S.captureDomain) >= 0 && !S.captureBusy;
-    return '<form class="wk-capture" data-wk-form="capture">' +
-      '<input class="field" id="wk-capture-text" type="text" placeholder="What needs to be done?" value="' + esc(S.captureText) + '" autocomplete="off" enterkeyhint="done"' + (S.captureBusy ? ' disabled' : '') + '>' +
-      '<div class="wk-capture-row">' + (S.caps.workBatch === 1 ? '<button type="button" class="wk-text-btn" data-wk="tab" data-tab="waiting">Waiting on / Dropped</button>' : '') +
-      '<select class="field" id="wk-capture-domain" aria-label="Domain"' + (S.captureBusy ? ' disabled' : '') + '><option value=""' + (S.captureDomain ? '' : ' selected') + ' disabled>Choose domain</option>' +
+    return '<form class="wk-capture cmp-shell" data-wk-form="capture">' +
+      '<input class="field cmp-field" id="wk-capture-text" type="text" placeholder="What needs to be done?" value="' + esc(S.captureText) + '" autocomplete="off" enterkeyhint="done"' + (S.captureBusy ? ' disabled' : '') + '>' +
+      '<div class="wk-capture-row cmp-row">' + (S.caps.workBatch === 1 ? '<button type="button" class="wk-text-btn cmp-wide" data-wk="tab" data-tab="waiting">Waiting on / Dropped</button>' : '') +
+      '<select class="field cmp-pick" id="wk-capture-domain" aria-label="Domain"' + (S.captureBusy ? ' disabled' : '') + '><option value=""' + (S.captureDomain ? '' : ' selected') + ' disabled>Choose domain</option>' +
       names.map(function (d) { return '<option value="' + esc(d) + '"' + (d === S.captureDomain ? ' selected' : '') + '>' + esc(domainName(d)) + '</option>'; }).join('') + '</select>' +
-      '<button type="submit" class="cx-btn primary"' + (ok ? '' : ' disabled') + '>' + (S.captureBusy ? 'Adding…' : 'Capture') + '</button></div>' +
-      (S.captureError ? '<p class="wk-error">' + esc(S.captureError) + '</p>' : '') + '</form>';
+      '<button type="submit" class="cx-btn primary cmp-go cmp-plus"' + (ok ? '' : ' disabled') + '>' + (S.captureBusy ? 'Adding…' : 'Capture') + '</button></div>' +
+      (S.captureError ? '<p class="wk-error cmp-wide">' + esc(S.captureError) + '</p>' : '') + '</form>';
   }
   function notices() {
     var out = '';
@@ -1125,12 +1125,12 @@
     }
     if (!r.open) return '<button type="button" class="cx-btn quiet" data-wk="reply-open" data-id="' + esc(it.id) + '">Not done yet</button>';
     var limit = r.text.trim().length > 2000;
-    return '<div class="wk-reply"><label class="wk-field"><span class="wk-label">' + (intent === 'reply' ? 'Your answer' : 'What’s missing?') + '</span>' +
-      '<textarea class="field" rows="3" data-wk-reply="' + esc(it.id) + '" maxlength="2000"' + (r.sending ? ' disabled' : '') + '>' + esc(r.text) + '</textarea></label>' +
-      '<p class="wk-small wk-muted">' + esc('Continues “' + title + '” with this note.') + '</p>' +
-      (r.error ? '<p class="wk-error">' + esc(r.error) + '</p>' : '') +
-      '<div class="wk-row">' + (intent === 'notDone' ? '<button type="button" class="wk-text-btn" data-wk="reply-cancel" data-id="' + esc(it.id) + '">Cancel</button>' : '') +
-      '<button type="button" class="cx-btn primary" data-wk="reply-send" data-id="' + esc(it.id) + '" data-intent="' + intent + '"' + (!r.text.trim() || limit || r.sending ? ' disabled' : '') + '>' +
+    return '<div class="wk-reply cmp-shell"><label class="wk-field cmp-wrap"><span class="wk-label">' + (intent === 'reply' ? 'Your answer' : 'What’s missing?') + '</span>' +
+      '<textarea class="field cmp-field" rows="3" data-wk-reply="' + esc(it.id) + '" maxlength="2000"' + (r.sending ? ' disabled' : '') + '>' + esc(r.text) + '</textarea></label>' +
+      '<p class="wk-small wk-muted cmp-wide">' + esc('Continues “' + title + '” with this note.') + '</p>' +
+      (r.error ? '<p class="wk-error cmp-wide">' + esc(r.error) + '</p>' : '') +
+      '<div class="wk-row cmp-row">' + (intent === 'notDone' ? '<button type="button" class="wk-text-btn cmp-icon cmp-i-x" data-wk="reply-cancel" data-id="' + esc(it.id) + '" aria-label="Cancel">Cancel</button>' : '') +
+      '<button type="button" class="cx-btn primary cmp-go" data-wk="reply-send" data-id="' + esc(it.id) + '" data-intent="' + intent + '"' + (!r.text.trim() || limit || r.sending ? ' disabled' : '') + '>' +
       esc(r.sending ? 'Sending…' : intent === 'reply' ? 'Send' : 'Send back') + '</button></div></div>';
   }
   function sendReply(it, intent) {
@@ -2105,11 +2105,11 @@
       '<div class="wk-cmp-status" id="wk-cmp-status" aria-live="polite"></div>' +
       '<p class="wk-small wk-cmp-files"><strong>Files to send.</strong> COS Control attaches this card’s files and the files from its linked meetings on your Mac when it sends. Add or remove them on this card in COS Control.</p>' +
       '<div class="wk-cmp-picks" id="wk-cmp-picks"></div>' +
-      '<textarea id="wk-chat-text" class="field wk-cmp-text" rows="3" aria-label="Message this task" aria-describedby="wk-cmp-count" placeholder="Describe the outcome you want" autocomplete="off" autocapitalize="sentences" spellcheck="true" enterkeyhint="enter">' + esc(c.draft) + '</textarea>' +
-      '<div class="wk-cmp-actions" id="wk-cmp-actions"><span class="wk-mono wk-cmp-count" id="wk-cmp-count"></span>' +
-      '<span class="wk-small wk-muted wk-cmp-size" id="wk-cmp-size"></span>' +
-      (fine ? '<span class="wk-fine wk-cmp-hint">' + (mac ? '⌘' : 'Ctrl') + ' Return to plan · Return adds a line</span>' : '') +
-      '<button type="button" class="cx-btn primary wk-cmp-plan" id="wk-cmp-plan" data-wk="chat-plan">Plan</button></div></div>';
+      '<div class="wk-cmp-shell cmp-shell"><textarea id="wk-chat-text" class="field wk-cmp-text cmp-field" rows="3" aria-label="Message this task" aria-describedby="wk-cmp-count" placeholder="Describe the outcome you want" autocomplete="off" autocapitalize="sentences" spellcheck="true" enterkeyhint="enter">' + esc(c.draft) + '</textarea>' +
+      '<div class="wk-cmp-actions cmp-row" id="wk-cmp-actions"><span class="wk-mono wk-cmp-count cmp-wide" id="wk-cmp-count"></span>' +
+      '<span class="wk-small wk-muted wk-cmp-size cmp-wide" id="wk-cmp-size"></span>' +
+      (fine ? '<span class="wk-fine wk-cmp-hint cmp-wide">' + (mac ? '⌘' : 'Ctrl') + ' Return to plan · Return adds a line</span>' : '') +
+      '<button type="button" class="cx-btn primary wk-cmp-plan cmp-go" id="wk-cmp-plan" data-wk="chat-plan">Plan</button></div></div></div>';
   }
   function chatPicksHtml() {
     var caps = S.chatCaps || {}, p = chatPlanner(), e = chatEffort();

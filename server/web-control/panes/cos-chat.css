@@ -258,7 +258,7 @@ html.kb-up .cc-kb .cc-model .field { width: 100%; }
 
 .sx-photo-card { position: relative; }
 .sx-photo-card .sx-video-play { position: absolute; left: 32px; display: grid; place-items: center; width: 23px; height: 23px; border-radius: 50%; background: var(--ink); color: var(--panel); font-size: 12px; }
-#attachment-video-full:not([hidden]) { display: block; width: 100%; max-height: min(68dvh, var(--vv-h, 68vh)); }
+#attachment-video-full:not([hidden]) { display: block; width: 100%; max-height: min(68dvh, var(--vv-h, 68vh), max(100px, calc(min(90dvh, var(--vv-h, 90dvh)) - 76px - var(--attachment-image-controls, 0px)))); }   /* 7.0.115: the arrows and the strip stay in view */
 
 /* What went with an Ask: the photo itself, or the file's kind and name. */
 .cc-sent-atts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 6px; max-width: min(80%, 560px); }

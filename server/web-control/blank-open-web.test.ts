@@ -64,7 +64,7 @@ function boot(opts: { store?: Record<string, string>; readyState?: string; sourc
 
 describe('B: the stylesheets do not hold the first paint, and boot waits for them', () => {
   it('index.html: the list is quoted and absolute (the server stamps each ?v=), before theme.js; the noscript copy is the same list', () => {
-    expect(STYLES).toHaveLength(10)
+    expect(STYLES).toHaveLength(11)   // 7.0.115: panes/composer.css, the shared pill row, last
     expect(STYLES.every(s => s.startsWith('/control/') && s.endsWith('.css'))).toBe(true)
     expect(HTML.indexOf('id="boot-styles"')).toBeLessThan(HTML.indexOf('<script src="/control/theme.js"></script>'))
     const nos = /<noscript>([\s\S]*?)<\/noscript>/.exec(HTML.slice(0, HTML.indexOf('</head>')))![1]!

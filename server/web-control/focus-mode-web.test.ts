@@ -170,7 +170,8 @@ function chat(o: { models?: Array<{ value: string; label: string; available: boo
 describe('the composer in focus: Model and Effort folded into one line', () => {
   it('the line is in the chat composer only, after the clip and before Ask, and says what is chosen', () => {
     const src = CHAT.slice(CHAT.indexOf('  function composerHtml(k, o) {'), CHAT.indexOf('  function hydrate(k) {'))
-    expect(src).toContain("(k === CHAT ? '<button type=\"button\" class=\"link-btn cc-me\" data-cos=\"menus\" aria-expanded=\"false\">' + esc(meLabel()) + '</button>' : '')")
+    // 7.0.115: the same control, now the pill row's small tune icon (its words stay its name).
+    expect(src).toContain("(k === CHAT ? '<button type=\"button\" class=\"link-btn cc-me cmp-icon cmp-i-tune\" data-cos=\"menus\" aria-expanded=\"false\">' + esc(meLabel()) + '</button>' : '')")
     expect(src.indexOf("clipHtml('data-cos-file')")).toBeLessThan(src.indexOf('cc-me'))
     expect(src.indexOf('cc-me')).toBeLessThan(src.indexOf('cc-ask'))
     const me = (o: Parameters<typeof chat>[0]) => {

@@ -931,11 +931,14 @@ html.nav-back-off #nav-back { display: none; }
     border: 1px solid var(--btn-border); border-radius: 12px; background: var(--rail); color: var(--ink);
   }
   html.short-screen .rail-act .icon { width: 22px; height: 22px; stroke-width: 2; }
+  html.short-screen .rail-pane-acts:not([hidden]) { display: contents; }   /* 7.0.115: its buttons are the rail's own .rail-act */
   html.short-screen .rail-act:active { background: var(--rail-border); }
   html.short-screen .rail-counts:not([hidden]) { display: grid; gap: 8px; margin: 0; padding: 2px 0 4px; text-align: center; }
   html.short-screen .rail-counts .rc { display: grid; gap: 0; font: 500 10.5px/1.15 var(--body); color: var(--sub); }
   html.short-screen .rail-counts b { font: 600 17px/1.1 var(--body); color: var(--ink); font-variant-numeric: tabular-nums; }
-  html.short-screen .rail-counts .rc-run b { color: var(--run-green, var(--ink)); }
+  /* 7.0.115 (Miles 16:42): the counts are the look's own text (ink for the number, --sub for the label); only need-you
+     above zero keeps its themed colour (.needs). The green belongs to the working light, not to "0 running". */
+  html.short-screen .rail-counts .rc-run b { color: var(--ink); }
   html.short-screen .rail-counts.needs .rc-need b { color: var(--hot); }
   /* With actions above it, Back is no longer the one thing at the foot: it follows them. */
   html.short-screen .rail-acts:has(> :not([hidden])) ~ .rail-back:not([hidden]) { margin-top: 6px; }

@@ -420,9 +420,9 @@
         return '<div class="cx-set-row cx-set-folder"><div class="cx-set-text"><span class="cx-set-name pf-name">' + esc(f) + '</span></div>' +
           '<button type="button" class="cx-btn quiet" data-set="pf-remove" data-index="' + i + '" aria-label="' + esc('Remove ' + f) + '">Remove</button></div>';
       }).join('') +
-      (list.length < 20 ? '<form class="cx-set-row pf-add" id="pf-add"><label class="cx-set-text" for="pf-input"><span class="cx-set-desc">Add a project folder, like ~/cos-worktrees. Not your whole home or Documents folder.</span></label>' +
-        '<span class="pf-add-line"><input id="pf-input" type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="~/cos-worktrees" aria-label="Folder to add">' +
-        '<button type="submit" class="cx-btn" data-set="pf-add">Add</button></span></form>' : '');
+      (list.length < 20 ? '<form class="cx-set-row pf-add cmp-shell" id="pf-add"><label class="cx-set-text cmp-wide" for="pf-input"><span class="cx-set-desc">Add a project folder, like ~/cos-worktrees. Not your whole home or Documents folder.</span></label>' +
+        '<span class="pf-add-line cmp-row"><input id="pf-input" class="cmp-field" type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="~/cos-worktrees" aria-label="Folder to add">' +
+        '<button type="submit" class="cx-btn cmp-go cmp-plus" data-set="pf-add">Add</button></span></form>' : '');
   }
   function savePreviewFolders(next, done) {
     api('/api/preview-folders/settings', { method: 'POST', body: { folders: next } }).then(function (v) {

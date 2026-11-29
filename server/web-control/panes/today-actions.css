@@ -210,6 +210,7 @@ html.ta-open #sq-host { display: none; }
    two chip rows with room, one with the keyboard up. */
 .ta-composer .ta-files { flex: 1 1 100%; padding: 2px 0 4px; max-height: min(30vh, 132px); overflow-y: auto; overscroll-behavior: contain; }
 .ta-layer.ta-kb .ta-composer .ta-files { max-height: 60px; }
+.ta-layer.ta-kb .ta-composer .ta-files:has(.cc-image-trigger img) { max-height: 76px; }   /* 7.0.115: a whole row of 56 px photos with their x */
 .ta-composer .ta-files.hidden { display: none; }
 .ta-clip:empty { display: none; }
 .ta-clip .cc-attach { height: 38px; width: 42px; border-radius: var(--radius-sm); }

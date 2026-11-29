@@ -993,8 +993,56 @@
     if (own.vt && own.vt.finished && own.vt.finished.then) own.vt.finished.then(own.end, own.end); else own.end();
   }
   function railShow(id, on) { var el = $(id); if (el && el.hidden === !!on) el.hidden = !on; }
+  // ── 7.0.115: the open pane's own actions, one table (Miles's 360 review: the side-rail treatment on every pane) ──
+  // Folded, at thumb height in the rail; from 600 px, in the pane's bar (#nav-pane-actions). Each entry only activates the
+  // pane's OWN control (go: a click on it; field: focus on it; focus: the focus mode's own handler), so nothing a pane
+  // does changes. Messages' bar already carries Jump to latest and Full screen (#nav-chat-actions), so only Attach is
+  // added there.
+  var RAIL_TABLE = {
+    messages: { when: function (r) { return r.args[0] === 'cos'; }, acts: [
+      { label: 'Jump to latest', icon: 'down', focus: 'newest' },
+      { label: 'Attach a file', icon: 'clip', go: '#pane-messages .cc-composer label:not(.cc-camera) [data-cos-file]', bar: true },
+      { label: 'Full screen', icon: 'expand', focus: 'toggle' }] },
+    work: { acts: [
+      { label: 'Add task', icon: 'plus', go: '[data-wk="capture-toggle"]', bar: true },
+      { label: 'Refresh work', icon: 'refresh', go: '[data-wk="refresh"]', bar: true },
+      { label: 'Filters', icon: 'filter', go: '#wk-filter-btn', bar: true }] },
+    meetings: { when: function (r) { return r.args.length > 0; }, acts: [
+      { label: 'Ask about this meeting', icon: 'ask', field: '.mt-ask-input', bar: true }] },
+    memories: { acts: [{ label: 'Ask the graph', icon: 'ask', field: '#mm-ask-q', bar: true }] },
+    usage: { acts: [{ label: 'Refresh plans', icon: 'refresh', go: '.up-refresh', bar: true }] }
+  };
+  function railPaneKey(r) {
+    if (r.pane === 'sessions' && r.args.length === 0 && typeof SX === 'object' && SX.view === 'usage') return 'usage';
+    var t = Object.prototype.hasOwnProperty.call(RAIL_TABLE, r.pane) && r.pane !== 'usage' ? RAIL_TABLE[r.pane] : null;
+    return t && (!t.when || t.when(r)) ? r.pane : '';
+  }
+  function railPaneButton(cls, words, key) {
+    return function (a, i) {
+      return '<button type="button" class="' + cls + '"' + (a.focus ? ' data-focus="' + a.focus + '"' : ' data-rail-pane="' + esc(key + ':' + i) + '"') +
+        ' aria-label="' + esc(a.label) + '" title="' + esc(a.label) + '"><svg class="icon" aria-hidden="true"><use href="#i-' + a.icon + '"/></svg>' + (words ? '<span>' + esc(a.label) + '</span>' : '') + '</button>';
+    };
+  }
+  function railPanePaint(r) {
+    var key = railPaneKey(r), acts = key ? RAIL_TABLE[key].acts : [];
+    var slot = $('rail-pane-acts'), bar = $('nav-pane-actions');
+    if (slot && slot.getAttribute('data-for') !== key) { slot.setAttribute('data-for', key); slot.innerHTML = acts.map(railPaneButton('rail-act', false, key)).join(''); slot.hidden = !acts.length; }
+    var barActs = acts.filter(function (a) { return a.bar; });
+    if (bar && bar.getAttribute('data-for') !== key) { bar.setAttribute('data-for', key); bar.innerHTML = barActs.map(railPaneButton('nav-btn', true, key)).join(''); bar.hidden = !barActs.length; }
+  }
+  /** A tap on a table action: the pane's own control, the first one drawn. */
+  function railPaneGo(ref) {
+    var at = String(ref || '').lastIndexOf(':'), key = ref.slice(0, at), a = RAIL_TABLE[key] && RAIL_TABLE[key].acts[Number(ref.slice(at + 1))];
+    if (!a) return false;
+    var list = document.querySelectorAll(a.go || a.field), el = null;
+    for (var i = 0; i < list.length && !el; i++) if (list[i].getClientRects && list[i].getClientRects().length || a.go && /data-cos-file/.test(a.go)) el = list[i];
+    if (!el) return false;
+    if (a.field) { if (el.scrollIntoView) el.scrollIntoView({ block: 'center' }); el.focus(); return true; }
+    el.click(); return true;
+  }
   function railActsSync(r) {
     r = r || parseRoute();
+    if (typeof railPanePaint === 'function') railPanePaint(r);
     var reader = r.pane === 'sessions' && r.args.length === 2 && !isTabRoute(r.args);
     var list = r.pane === 'sessions' && r.args.length === 0 && (typeof SX !== 'object' || SX.view === 'sessions');
     var files = reader && typeof readerFilesOn === 'function' && readerFilesOn();
@@ -1582,25 +1630,29 @@
     loadTailnetUrl();
     runHooks(shellHooks, info);
     if (typeof connPaint === 'function') connPaint();
+    // 7.0.115 (Codex): a reload over a viewer's entry steps back over it BEFORE routing, so route() and the Back trail
+    // read the entry the page really shows (the viewer is never reopened by a reload).
+    var top = history.state, afterLand = function () { route(); if (typeof liveStart === 'function') liveStart(); restoreHeld(); setTimeout(prefetchPanes, 1500); };
+    if (top && (top.cosImageDialog || top.cosImageViewer)) {
+      var landed = function () { window.removeEventListener('popstate', landed); afterLand(); };
+      window.addEventListener('popstate', landed);
+      try { history.back(); } catch (_e) { window.removeEventListener('popstate', landed); afterLand(); }
+      return;
+    }
     route();
     if (typeof liveStart === 'function') liveStart();   // 7.0.1: the one live stream for this page (a no-op if it is already open)
     // Reloaded with Today's overlay open: its history entry is still current. The overlay opens the same thing again
     // (panes/today-actions.js restore), so Back closes it; if it cannot load, the entry is unmarked.
     // 7.0.114 (Codex): a viewer is never reopened by a reload, so an entry of one (reader-media's cosImageViewer, the draft
     // photos' cosImageDialog) left current is first stepped back over; what was under it is restored at its own depth.
-    var restoreHeld = function () {
+    function restoreHeld() {   // a declaration: the reload path above calls it before this line runs
       var held = history.state;
       if (held && held.cosTodayOverlay) {
         ensurePane('todayActions', 4000).then(function (m) { if (m && m.restore) m.restore(held); },
           function () { try { history.replaceState(null, ''); } catch (_e) {} });
       }
-    };
-    var top = history.state;
-    if (top && (top.cosImageDialog || top.cosImageViewer)) {
-      var landed = function () { window.removeEventListener('popstate', landed); restoreHeld(); };
-      window.addEventListener('popstate', landed);
-      try { history.back(); } catch (_e) { window.removeEventListener('popstate', landed); restoreHeld(); }
-    } else restoreHeld();
+    }
+    restoreHeld();
     setTimeout(prefetchPanes, 1500);
   }
   document.addEventListener('click', function (e) {
@@ -3680,14 +3732,14 @@
     var files = mode === 'prep' && dr.files.length ? '<ul class="next-prep-files">' + dr.files.map(function (f, i) {
       return '<li><span class="next-prep-file">' + esc(f.name || 'File') + '</span><button type="button" class="link-btn" data-next-prep-remove="' + i + '" aria-label="' + esc('Remove ' + (f.name || 'file')) + '">Remove</button></li>';
     }).join('') + '</ul>' : '';
-    var add = mode === 'prep' ? '<label class="cx-btn quiet next-prep-add" title="Add files to this prep"><svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg><span>Add files</span>' +
+    var add = mode === 'prep' ? '<label class="cx-btn quiet next-prep-add cc-attach" title="Add files to this prep"><svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg><span>Add files</span>' +
       '<input type="file" class="cc-file" multiple accept="' + esc((chat && chat.prepAccept) || '') + '" data-next-prep-file aria-label="' + esc('Add files to the prep for ' + row.title) + '"></label>' : '';
-    return '<form class="next-prep" data-next-prep-form data-key="' + esc(key) + '" autocomplete="off" aria-label="' + esc('Prep for ' + row.title) + '">' +
-      '<textarea class="field next-prep-input" rows="2" maxlength="' + (mode === 'prep' ? nextPrepMax().steerChars : 2000) + '" data-next-prep-steer placeholder="' + esc(label) + '" aria-label="' + esc(label) + '"></textarea>' +
+    return '<form class="next-prep cmp-shell" data-next-prep-form data-key="' + esc(key) + '" autocomplete="off" aria-label="' + esc('Prep for ' + row.title) + '">' +
+      '<textarea class="field next-prep-input cmp-field" rows="2" maxlength="' + (mode === 'prep' ? nextPrepMax().steerChars : 2000) + '" data-next-prep-steer placeholder="' + esc(label) + '" aria-label="' + esc(label) + '"></textarea>' +
       files +
-      '<div class="next-prep-acts">' + add + '<span class="next-prep-gap"></span>' +
-        '<button type="button" class="link-btn next-prep-cancel" data-next-prep-cancel>Cancel</button>' +
-        '<button type="submit" class="cx-btn primary next-prep-start"' + (NEXT_PREP.busy ? ' disabled' : '') + '>Start prep</button></div>' +
+      '<div class="next-prep-acts cmp-row">' + add + '<span class="next-prep-gap cmp-gap"></span>' +
+        '<button type="button" class="link-btn next-prep-cancel cmp-icon cmp-i-x" data-next-prep-cancel aria-label="Cancel">Cancel</button>' +
+        '<button type="submit" class="cx-btn primary next-prep-start cmp-go"' + (NEXT_PREP.busy ? ' disabled' : '') + '>Start prep</button></div>' +
       '</form>';
   }
   // The first row's panel, in its own slot under Prep me and Open meeting.
@@ -8659,10 +8711,12 @@
         var preview = queuedPreview(row, index, r.provider, r.id);
         return preview ? mediaCard(preview) : '<span>' + esc(name) + '</span>';
       }).join('');
-      box.innerHTML = '<label for="session-queue-draft">Edit queued message</label><textarea id="session-queue-draft" rows="3"></textarea>' +
-        (files ? '<div class="cc-queue-files">' + files + '</div>' : '') +
-        '<div class="sx-queue-actions"><button class="cx-btn" type="button" data-action="save-queued" data-turn-key="' + esc(key) + '">Save</button>' +
-        '<button class="cx-btn quiet" type="button" data-action="discard-queued">Discard edits</button></div>';
+      // 7.0.115: the queued message's editor is the same pill row (Discard edits as an x, Save round).
+      if (box.classList) box.classList.add('cmp-shell');
+      box.innerHTML = '<label for="session-queue-draft" class="cmp-wide">Edit queued message</label><textarea id="session-queue-draft" class="cmp-field" rows="3"></textarea>' +
+        (files ? '<div class="cc-queue-files cmp-wide">' + files + '</div>' : '') +
+        '<div class="sx-queue-actions cmp-row"><button class="cx-btn quiet cmp-icon cmp-i-x" type="button" data-action="discard-queued" aria-label="Discard edits">Discard edits</button>' +
+        '<button class="cx-btn cmp-go" type="button" data-action="save-queued" data-turn-key="' + esc(key) + '">Save</button></div>';
       box.hidden = false;
       if (!box.__queueKeyHooked && box.addEventListener) { box.addEventListener('keydown', queueEditKey); box.__queueKeyHooked = true; }
       var draft = $('session-queue-draft'); draft.value = row.prompt; draft.focus();
@@ -11274,12 +11328,13 @@
   document.addEventListener('click', function (e) {
     // Opening details is a reading action. Let the disclosure grow in place instead of pinning the reader to the new end.
     if (e.target.closest('#session-turns .reply-sources > summary, #session-turns .reply-result > summary')) sxUnpin();
-    var t = e.target.closest('[data-today-next],[data-next-prep],[data-next-prep-cancel],[data-next-prep-remove],[data-today-needs],[data-today],[data-goto],[data-pane],[data-session],[data-meeting],[data-speakers],[data-action],[data-open-ask],[data-theme-choice],[data-look-choice],[data-trail-back],[data-rail-act],#topbar-back,#rail-back,#section-btn,[data-open-message-composer],#sign-out,#copy-link,#ask-close,#auth-switch,#auth-token-show,#auth-retry,#device-code-btn');
+    var t = e.target.closest('[data-today-next],[data-next-prep],[data-next-prep-cancel],[data-next-prep-remove],[data-today-needs],[data-today],[data-goto],[data-pane],[data-session],[data-meeting],[data-speakers],[data-action],[data-open-ask],[data-theme-choice],[data-look-choice],[data-trail-back],[data-rail-act],[data-rail-pane],#topbar-back,#rail-back,#section-btn,[data-open-message-composer],#sign-out,#copy-link,#ask-close,#auth-switch,#auth-token-show,#auth-retry,#device-code-btn');
     if (!t) { if (e.target.id === 'ask-sheet') closeAsk('restore'); if (e.target.id === 'section-menu') closeMenu('restore'); return; }
     var inSheet = !!t.closest('#ask-sheet');
     if (t.id === 'topbar-back') return goBack();
     if (t.id === 'rail-back') return goBack();
     if (t.hasAttribute('data-rail-act')) return railAct(t.getAttribute('data-rail-act'));
+    if (t.hasAttribute('data-rail-pane')) return railPaneGo(t.getAttribute('data-rail-pane'));
     if (t.hasAttribute('data-open-message-composer')) {
       var field = document.querySelector('#pane-messages:not(.hidden) .chat-divider-dock[data-chat-size="focus"] textarea');
       if (field) { revealChatDivider(field); field.focus({ preventScroll: true }); }

@@ -136,7 +136,7 @@ describe('Prep on every Next up row (app.js)', () => {
     expect(html).toContain('placeholder="Add context for this prep (goals, people, what you want out of it)"')
     expect(html).toContain('<span>Add files</span>')
     expect(html).toContain('>Start prep</button>')
-    expect(html).toContain('data-next-prep-cancel>Cancel</button>')
+    expect(html).toContain('data-next-prep-cancel aria-label="Cancel">Cancel</button>')
     expect(html).toContain(`data-next-prep="${esc(pipeline)}" aria-expanded="true">Prep</button>`)
     // The box has focus, and the block was shown before it was written (autoGrow measures it).
     expect(t.doc.activeElement).toBe(t.later().box)

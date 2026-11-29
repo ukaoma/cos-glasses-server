@@ -1808,11 +1808,11 @@
     body += '<div class="mt-afoot"><span class="mt-muted">Through ' + esc(stampMs(e.throughMs, false)) + ' · ' + esc(modelLabel(e)) + '</span><span class="mt-afoot-acts">' + acts + '</span></div>';
     if (a.follow === e.requestId) {
       var t = a.followText.trim();
-      body += '<div class="mt-confirm mt-follow"><p class="mt-confirm-title">Save as follow-up</p>' +
-        '<p class="mt-confirm-line">Review these words. This creates a Work Review item with the original answer and sources; it does not commit a task.</p>' +
-        '<textarea class="field mt-follow-text" rows="4" data-sid="' + esc(sid) + '" aria-label="Follow-up"' + (a.followBusy ? ' disabled' : '') + '>' + esc(a.followText) + '</textarea>' +
-        '<div class="mt-confirm-actions"><button type="button" class="cx-btn quiet" data-mt="follow-cancel" data-sid="' + esc(sid) + '"' + (a.followBusy ? ' disabled' : '') + '>Cancel</button>' +
-        '<button type="button" class="cx-btn primary" data-mt="follow-save" data-sid="' + esc(sid) + '"' + (a.followBusy || !t || t.length > 600 || !online() ? ' disabled' : '') + '>' + (a.followBusy ? 'Saving…' : 'Save in Work Review') + '</button></div></div>';
+      body += '<div class="mt-confirm mt-follow cmp-shell"><p class="mt-confirm-title cmp-wide">Save as follow-up</p>' +
+        '<p class="mt-confirm-line cmp-wide">Review these words. This creates a Work Review item with the original answer and sources; it does not commit a task.</p>' +
+        '<textarea class="field mt-follow-text cmp-field" rows="4" data-sid="' + esc(sid) + '" aria-label="Follow-up"' + (a.followBusy ? ' disabled' : '') + '>' + esc(a.followText) + '</textarea>' +
+        '<div class="mt-confirm-actions cmp-row"><button type="button" class="cx-btn quiet cmp-icon cmp-i-x" data-mt="follow-cancel" data-sid="' + esc(sid) + '"' + (a.followBusy ? ' disabled' : '') + ' aria-label="Cancel">Cancel</button>' +
+        '<button type="button" class="cx-btn primary cmp-go" data-mt="follow-save" data-sid="' + esc(sid) + '"' + (a.followBusy || !t || t.length > 600 || !online() ? ' disabled' : '') + '>' + (a.followBusy ? 'Saving…' : 'Save in Work Review') + '</button></div></div>';
     }
     return '<div class="mt-answer"><p class="mt-q">' + esc(e.question || e.action) + '</p>' + body + '</div>';
   }
@@ -1841,8 +1841,8 @@
         '<button type="button" class="cx-btn quiet" data-mt="ask-resend" data-sid="' + esc(sid) + '"' + (!online() || a.running ? ' disabled' : '') + '>Retry same question</button></div>';
     }
     if (a.note) html += '<p class="mt-muted">' + esc(a.note) + '</p>';
-    html += '</div><div class="mt-reply" id="mt-reply-' + safeId(sid) + '"><form class="mt-composer" data-mt-ask="' + esc(sid) + '"><textarea class="field mt-ask-input" rows="1" data-sid="' + esc(sid) + '" placeholder="Ask about this meeting" aria-label="Ask about this meeting" enterkeyhint="send"' + (conf ? '' : ' disabled') + '>' + esc(a.draft) + '</textarea>' +
-      '<button type="submit" class="cx-btn primary"' + (blocked || !a.draft.trim() ? ' disabled' : '') + '>Ask</button></form>' +
+    html += '</div><div class="mt-reply" id="mt-reply-' + safeId(sid) + '"><form class="mt-composer cmp-shell" data-mt-ask="' + esc(sid) + '"><textarea class="field mt-ask-input cmp-field" rows="1" data-sid="' + esc(sid) + '" placeholder="Ask about this meeting" aria-label="Ask about this meeting" enterkeyhint="send"' + (conf ? '' : ' disabled') + '>' + esc(a.draft) + '</textarea>' +
+      '<button type="submit" class="cx-btn primary cmp-go"' + (blocked || !a.draft.trim() ? ' disabled' : '') + '>Ask</button></form>' +
       '<div class="mt-ask-more"><button type="button" class="mt-link" data-mt="ask-act" data-sid="' + esc(sid) + '" data-action="ask" data-q="' + esc(CHALLENGE_Q) + '"' + dis + '>Challenge an assumption</button>' +
       '<button type="button" class="mt-link" data-mt="ask-act" data-sid="' + esc(sid) + '" data-action="ask" data-q="' + esc(DECISION_Q) + '"' + dis + '>Find my next decision</button></div>' +
       modelPickerHtml(conf, sid) + '</div></div>';

@@ -1,3 +1,13 @@
+## 7.0.115
+
+Every box you type into now looks and works like the session reply box: one rounded field with the paperclip at its start, your words, and one round button at the end. This covers Messages, the Answer and Steer boxes, Ask about this on Today, prep on Today and in Messages, the Ask sheet, Start a session, editing a queued message, Ask in Memories, Work's capture, task chat and replies, Ask and follow-ups in Meetings, Dictation's words and corrections, and adding a project folder in Settings. In Messages, Drop is a small icon in the field, and Model and Effort sit behind one small control. The Ask sheet and Start a session close with an x. Hide keyboard is gone everywhere: use the check above the iOS keyboard, or tap outside the field. What each button does is unchanged.
+
+On the folded Duo, more pages put their own buttons in the side rail at thumb height: Messages has Jump to latest, Attach and Full screen; Work has Add task, Refresh and Filters; a meeting has Ask; Memories has Ask; Usage has Refresh. With the Duo open, the same buttons sit in the page's top bar.
+
+The working light stays green. The numbers for running and need-you in the side rail, and the Working now count in Sessions, now use your look's own text colours instead of green; need-you keeps its warm colour when something needs you. In the light looks the word Working is a slightly darker green so it reads clearly.
+
+Fixes from the review of 7.0.114: going Forward after closing a photo no longer bounces back; reloading over a photo returns to the right page before anything else happens; with the keyboard up, a row of photo thumbnails in the Today sheet shows whole; on the folded Duo the camera button no longer takes room from the reply field; a video in the viewer leaves room for the arrows and thumbnails.
+
 ## 7.0.114
 
 Fixes from the review of 7.0.113.

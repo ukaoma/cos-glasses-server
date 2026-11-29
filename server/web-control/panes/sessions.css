@@ -13,11 +13,14 @@
   --pv-codex-ink: rgb(20, 105, 92);
   --pv-cursor-ink: rgb(80, 73, 164);
   --run-green: rgb(56, 145, 99);
+  /* 7.0.115 (Miles 16:42: green stays the working light): the word in green is a shade darker in the light looks, 5.0:1 on
+     the page and 5.7:1 on a white row (the light's green is 3.9:1). The dot and its breath keep --run-green. */
+  --run-green-text: #2a744c;
 }
-:root[data-theme='dark'] .sx { --pv-claude: rgb(226, 146, 92); --pv-codex: rgb(72, 190, 168); --pv-cursor: rgb(158, 150, 245); --run-green: rgb(108, 207, 143);
+:root[data-theme='dark'] .sx { --pv-claude: rgb(226, 146, 92); --pv-codex: rgb(72, 190, 168); --pv-cursor: rgb(158, 150, 245); --run-green: rgb(108, 207, 143); --run-green-text: var(--run-green);
   --pv-claude-ink: var(--pv-claude); --pv-codex-ink: var(--pv-codex); --pv-cursor-ink: var(--pv-cursor); }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .sx { --pv-claude: rgb(226, 146, 92); --pv-codex: rgb(72, 190, 168); --pv-cursor: rgb(158, 150, 245); --run-green: rgb(108, 207, 143);
+  :root:not([data-theme='light']) .sx { --pv-claude: rgb(226, 146, 92); --pv-codex: rgb(72, 190, 168); --pv-cursor: rgb(158, 150, 245); --run-green: rgb(108, 207, 143); --run-green-text: var(--run-green);
     --pv-claude-ink: var(--pv-claude); --pv-codex-ink: var(--pv-codex); --pv-cursor-ink: var(--pv-cursor); }
 }
 
@@ -104,7 +107,7 @@
 .sx-chip.waiting { color: var(--amber); }
 /* 6.99.30: a queued message the server refused or let expire (app.js notSentFor). */
 .sx-chip.refused { color: var(--hot); }
-.sx-chip.running { color: var(--run-green); }
+.sx-chip.running { color: var(--run-green-text); }
 .sx-when, .sx-ws { font-size: 11.5px; line-height: 1.3; color: var(--sub); }
 .sx-ws { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .sx-opened { font: 500 11.5px/1.3 var(--body); color: var(--amber); }
@@ -832,7 +835,7 @@ html.sx-frame.kb-up .sx-docked .sx-dock-why { display: none; }
 .sx-gh .n { font: 500 12.5px/1.3 var(--body); color: var(--tertiary); font-variant-numeric: tabular-nums; }
 .sx-gh.state { color: var(--ink); }
 .sx-gh.needs .n { color: var(--accent); }
-.sx-gh.working .n { color: var(--run-green); }
+/* 7.0.115 (Miles 16:42): the Working now count is drawn like every other group's count (.sx-gh .n, the look's own text). */
 button.sx-gh { align-items: center; text-align: left; min-height: 36px; }
 button.sx-gh:hover { color: var(--ink); }
 .sx-gh .fold { display: inline-flex; align-items: center; gap: 8px; }
@@ -1128,8 +1131,6 @@ html.sx-frame.kb-up .sx-dock #session-files:has(#session-file-timing:not([hidden
 .sx-docked #session-form:not(.pa-req) #session-clip, .sx-docked #session-form:not(.pa-req) .pa-go { margin-bottom: 0; align-self: end; }
 .sx-docked #session-form:not(.pa-req) #session-clip:not(:empty) { display: inline-flex; }
 .sx-docked #session-form:not(.pa-req) #session-clip .cc-attach { width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: var(--sub); }
-/* Below 600 px one icon at the edge: iOS's own file picker offers the camera. */
-@media (max-width: 599px) { .sx-docked #session-form:not(.pa-req) #session-clip .cc-camera { display: none; } }
 /* The passkey send, where it shows: a 44 px key in the accent's outline; its words are its name (aria-label). */
 .sx-docked #session-form:not(.pa-req) .pa-go { position: relative; width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; border: 0; border-radius: 50%; background: transparent; color: var(--accent); }
 .sx-docked #session-form:not(.pa-req) .pa-go > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -1156,6 +1157,9 @@ html.sx-frame.kb-up .sx-dock #session-files:has(#session-file-timing:not([hidden
 /* The clip's slot is the row's 44 px, its icon centred, level with the words and the round button (open Duo, keyboard up). */
 .sx-docked #session-form:not(.pa-req) #session-clip:not(:empty) { height: 44px; align-items: center; }
 .sx-docked #session-form:not(.pa-req) #session-clip .cc-attach { display: grid; place-items: center; }
+/* Below 600 px one icon at the edge: iOS's own file picker offers the camera. After the rule above, which it must beat
+   (7.0.115, Codex: the grid rule came later and gave the camera back, taking 44 px from the field). */
+@media (max-width: 599px) { .sx-docked #session-form:not(.pa-req) #session-clip .cc-camera { display: none; } }
 /* No Hide keyboard in the reply box (7.0.113): the done check iOS draws above the keyboard, or a tap outside. */
 #session-form .keyboard-dismiss { display: none !important; }
 
@@ -1197,7 +1201,7 @@ html.short-screen .sx-start-session { display: none; }
 .sx-st.fail { background: var(--hot); box-shadow: 0 0 0 3px color-mix(in srgb, var(--hot) 24%, transparent); }
 .sx-st.idle { border: 1.5px solid var(--tertiary); }
 .sx-st-w { font-weight: 600; }
-.sx-st-w.run { color: var(--run-green); }
+.sx-st-w.run { color: var(--run-green-text); }
 .sx-st-w.need { color: var(--accent); }
 .sx-st-w.fail { color: var(--hot); }
 .sx-st-w.idle { font-weight: 500; color: var(--sub); }

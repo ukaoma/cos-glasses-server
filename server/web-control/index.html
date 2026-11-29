@@ -73,7 +73,7 @@
        stamps each with its ?v= hash here) without blocking the render, so the mark draws at once, and boot waits for them,
        loaded or failed, so the app never shows unstyled. With JavaScript off, the noscript copy below loads them. -->
   <script type="application/json" id="amber-style">"/control/amber.css"</script>
-  <script type="application/json" id="boot-styles">["/control/app.css", "/control/control.css", "/control/panes/speakers.css", "/control/panes/meetings.css", "/control/panes/work.css", "/control/panes/sessions.css", "/control/panes/cos-chat.css", "/control/panes/questions.css", "/control/panes/memories.css", "/control/panes/today-actions.css"]</script>
+  <script type="application/json" id="boot-styles">["/control/app.css", "/control/control.css", "/control/panes/speakers.css", "/control/panes/meetings.css", "/control/panes/work.css", "/control/panes/sessions.css", "/control/panes/cos-chat.css", "/control/panes/questions.css", "/control/panes/memories.css", "/control/panes/today-actions.css", "/control/panes/composer.css"]</script>
   <!-- theme.js stays a parser-blocking script, first in the head: it sets the theme before any frame draws (measured
        7.0.35: as async, 6 of 10 opens drew a first frame before an explicit dark theme was set; parser-blocking, 0 of
        10). So if it FAILS, the parser goes on and the script-free line below shows; if it STALLS, the page cannot reach
@@ -90,6 +90,7 @@
     <link rel="stylesheet" href="/control/panes/questions.css">
     <link rel="stylesheet" href="/control/panes/memories.css">
     <link rel="stylesheet" href="/control/panes/today-actions.css">
+    <link rel="stylesheet" href="/control/panes/composer.css">
     <style>.fp-lost { display: none !important; }</style>
   </noscript>
   <!-- The app's scripts start downloading now, while the page parses; theme.js runs them after the first paint
@@ -127,6 +128,7 @@
     <symbol id="i-ask" viewBox="0 0 24 24"><path d="m12 3 1.9 6.1L20 11l-6.1 1.9L12 19l-1.9-6.1L4 11l6.1-1.9z"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
     <!-- 7.0.53 focus mode (F1's direction A): enter, leave, and the newest line. -->
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4"/></symbol>
     <symbol id="i-expand" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/></symbol>
     <symbol id="i-collapse" viewBox="0 0 24 24"><path d="M20 10h-6V4M4 14h6v6M14 10l6.5-6.5M10 14l-6.5 6.5"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
@@ -199,6 +201,8 @@
           <button type="button" class="rail-act" id="rail-start" data-rail-act="start" aria-label="Start a session" title="Start a session" hidden><svg class="icon"><use href="#i-plus"/></svg></button>
           <button type="button" class="rail-act" id="rail-latest" data-rail-act="latest" aria-label="Jump to latest" title="Jump to latest" hidden><svg class="icon"><use href="#i-down"/></svg></button>
           <button type="button" class="rail-act" id="rail-attach" data-rail-act="attach" aria-label="Attach a file" title="Attach a file" hidden><svg class="icon"><use href="#i-clip"/></svg></button>
+          <!-- 7.0.115: every other pane's own actions, from one table (app.js RAIL_TABLE, railPanePaint). -->
+          <span class="rail-pane-acts" id="rail-pane-acts" hidden></span>
         </div>
         <button type="button" class="rail-compose" data-open-message-composer aria-label="Open reply box" title="Open reply box"><svg class="icon"><use href="#i-compose"/></svg></button>
         <button type="button" class="rail-back" id="rail-back" aria-label="Back" hidden><svg class="icon"><use href="#i-back"/></svg></button>
@@ -225,6 +229,8 @@
           <button type="button" class="nav-btn" data-rail-act="latest" aria-label="Jump to latest"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><span>Jump to latest</span></button>
           <button type="button" class="nav-btn" data-rail-act="attach" aria-label="Attach a file"><svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg><span>Attach</span></button>
         </div>
+        <!-- 7.0.115, open Duo and wider: the same pane actions in the bar (app.js RAIL_TABLE). -->
+        <div id="nav-pane-actions" class="nav-chat-actions" hidden></div>
         <div id="nav-chat-actions" class="nav-chat-actions" hidden>
           <button type="button" class="nav-btn" data-focus="newest" aria-controls="msg-right" aria-label="Jump to latest"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><span>Jump to latest</span></button>
           <button type="button" class="nav-btn" id="nav-chat-focus" aria-controls="msg-right" data-focus="toggle" aria-label="Full screen"><svg class="icon" aria-hidden="true"><use href="#i-expand"/></svg><span>Full screen</span></button>
@@ -272,9 +278,9 @@
           <a id="today-brief-action" class="brief-action" hidden></a>
           <div class="today-cols">
           <div class="today-main">
-          <form id="today-ask" class="cc-composer today-ask hidden" autocomplete="off" aria-label="Ask about this summary">
-            <textarea class="field cc-input" id="today-ask-input" rows="1" maxlength="2000" placeholder="Ask about this or steer a session" aria-label="Ask about this summary"></textarea>
-            <div class="cc-buttons"><button type="submit" class="cx-btn primary cc-ask">Send</button></div>
+          <form id="today-ask" class="cc-composer today-ask cmp-shell hidden" autocomplete="off" aria-label="Ask about this summary">
+            <textarea class="field cc-input cmp-field" id="today-ask-input" rows="1" maxlength="2000" placeholder="Ask about this or steer a session" aria-label="Ask about this summary"></textarea>
+            <div class="cc-buttons cmp-row"><button type="submit" class="cx-btn primary cc-ask cmp-go">Send</button></div>
           </form>
           <section class="run-panel" aria-labelledby="run-title">
             <div class="panel-head">
@@ -416,13 +422,11 @@
 
   <dialog id="session-start-dialog" aria-labelledby="session-start-heading">
     <form id="session-start-form">
-      <h2 id="session-start-heading">Start a session</h2>
+      <div class="session-start-head"><h2 id="session-start-heading">Start a session</h2><button type="button" class="cmp-close" id="session-start-cancel" aria-label="Cancel">Cancel</button></div>
       <label>Assistant<select id="session-start-model" class="field" aria-label="Assistant" required></select></label>
       <fieldset id="session-start-effort" class="session-start-effort" hidden><legend>Reasoning effort</legend><div id="session-start-efforts" class="session-start-seg"></div></fieldset>
-      <label>First message<textarea id="session-start-prompt" class="field" rows="3" maxlength="32000" required></textarea></label>
       <div class="session-start-tools">
         <button type="button" class="cx-btn quiet" id="session-start-skills-toggle" aria-expanded="false" aria-controls="session-start-skills" hidden>Skills</button>
-        <span id="session-start-clip" class="session-start-clip"></span>
       </div>
       <section id="session-start-skills" class="session-start-skills" aria-label="Skills" hidden>
         <input type="search" id="session-start-skill-find" class="field" placeholder="Find a skill" aria-label="Find a skill" autocomplete="off">
@@ -432,9 +436,11 @@
       <div id="session-start-files" class="cc-chips session-start-files" hidden></div>
       <button id="session-start-retry-models" class="btn" type="button" hidden>Retry assistants</button>
       <p id="session-start-status" role="status" class="sx-quiet"></p>
-      <div class="session-start-actions">
-        <button type="button" class="cx-btn quiet" id="session-start-cancel">Cancel</button>
-        <button type="submit" class="cx-btn primary" id="session-start-submit" disabled>Start session</button>
+      <!-- 7.0.115: the first message is the pill row: the clip at its start, one round Start (its word its name). -->
+      <div class="session-start-msg cmp-shell">
+        <label class="cmp-wrap"><span>First message</span><textarea id="session-start-prompt" class="field cmp-field" rows="3" maxlength="32000" required></textarea></label>
+        <span id="session-start-clip" class="session-start-clip cmp-row"></span>
+        <button type="submit" class="cx-btn primary cmp-go" id="session-start-submit" disabled>Start session</button>
       </div>
     </form>
   </dialog>
@@ -459,10 +465,10 @@
   <div id="ask-sheet" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-label="Ask COS">
     <div class="sheet">
       <div class="sheet-grip"></div>
-      <form class="sheet-head" id="ask-form">
-        <input id="ask-q" class="field" type="search" aria-label="Ask COS or find a session" placeholder="Ask COS or find a session" autocomplete="off" enterkeyhint="go">
+      <form class="sheet-head cmp-shell" id="ask-form">
+        <input id="ask-q" class="field cmp-field" type="search" aria-label="Ask COS or find a session" placeholder="Ask COS or find a session" autocomplete="off" enterkeyhint="go">
         <span id="ask-clip" class="ask-clip"></span>
-        <button type="button" class="link-btn" id="ask-close">Cancel</button>
+        <button type="button" class="link-btn cmp-icon cmp-i-x" id="ask-close" aria-label="Cancel">Cancel</button>
       </form>
       <div id="ask-files" class="cc-chips ask-files hidden" aria-live="polite"></div>
       <div id="ask-results"></div>

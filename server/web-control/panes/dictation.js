@@ -103,14 +103,14 @@
       (!S.glossary ? (S.state === 'error' ? '<div class="cx-notice warn">' + esc(S.error) + '</div>' : '<div class="cx-list">' + W.skeletonRows(4) + '</div>') :
       '<div class="cx-dict-cols"><section><h2 class="cx-col-title">Recent corrections</h2>' + (S.recent && !recent.length && q ? '<div class="cx-list"><p class="cx-empty">No recent correction matches.</p></div>' : recentRows(S.recent ? recent : null, 0)) + '</section>' +
       '<section><h2 class="cx-col-title">Vocabulary · ' + (g.vocabulary || []).length + '</h2>' +
-        '<form class="cx-inline-form" data-dict-form="vocab"><input class="field" id="dict-term" type="text" placeholder="Add a word or name" maxlength="100" autocomplete="off" aria-label="Add a word or name"><button type="submit" class="cx-btn">Add</button></form>' +
+        '<form class="cx-inline-form cmp-shell" data-dict-form="vocab"><input class="field cmp-field" id="dict-term" type="text" placeholder="Add a word or name" maxlength="100" autocomplete="off" aria-label="Add a word or name"><button type="submit" class="cx-btn cmp-go cmp-plus">Add</button></form>' +
         '<div class="cx-chips">' + shownVocab.map(function (t) {
           return '<span class="cx-chip">' + esc(t) + '<button type="button" data-dict="vocab-remove" data-term="' + esc(t) + '" aria-label="Remove ' + esc(t) + '">×</button></span>';
         }).join('') + (vocab.length > 60 ? '<span class="cx-chip more">+' + (vocab.length - 60) + '</span>' : '') + '</div></section></div>' +
       '<section style="margin-top:22px"><h2 class="cx-col-title">Corrections · ' + Object.keys(g.corrections || {}).length + '</h2>' +
         '<p class="cx-note" style="margin:0 2px 10px">When COS hears the word on the left, it writes the one on the right.</p>' +
-        '<form class="cx-inline-form" data-dict-form="correction"><input class="field" id="dict-heard" type="text" placeholder="Heard" maxlength="100" autocomplete="off" aria-label="Heard">' +
-        '<input class="field" id="dict-written" type="text" placeholder="Written" maxlength="100" autocomplete="off" aria-label="Written"><button type="submit" class="cx-btn">Add</button></form>' +
+        '<form class="cx-inline-form cmp-shell" data-dict-form="correction"><input class="field cmp-field" id="dict-heard" type="text" placeholder="Heard" maxlength="100" autocomplete="off" aria-label="Heard">' +
+        '<input class="field cmp-field" id="dict-written" type="text" placeholder="Written" maxlength="100" autocomplete="off" aria-label="Written"><button type="submit" class="cx-btn cmp-go cmp-plus">Add</button></form>' +
         '<div class="cx-list">' + (corr.length ? corr.map(function (p) {
           return '<div class="cx-row cx-row-static"><span class="cx-row-glyph"><svg class="icon"><use href="#i-dictation"/></svg></span><span class="cx-row-body"><span class="cx-row-title">' + pair(p[0], p[1]) + '</span></span>' +
             '<button type="button" class="cx-x" data-dict="corr-remove" data-heard="' + esc(p[0]) + '" aria-label="Remove ' + esc(p[0]) + '">×</button></div>';

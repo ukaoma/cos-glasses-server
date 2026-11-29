@@ -183,7 +183,8 @@ describe('the shipped web-control folder', () => {
     expect(asset).toBeDefined()
     expect(JSON.parse(metadata![1]!)).toBe(`/control/amber.css?v=${asset.hash}`)
     const boot = JSON.parse(/id="boot-styles">([^<]*)<\/script>/.exec(html)![1]!) as string[]
-    expect(boot).toHaveLength(10)
+    // 7.0.115: panes/composer.css (the shared pill row for every composer) joins the boot styles.
+    expect(boot).toHaveLength(11)
     expect(boot.some(url => url.includes('/amber.css'))).toBe(false)
   })
 
