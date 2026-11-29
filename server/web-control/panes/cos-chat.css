@@ -239,6 +239,8 @@ html.kb-up .cc-kb .cc-model .field { width: 100%; }
 #attachment-image-nav button { min-height: 44px; min-width: 44px; font-size: 24px; }
 #attachment-image-count { font-variant-numeric: tabular-nums; color: var(--sub); }
 #attachment-image-dialog:has(#attachment-image-nav:not([hidden])) { --attachment-image-controls: 50px; }
+/* 7.0.114 (Codex note): with the thumbnail strip as well, the image leaves room for both rows. */
+#attachment-image-dialog:has(#attachment-image-strip:not([hidden])) { --attachment-image-controls: 106px; }
 .sx-photo-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .sx-photo-card { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 48px; padding: 3px 8px 3px 3px; border: 1px solid var(--panel-border); border-radius: 9px; background: var(--panel); color: var(--ink); cursor: zoom-in; }
 .sx-photo-card img { width: 80px; height: 56px; flex: none; border-radius: 6px; object-fit: cover; }
@@ -713,13 +715,17 @@ html.focus .cc-composer.chat-divider-dock[data-chat-size='full'] .cc-me { displa
 /* 7.0.113 (Miles 14:59, reply-box-preview.html "Tap a thumbnail: the viewer"): in the session reply boxes (the reader's
    and Today's sheet) a draft photo is a 56 px rounded thumbnail above the field with an x to remove it, not a text tag;
    its name stays its accessible name. A file that is not an image keeps its compact card with its name. */
-:is(#session-files, #ta-files) { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
-:is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) { position: relative; display: block; flex: none; width: 56px; height: 56px; min-width: 0; padding: 0; border: 0; background: transparent; }
+/* 7.0.114 (Codex, blocker): the x's 44 px target is centred on the tile's corner and reaches outward, so the tile's centre
+   (and three quarters of it) always previews; the box keeps room for the part outside the tile. */
+:is(#session-files, #ta-files) { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; padding-top: 14px; padding-right: 14px; }
+:is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) { position: relative; display: block; flex: none; width: 56px; height: 56px; min-width: 0; padding: 0; border: 0; background: transparent; overflow: visible; }
+/* A row of tiles is shown whole, the x's reach included, with the keyboard up too (the files box was capped at 52 px). */
+html.sx-frame .sx-dock #session-files:not(.hidden):has(.cc-image-trigger img), html.sx-frame.kb-up .sx-docked #session-form.has-turn-files #session-files:has(.cc-image-trigger img) { max-height: 76px; }
 :is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-image-trigger { display: block; flex: none; width: 56px; height: 56px; min-height: 0; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--panel); }
 :is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-thumb { display: block; width: 56px; height: 56px; margin: 0; border-radius: 12px; }
 :is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 12px; }
 :is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-:is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-x { position: absolute; top: -14px; right: -14px; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; display: grid; place-items: center; }
+:is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-x { position: absolute; top: -22px; right: -22px; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; display: grid; place-items: center; }
 :is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-x > span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--page); font-size: 15px; line-height: 1; }
 :is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-bar { position: absolute; left: 4px; right: auto; bottom: 4px; height: 3px; border-radius: 2px; }
 /* The viewer's thumbnail strip (cos-chat.js stripPaint): the image showing is outlined. */

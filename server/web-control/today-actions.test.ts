@@ -6134,6 +6134,37 @@ describe('7.0.111: the sheet at Full is a Sessions surface on open and on restor
     m.pop()
     expect([m.history.pushes, m.els['ta-back']!.hidden, m.ta._state.depth]).toEqual([p0, true, 1])
   })
+  it('7.0.114 (Codex, blocker): a fold with a DRAFT photo open waits for that viewer\'s Back too; Escape is the viewer\'s', async () => {
+    const media = { wide: true, fns: [] as Array<() => void> }
+    const h = at({ media })
+    let open = false, mine = false
+    ;(h.ctx as any).window.COSWeb.imageDialogOpen = () => open
+    ;(h.ctx as any).window.COSWeb.imageDialogPop = () => mine
+    h.ta.open('run', KEY, h.opener())
+    await flush()
+    open = true
+    const before = [h.history.pushes, h.history.replaces]
+    media.wide = false; media.fns.forEach(fn => fn())
+    expect([h.history.pushes, h.history.replaces, h.els['ta-back']!.hidden], 'nothing written under the draft viewer').toEqual([...before, true])
+    h.key('Escape')
+    expect(h.ta._state.open, 'Escape leaves the sheet to the viewer on top').toMatchObject({ kind: 'run' })
+    open = false; mine = true; h.pop()
+    expect([h.history.pushes, h.ta._state.depth, h.els['ta-back']!.hidden], 'then the lift').toEqual([before[0]! + 1, 2, false])
+    mine = false
+    h.key('Escape')
+    expect(h.ta._state.open, 'with no viewer, Escape closes the sheet as before').toBeNull()
+  })
+  it('7.0.114 (Codex): after a file repaint the send\'s word comes from the delivery state (the reader\'s phone renderer)', async () => {
+    const h = load({ data: { sessions: [ROW], working: [ROW] }, routes: ROUTES })
+    const seen: unknown[] = []
+    ;(h.ctx as any).window.COSWeb.sessionKit.phoneBusy = (r: unknown) => { seen.push(r); h.els['ta-send']!.textContent = 'Queue message' }
+    h.ta.open('run', KEY, h.opener())
+    await flush()
+    seen.length = 0
+    h.ta._paintFiles()
+    expect(seen.length, 'asked once per repaint').toBe(1)
+    expect(h.els['ta-send']!.textContent, 'never overwritten with Send while it will queue').toBe('Queue message')
+  })
   it('7.0.112: at a stored Middle a fold or unfold changes nothing but the drawing', async () => {
     const media = { wide: false, fns: [] as Array<() => void> }
     const h = at({ media, local: new Map([['cos.taDock', 'middle']]) })

@@ -547,6 +547,8 @@
   }
   // Back from an enlarged image (panes/reader-media.js pushes one entry over the sheet's) is the image's Back: the
   // viewer closes and the sheet, its scroll and a half-typed note stay (11/08). The viewer says which pops are its own.
+  // 7.0.114 (Codex): either viewer over the sheet (reader-media's, or the draft photos' dialog, panes/cos-chat.js).
+  function imageOpen() { return !!((W.readerMedia && W.readerMedia.isOpen && W.readerMedia.isOpen()) || (W.imageDialogOpen && W.imageDialogOpen())); }
   function imagePop(e) { return !!(W.readerMedia && typeof W.readerMedia.popIsMine === 'function' && W.readerMedia.popIsMine(e)) || !!(W.imageDialogPop && W.imageDialogPop(e)); }
   window.addEventListener('popstate', function (e) {
     if (O.pops.length) { var w = O.pops.shift(); clearTimeout(w.timer); O.ignorePops = O.pops.length; if (w.then) w.then(); return; }
@@ -567,7 +569,7 @@
   W.onRoute(function (r) { if (O.open && r.pane !== 'today') close('leave'); });
   // Escape closes the overlay, unless the Ask sheet is open over it (app.js closes that first).
   document.addEventListener('keydown', function (e) {
-    if (!O.open || e.key !== 'Escape' || (W.readerMedia && W.readerMedia.isOpen())) return;
+    if (!O.open || e.key !== 'Escape' || imageOpen()) return;   // the topmost viewer owns Escape
     var ask = $('ask-sheet');
     if (ask && !ask.classList.contains('hidden')) return;
     e.preventDefault();
@@ -624,7 +626,7 @@
   // there unless the sheet is folded, at Full and not yet lifted, which only a fold under the image leaves.
   function dockBreakpoint() {
     if (dockShown() !== 'full') return;
-    if (W.readerMedia && W.readerMedia.isOpen && W.readerMedia.isOpen()) return;
+    if (imageOpen()) return;
     dockFull();
   }
   function dockWatch() {
@@ -1163,6 +1165,9 @@
     var sending = !!(O.r && O.r.sending), st = filesState(filesBox());
     send.disabled = sending || st === 'waiting';
     send.textContent = sending ? 'Sending' : st === 'waiting' ? 'Uploading' : 'Send';
+    // 7.0.114 (Codex): with the phone's passkey path on, the word comes from the same place as the reader's (app.js
+    // phoneBusyApply: Queue message while the session works), so a file repaint never says Send when it will queue.
+    if (!sending && st !== 'waiting' && O.r && K.phoneBusy) K.phoneBusy(O.r);
   }
   function addFiles(list) {
     var kit = KIT(), box = filesBox();
@@ -1799,7 +1804,7 @@
     isOpen: function () { return !!O.open; },
     _state: O, _decide: decide, _undo: undo, _intakeHtml: intakeHtml, _send: sendReply, _view: VIEW, _paintVerdict: paintVerdict,
     needsChanged: needsChanged,
-    _paintLive: paintLive, _paintMeta: paintMeta, _onClick: onClick, _expire: expireLater, _kb: KB, _fitNow: applyFit, _revive: revive,
+    _paintLive: paintLive, _paintMeta: paintMeta, _paintFiles: paintFiles, _onClick: onClick, _expire: expireLater, _kb: KB, _fitNow: applyFit, _revive: revive,
     _dock: { set: dockSet, shown: dockShown, key: dockKey, measure: dockMeasure }
   });
 })();

@@ -252,7 +252,9 @@ describe('production reader and Today hook coverage', () => {
     await new Function('deps', 'with(deps){' + region(TODAY, '  function loadLast(r)', '  // Running: the same live stream') + 'return loadLast(O.r);}')(deps)
     await flush(); expect(O.last.text).toBe(''); expect(box.innerHTML).not.toContain('Earlier prose'); expect(t.calls).toHaveLength(1)
     let closed = 0
-    new Function('deps', 'with(deps){' + region(TODAY, "  document.addEventListener('keydown'", '  // Every tap-then-tap-again') + '}')({ document: t.document, O, W: t.W, $: () => null, close: () => { closed++ } })
+    new Function('deps', 'with(deps){' + region(TODAY, "  document.addEventListener('keydown'", '  // Every tap-then-tap-again') + '}')({ document: t.document, O, W: t.W, $: () => null, close: () => { closed++ },
+      // 7.0.114: either viewer owns Escape (today-actions.js imageOpen); here the reader-media one.
+      imageOpen: () => !!(t.W.readerMedia && t.W.readerMedia.isOpen && t.W.readerMedia.isOpen()) })
     thumbnail(box).click(); await flush(); t.key('Escape'); expect(closed).toBe(0); expect(O.open.kind).toBe('run')
     t.key('Escape'); expect(closed).toBe(1)
     new Function('deps', 'with(deps){' + region(TODAY, '  function stopSession()', '  // The Needs you list') + 'stopSession();}')({ O, K, $: t.document.getElementById, clearInterval() {} })

@@ -64,6 +64,15 @@ describe('the compact reply box holds in every state (the one exception is a req
     // The request card keeps its worded place (the base rule, untouched).
     expect(SX_CSS).toContain('.sx-docked #session-form.pa-req .pa-go { grid-area: send; width: 140px; }')
   })
+  it('7.0.114 (Codex): the round buttons keep a visible focus ring; the clip sits level with the row; the viewer leaves room for its strip', () => {
+    expect(SX_CSS).toContain('.sx-docked #session-form:not(.pa-req) #session-send:focus-visible { outline: 2px solid var(--on-accent); outline-offset: -4px; }')
+    expect(TA_CSS).toContain('#ta-send:focus-visible { outline: 2px solid var(--on-accent); outline-offset: -4px; }')
+    expect(SX_CSS).toContain('.sx-docked #session-form:not(.pa-req) #session-clip:not(:empty) { height: 44px; align-items: center; }')
+    expect(CHAT_CSS).toContain('#attachment-image-dialog:has(#attachment-image-strip:not([hidden])) { --attachment-image-controls: 106px; }')
+    // Today's send word comes from the reader's phone renderer, which the session kit hands it.
+    expect(APP).toContain('phoneOffer: paintWebKeyOffer, approvePhone: approveOnPhone, phoneBusy: function (r) { phoneBusyPaint(r); },')
+    expect(TA).toContain('if (!sending && st !== \'waiting\' && O.r && K.phoneBusy) K.phoneBusy(O.r);')
+  })
   it('the pill, the 44 px targets, the key as an icon, the two glyphs (reply-box-preview.html)', () => {
     expect(SX_CSS).toContain('.sx-docked #session-form { --send-round: 44px; border-radius: 26px; padding: 5px; }')
     expect(SX_CSS).toContain("#session-send[data-act='queue']::before, #ta-send[data-act='queue']::before {")
@@ -140,12 +149,33 @@ function viewer(nImages: number) {
   const tap = (t: N) => (doc.listeners.click || []).forEach((f: any) => f({ target: t }))
   const back = (e: any) => { history.length--; (win.listeners.popstate || []).forEach((f: any) => f(e)) }
   const hashchange = () => (win.listeners.hashchange || []).forEach((f: any) => f({}))
-  return { ids, dialog, triggers, tap, back, history, W, strip, hashchange }
+  const forward = (e: any) => { history.length++; (win.listeners.popstate || []).forEach((f: any) => f(e)) }
+  return { ids, dialog, triggers, tap, back, history, W, strip, hashchange, forward }
 }
+describe('7.0.114 (Codex, blocker): the thumbnail previews from its centre; only its corner removes', () => {
+  it('worked from the stylesheet\'s own numbers: the x\'s 44 px target never covers the tile\'s centre, and covers its corner', () => {
+    const tile = Number(/\.cc-chip:not\(\.failed\):has\(\.cc-image-trigger img\) \{[^}]*width: (\d+)px/.exec(CHAT_CSS)![1])
+    const x = /\.cc-chip-x \{ position: absolute; top: (-?\d+)px; right: (-?\d+)px; width: (\d+)px; height: (\d+)px;/.exec(CHAT_CSS)!
+    const [top, right, w, h] = [Number(x[1]), Number(x[2]), Number(x[3]), Number(x[4])]
+    const box = { left: tile - right - w, right: tile - right, top, bottom: top + h }
+    const inside = (px: number, py: number) => px >= box.left && px <= box.right && py >= box.top && py <= box.bottom
+    expect([tile, w, h]).toEqual([56, 44, 44])
+    expect(inside(tile / 2, tile / 2), 'the centre previews').toBe(false)
+    expect(inside(tile, 0), 'the corner removes').toBe(true)
+    // At least three quarters of the tile previews.
+    const covered = Math.max(0, Math.min(tile, box.right) - Math.max(0, box.left)) * Math.max(0, Math.min(tile, box.bottom) - Math.max(0, box.top))
+    expect(covered / (tile * tile)).toBeLessThanOrEqual(0.25)
+    // The tile never clips the x's reach, and the files box keeps room for it.
+    expect(CHAT_CSS).toContain('min-width: 0; padding: 0; border: 0; background: transparent; overflow: visible; }')
+    expect(CHAT_CSS).toContain('#session-files:has(.cc-image-trigger img) { max-height: 76px; }')
+    expect(CHAT_CSS).toContain(':is(#session-files, #ta-files) { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; padding-top: 14px; padding-right: 14px; }')
+  })
+})
+
 describe('draft photos: thumbnails above the field, the viewer steps through them, Back closes it', () => {
   it('a draft photo is a 56 px thumbnail with its x; a file that is not an image keeps its card (CSS); the chip draws the image', () => {
     expect(CHAT_CSS).toContain(':is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) { position: relative; display: block; flex: none; width: 56px; height: 56px;')
-    expect(CHAT_CSS).toContain('.cc-chip-x { position: absolute; top: -14px; right: -14px; width: 44px; height: 44px;')
+    expect(CHAT_CSS).toContain('.cc-chip-x { position: absolute; top: -22px; right: -22px; width: 44px; height: 44px;')
     expect(CHAT).toContain("variant=draft-image")
     expect(CHAT).toContain("var icon = thumb ? '<img src=\"' + esc(thumb) + '\" alt=\"\">'")
   })
@@ -196,6 +226,22 @@ describe('draft photos: thumbnails above the field, the viewer steps through the
     const open = v.history.length
     ;(v as any).hashchange()
     expect([v.dialog.open, v.history.length]).toEqual([false, open])
+  })
+  it('7.0.114 (Codex): Forward (or Back) onto an entry the viewer left behind is skipped, and that pop is the viewer\'s', async () => {
+    const v = viewer(2)
+    v.tap(v.triggers[0]!); v.dialog.close(); await Promise.resolve()
+    const len = v.history.length
+    const e: any = { state: { cosNav: 1, cosImageDialog: 1 } }   // the browser's Forward onto the closed viewer's entry
+    expect(v.W.imageDialogPop(e), 'Ask\'s and Today\'s listeners leave it alone').toBe(true)
+    v.forward(e)
+    expect([e.__cosImagePop, v.dialog.open], 'marked, nothing reopened').toEqual([true, false])
+    await Promise.resolve()
+    expect(v.history.length, 'stepped back over it').toBe(len)
+    expect(v.W.imageDialogOpen()).toBe(false)
+  })
+  it('7.0.114 (Codex): a viewer entry is an overlay for the nav trail, and a reload steps back over one before restoring', () => {
+    expect(APP).toContain('function navOverlay(st) { return !!(st && (st.cosImageViewer || st.cosImageDialog || st.cosTodayOverlay)); }')
+    expect(APP).toContain("if (top && (top.cosImageDialog || top.cosImageViewer)) {")
   })
   it('Ask\'s and Today\'s popstate handlers ask the viewer first', () => {
     expect(APP).toContain('var CW = window.COSWeb; if (CW && CW.imageDialogPop && CW.imageDialogPop(e)) return;')

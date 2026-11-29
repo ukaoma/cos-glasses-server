@@ -1,3 +1,17 @@
+## 7.0.114
+
+Fixes from the review of 7.0.113.
+
+Tapping a photo thumbnail in the reply box always opens it. Only the x at its corner removes it; before, the middle of a small thumbnail could remove the photo.
+
+Folding the Duo while a draft photo is open over the Today sheet waits until you close the photo, as it already did for photos in the conversation. Escape closes the photo on top, not the sheet under it.
+
+After closing a photo, going Forward or reloading the page no longer lands on a step that belonged to the closed photo.
+
+The Today sheet's send button no longer says Send for a moment after you attach a file while the session is working and your message will queue.
+
+The round send button shows a clear outline when you reach it with the keyboard. The paperclip sits level with the words and the send button. In the photo viewer on a short window, the row of small thumbnails stays in view.
+
 ## 7.0.113
 
 The reply box in a session is now one rounded field in every state: with the keyboard up or down, while a turn runs, with files attached, on the folded or open Duo. The paperclip sits at its start, then your words, then one round button at the end. The button shows an arrow when it sends and a queue mark when your message will wait for the current turn; its name says which. Where you can send with your phone's passkey, a small key sits just before it. Hide keyboard is gone: use the check above the iOS keyboard, or tap outside the field. With a request to approve, Approve and send keeps its place. The Today sheet's reply box matches.

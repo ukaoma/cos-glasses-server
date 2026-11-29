@@ -1151,6 +1151,11 @@ html.sx-frame.kb-up .sx-dock #session-files:has(#session-file-timing:not([hidden
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8h14M5 12h14M5 16h9'/%3E%3Cpath d='M17 15l3 2-3 2'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .sx-docked #session-form:not(.pa-req) #session-send:disabled { opacity: 0.5; }
+/* 7.0.114 (Codex): its words are transparent, so the shared currentColor ring would be too: the ring is the on-accent ink. */
+.sx-docked #session-form:not(.pa-req) #session-send:focus-visible { outline: 2px solid var(--on-accent); outline-offset: -4px; }
+/* The clip's slot is the row's 44 px, its icon centred, level with the words and the round button (open Duo, keyboard up). */
+.sx-docked #session-form:not(.pa-req) #session-clip:not(:empty) { height: 44px; align-items: center; }
+.sx-docked #session-form:not(.pa-req) #session-clip .cc-attach { display: grid; place-items: center; }
 /* No Hide keyboard in the reply box (7.0.113): the done check iOS draws above the keyboard, or a tap outside. */
 #session-form .keyboard-dismiss { display: none !important; }
 

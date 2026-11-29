@@ -792,7 +792,7 @@
   // (its position is not the last address's position plus one).
   var NAV = { doc: Math.random().toString(36).slice(2, 10), last: null, replace: null };
   function navState() { try { return history.state; } catch (_e) { return null; } }
-  function navOverlay(st) { return !!(st && (st.cosImageViewer || st.cosTodayOverlay)); }
+  function navOverlay(st) { return !!(st && (st.cosImageViewer || st.cosImageDialog || st.cosTodayOverlay)); }
   function navStamp() {
     if (typeof history === 'undefined' || !history || typeof location === 'undefined') return;   // a page without them: the parent chain
     var hash = location.hash || '', st = navState(), pos;
@@ -1586,11 +1586,21 @@
     if (typeof liveStart === 'function') liveStart();   // 7.0.1: the one live stream for this page (a no-op if it is already open)
     // Reloaded with Today's overlay open: its history entry is still current. The overlay opens the same thing again
     // (panes/today-actions.js restore), so Back closes it; if it cannot load, the entry is unmarked.
-    var held = history.state;
-    if (held && held.cosTodayOverlay) {
-      ensurePane('todayActions', 4000).then(function (m) { if (m && m.restore) m.restore(held); },
-        function () { try { history.replaceState(null, ''); } catch (_e) {} });
-    }
+    // 7.0.114 (Codex): a viewer is never reopened by a reload, so an entry of one (reader-media's cosImageViewer, the draft
+    // photos' cosImageDialog) left current is first stepped back over; what was under it is restored at its own depth.
+    var restoreHeld = function () {
+      var held = history.state;
+      if (held && held.cosTodayOverlay) {
+        ensurePane('todayActions', 4000).then(function (m) { if (m && m.restore) m.restore(held); },
+          function () { try { history.replaceState(null, ''); } catch (_e) {} });
+      }
+    };
+    var top = history.state;
+    if (top && (top.cosImageDialog || top.cosImageViewer)) {
+      var landed = function () { window.removeEventListener('popstate', landed); restoreHeld(); };
+      window.addEventListener('popstate', landed);
+      try { history.back(); } catch (_e) { window.removeEventListener('popstate', landed); restoreHeld(); }
+    } else restoreHeld();
     setTimeout(prefetchPanes, 1500);
   }
   document.addEventListener('click', function (e) {
@@ -12053,7 +12063,7 @@
         }
       };
     },
-    phoneOffer: paintWebKeyOffer, approvePhone: approveOnPhone,
+    phoneOffer: paintWebKeyOffer, approvePhone: approveOnPhone, phoneBusy: function (r) { phoneBusyPaint(r); },
     // 7.0.53: on a load back from the approval page for a message sent from the COS thread, which row to put back.
     phoneReturn: function () { var t = PHONE_RETURN_LOAD ? matchingPhoneTrip() : null; return t && t.from === 'thread' ? { provider: t.provider, id: t.id, item: t.item, top: t.top } : null; },
     // A session object for continueSession, with the overlay's own view (READER_VIEW's methods).

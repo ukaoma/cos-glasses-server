@@ -1684,11 +1684,16 @@
     // eaten). The page's other popstate listeners (Ask's, Today's sheet) ask imageDialogPop first, as with reader-media.
     var hist = { pushed: false, own: 0 }, POP_WAIT_MS = 700;
     function popMark(e) { try { if (e) e.__cosImagePop = true; } catch (_e) { /* a frozen event: the counters still say */ } }
+    // 7.0.114 (Codex): an entry of the viewer's with no viewer open (Forward after it closed, or Back onto one left behind)
+    // is stale: it is skipped, one more step back, and that pop is the viewer's too, so no sheet or route acts on it.
+    function stale(e) { return !dialog.open && !!(e && e.state && e.state.cosImageDialog); }
     window.addEventListener('popstate', function (e) {
       if (hist.own > 0) { hist.own--; popMark(e); return; }
-      if (dialog.open && hist.pushed) { hist.pushed = false; popMark(e); dialog.close(); }
+      if (dialog.open && hist.pushed) { hist.pushed = false; popMark(e); dialog.close(); return; }
+      if (stale(e)) { popMark(e); hist.own++; setTimeout(function () { if (hist.own > 0) hist.own--; }, POP_WAIT_MS); try { history.back(); } catch (_e) { hist.own--; } }
     });
-    W.imageDialogPop = function (e) { return !!(e && e.__cosImagePop) || hist.own > 0 || (dialog.open && hist.pushed); };
+    W.imageDialogPop = function (e) { return !!(e && e.__cosImagePop) || hist.own > 0 || (dialog.open && hist.pushed) || stale(e); };
+    W.imageDialogOpen = function () { return !!dialog.open; };
     // The thumbnail strip: one small button per image of the group, the one showing marked current.
     function stripPaint() {
       if (!strip) return;
