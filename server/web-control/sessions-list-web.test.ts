@@ -242,6 +242,14 @@ describe('a row: its words, and names as text only', () => {
     expect(html).toContain('<span class="sx-tag">Meaning</span>')
     expect(html).toContain('<span class="sx-r-snip">found words</span>')
   })
+  it('7.0.111 (Codex #6): a Working row draws the same HTML at any moment, so a live update with nothing new keeps its node', () => {
+    const { k, later } = kit()
+    const s = row('r', H, { agent_state: 'running', running_active: true, state_since: iso(NOW - H), last_activity_at: iso(NOW - H + 1) })
+    const a = k.live(s, {}).html
+    later(733)
+    expect(k.live(s, {}).html).toBe(a)
+    expect(a).toContain('<span class="sx-st run" aria-hidden="true"></span>')
+  })
   it('uses the current run observations and shows a terminal turn without treating plain idle as done', () => {
     const { k } = kit()
     const start = NOW - H

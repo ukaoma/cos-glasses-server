@@ -3,7 +3,8 @@
  * Sessions plan-use line keeps itself current. Runs the REAL panes/plan-ruler.js in a vm with a small fake DOM, a fake
  * clock and a fake api. Pinned: a stale reading is read when the list opens and while it stays on screen; a fresh one is
  * not; never two plain reads within the server's 10-minute floor (counting the Usage view's own reads); no reads while
- * the page is hidden or the list is off screen; no read on its own while Cursor's plan read (a Keychain prompt) is on; a
+ * the page is hidden or the list is off screen; its own reads ask ?background=1, which never reads Cursor (a Keychain
+ * prompt), so it keeps going with Cursor's plan read on (7.0.111); a
  * failed read keeps the last numbers with their clock time and a Read now; Read now asks refresh=1 at most every 2
  * minutes; the line never says "ago"; a repaint keeps a focused Read now focused and in place.
  */
@@ -111,12 +112,14 @@ function load(opts: { visible?: boolean; stored?: Record<string, string> } = {})
 }
 
 const PLAIN = '/api/usage/plan', CACHED = '/api/usage/plan?cached=1', REFRESH = '/api/usage/plan?refresh=1'
+// 7.0.111 (Codex #5): the line's own reads: the plain route's floor, never Cursor (routes/work-orchestrator.ts).
+const BG = '/api/usage/plan?background=1'
 
 describe('7.0.110 item 10: the Sessions plan-use line keeps itself current', () => {
   it('reads on pane open when the shown reading is older than the 10-minute floor', async () => {
     const t = load()
     await t.open(pane(T0 - 15 * MIN))
-    expect(t.calls).toEqual([CACHED, PLAIN])
+    expect(t.calls).toEqual([CACHED, BG])
     expect(t.button.textContent).toContain('Codex 81% used at 7:16 AM')   // the last numbers stay while it reads
     await t.reply(pane(T0))
     expect(t.button.textContent).toBe('Codex 81% used at 7:31 AM. Resets Tue 4:31 PM ›')   // Miles's 10A wording
@@ -130,32 +133,33 @@ describe('7.0.110 item 10: the Sessions plan-use line keeps itself current', () 
     await t.advance(7 * MIN)                       // 10 minutes old exactly: still inside the floor
     expect(t.calls).toEqual([CACHED])
     await t.advance(1)                             // just over
-    expect(t.calls).toEqual([CACHED, PLAIN])
+    expect(t.calls).toEqual([CACHED, BG])
     await t.reply(pane(t.now()))
     await t.advance(9 * MIN)
-    expect(t.calls).toEqual([CACHED, PLAIN])
+    expect(t.calls).toEqual([CACHED, BG])
   })
 
   it('never asks twice within 10 minutes, even when the answer is still old, and counts the Usage view\'s own reads', async () => {
     const t = load()
     await t.open(pane(T0 - 40 * MIN))
-    expect(t.calls).toEqual([CACHED, PLAIN])
+    expect(t.calls).toEqual([CACHED, BG])
     t.p.companion()                                // a second open while the read is in flight
     await flush()
-    expect(t.calls).toEqual([CACHED, PLAIN])
+    expect(t.calls).toEqual([CACHED, BG])
     await t.reply(pane(T0 - 40 * MIN))             // the server could not read a newer one
     for (let i = 0; i < 5; i++) { t.p.companion(); await t.advance(MIN) }
     await t.advance(5 * MIN - 1)                   // 9:59 after the ask
-    expect(t.calls).toEqual([CACHED, PLAIN])
+    expect(t.calls).toEqual([CACHED, BG])
     await t.advance(1)                             // 10:00: one more
-    expect(t.calls).toEqual([CACHED, PLAIN, PLAIN])
+    expect(t.calls).toEqual([CACHED, BG, BG])
     await t.reply(pane(t.now()))
     // The Usage view reads the plain route itself; the line does not add one inside its 10 minutes.
     void t.p.open(false); await flush()
-    expect(t.calls.filter(c => c === PLAIN).length).toBe(3)
+    expect(t.calls.slice(-1), 'the Usage view asks the plain route').toEqual([PLAIN])
+    expect(t.calls.filter(c => c === PLAIN || c === BG).length).toBe(3)
     await t.reply(pane(t.now() - 30 * MIN))
     await t.advance(9 * MIN)
-    expect(t.calls.filter(c => c === PLAIN).length).toBe(3)
+    expect(t.calls.filter(c => c === PLAIN || c === BG).length).toBe(3)
   })
 
   it('does not read while the page is hidden; reads when it comes back', async () => {
@@ -164,7 +168,7 @@ describe('7.0.110 item 10: the Sessions plan-use line keeps itself current', () 
     await t.advance(60 * MIN)
     expect(t.calls).toEqual([CACHED])
     await t.show()
-    expect(t.calls).toEqual([CACHED, PLAIN])
+    expect(t.calls).toEqual([CACHED, BG])
   })
 
   it('stops when the page is hidden or the list is left, and does not read off screen', async () => {
@@ -181,14 +185,28 @@ describe('7.0.110 item 10: the Sessions plan-use line keeps itself current', () 
     expect(off.calls.filter(c => c !== CACHED)).toEqual([])
   })
 
-  it('never reads on its own while Cursor\'s plan read is on (a Keychain prompt only Usage or Refresh may raise); Read now still works', async () => {
+  it('7.0.111 (Codex #5): with Cursor\'s plan read on, the line still keeps Claude and Codex current through the read that never touches Cursor; Read now still works', async () => {
     const t = load()
     await t.open(pane(T0 - 30 * MIN, { cursor: 'fresh' }))
-    await t.advance(60 * MIN)
-    expect(t.calls).toEqual([CACHED])
+    expect(t.calls, 'never the plain route, which would read Cursor').toEqual([CACHED, BG])
+    await t.reply(pane(t.now(), { cursor: 'fresh' }))
+    await t.advance(10 * MIN + 1)
+    expect(t.calls, 'and again past the floor, never faster').toEqual([CACHED, BG, BG])
+    await t.fail()
     expect(t.shownReadNow()).toBe(true)
     t.readNow()!.click(); await flush()
-    expect(t.calls).toEqual([CACHED, REFRESH])
+    expect(t.calls).toEqual([CACHED, BG, BG, REFRESH])
+    expect(t.calls.filter(c => c === PLAIN), 'the line itself never asks the route that reads Cursor').toEqual([])
+  })
+  it('7.0.111 (Codex #5): a first answer with failed providers and no numbers at all still offers Read now', async () => {
+    const failed = (p: any) => ({ ...p, closest: null, lines: p.lines.map((l: any) => l.provider === 'cursor' ? l : { ...l, state: 'failed', usedPct: null, readAt: null, resetsAt: null, shortLong: 'Could not read' }) })
+    const t = load()
+    await t.open(failed(pane(null)))
+    expect(t.shownReadNow(), 'from the provider failure, with no prior reading').toBe(true)
+    // A provider merely held or off (no failure) is not a reason.
+    const held = load()
+    await held.open({ ...pane(null, { used: null }), lines: pane(null, { used: null }).lines.map((l: any) => ({ ...l, readAt: null })) })
+    expect(held.shownReadNow()).toBe(false)
   })
 
   it('a failed read keeps the last numbers with their clock time and shows Read now', async () => {
@@ -219,18 +237,18 @@ describe('7.0.110 item 10: the Sessions plan-use line keeps itself current', () 
     const r = t.readNow()!
     expect(r.getAttribute('aria-disabled')).toBe('false')
     r.click(); await flush()
-    expect(t.calls).toEqual([CACHED, PLAIN, REFRESH])
+    expect(t.calls).toEqual([CACHED, BG, REFRESH])
     expect(r.getAttribute('aria-disabled')).toBe('true')
     await t.fail()
     r.click(); await flush()                       // inside 2 minutes: nothing
     await t.advance(2 * MIN - 1)
     r.click(); await flush()
-    expect(t.calls).toEqual([CACHED, PLAIN, REFRESH])
+    expect(t.calls).toEqual([CACHED, BG, REFRESH])
     expect(r.getAttribute('aria-disabled')).toBe('true')
     await t.advance(1)                             // the timer unlocks it at 2:00
     expect(r.getAttribute('aria-disabled')).toBe('false')
     r.click(); await flush()
-    expect(t.calls).toEqual([CACHED, PLAIN, REFRESH, REFRESH])
+    expect(t.calls).toEqual([CACHED, BG, REFRESH, REFRESH])
     await t.reply(pane(t.now()))
     expect(t.shownReadNow()).toBe(false)
   })
@@ -279,7 +297,7 @@ describe('7.0.110 item 10: the Sessions plan-use line keeps itself current', () 
     await t.advance(1)                             // the floor passes while that read is out
     expect(t.calls).toEqual([CACHED, CACHED])
     await t.reply(pane(T0))                        // it answers with the same old reading: now the plain read
-    expect(t.calls).toEqual([CACHED, CACHED, PLAIN])
+    expect(t.calls).toEqual([CACHED, CACHED, BG])
   })
 
   it('a failed Refresh, or one answered without numbers, shows Read now even when the reading is only minutes old', async () => {

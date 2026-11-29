@@ -1,3 +1,23 @@
+## 7.0.111
+
+Fixes from the final review of 7.0.110, before it goes on the Mac.
+
+The Today sheet remembers a full-screen sheet properly. If you left it at full screen, it now opens there as the Sessions list it becomes when you drag it up: a session opened from Today has Back to sessions, and meeting suggestions give way to the list. The same holds after a reload, and the phone's Back still steps back one place at a time.
+
+The Today sheet's handle always reaches all three heights. The middle height is never shorter than the short one, even when the sheet has little in it. With the Duo open, the sheet is the tall panel at the right edge with one height, so it has no handle.
+
+Closing the Today sheet with the keyboard up fades it out where it is, instead of jumping first.
+
+Tapping two session rows quickly opens the second one only, and its opening motion plays cleanly. A Back or another tap made in the meantime is never undone by the first.
+
+A session row that is working no longer gets redrawn under your finger on every update, so a press or a keyboard focus on it holds.
+
+The plan use line in Sessions keeps Claude and Codex current even when Cursor's plan reading is on. Its own reads never ask for Cursor's reading, which can raise a Keychain prompt; opening Usage and Refresh still do. If the first reading comes back with only failures, Read now shows.
+
+COS notes in Messages show your own words as you wrote them. The cleanup of the agent's hidden status text applies only to text an agent wrote, and a status block inside another one no longer lets its words through.
+
+The Messages list is marked never to be stored by a browser or proxy cache.
+
 ## 7.0.110
 
 On the folded Duo, the side rail now carries the open page's own buttons at thumb height, under a line below the pages. In a session you get Jump to latest, Attach and Back. On the Sessions list you get Start a session. On Today the rail shows how many sessions are running and how many need you; the pet on Today stays as it is. With the Duo open, Jump to latest and Attach sit in the session's own top bar.

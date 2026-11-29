@@ -389,5 +389,7 @@ sessionsRouter.get('/sessions/today/all-messages', async (req, res) => {
   const names = await messageSessionNames(merged.map(m => ({ query: m.query, ...jobOf.get(m) })))
   const messages = merged.map((m, i) => (names[i] ? { ...m, sessionName: names[i] } : m))
 
+  // 7.0.111 (Codex 7.0.110 #8): his messages and the names of the sessions they ran in are never kept by a cache.
+  res.set('Cache-Control', 'private, no-store')
   res.json({ messages, date: todayDate, window: { kind: 'recent', limit } })
 })

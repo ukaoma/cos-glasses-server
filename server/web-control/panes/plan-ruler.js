@@ -264,11 +264,14 @@
     if (!b || b.hidden || document.visibilityState !== 'visible') return false;
     return typeof b.getClientRects === 'function' && b.getClientRects().length > 0;
   }
-  // The plain route also reads Cursor when COS_CURSOR_PLAN_USAGE=1, and Cursor's read is a Keychain prompt that only
-  // opening Usage or Refresh may raise (cursor-plan.ts). Cursor's line says "no_plan" only when that switch is off.
-  function cursorOff(p) {
-    var c = p && Array.isArray(p.lines) && p.lines.filter(function (l) { return l.provider === 'cursor'; })[0];
-    return !!c && c.state === 'no_plan';
+  // 7.0.111 (Codex 7.0.110 #5): the line's own reads ask ?background=1, the plain route's 10-minute floor without
+  // Cursor (routes/work-orchestrator.ts). Cursor's read is a Keychain prompt that only opening Usage or Refresh may raise
+  // (cursor-plan.ts), so with Cursor's plan read on, Claude and Codex still keep themselves current and Cursor shows its
+  // last reading.
+  var BACKGROUND = '?background=1';
+  // A provider whose read failed is a reason to offer Read now, even before any reading has numbers.
+  function providerFailed(p) {
+    return !!(p && Array.isArray(p.lines) && p.lines.some(function (l) { return l && l.state === 'failed'; }));
   }
   function numeric(l) { return !!l && (l.state === 'fresh' || l.state === 'older') && Number.isFinite(l.usedPct); }
   // The line it shows: the closest to its limit. When no row has numbers (a failed read holds the provider and its row
@@ -288,26 +291,26 @@
   }
   function readNowWanted(s, nowMs) {
     var l = s.line;
-    if (!l) return failedRead(s, nowMs);
+    if (!l) return failedRead(s, nowMs) || providerFailed(passive);
     if (l.state === 'paused' || l.state === 'limit' || l.state === 'no_plan') return false;   // a hold or a limit is current
     return failedRead(s, nowMs) || l.state === 'not_read' || l.state === 'failed' || (numeric(l) && ageOf(l, nowMs) > FRESH_MS);
   }
   function readNowLocked(nowMs) { return S.loading || pendingPassive || nowMs - refreshedAt < REFRESH_MS; }
   // Never beside another read: read() returns while one is in flight, and the cache-only read is waited for here.
   function autoDue(nowMs) {
-    if (!onScreen() || pendingPassive || !cursorOff(passive) || nowMs - askedAt < AUTO_MS) return false;
+    if (!onScreen() || pendingPassive || nowMs - askedAt < AUTO_MS) return false;
     return ageOf(shown(nowMs).line, nowMs) > AUTO_MS;
   }
   function autoTimes(nowMs) {
     if (!onScreen()) return [];
     var s = shown(nowMs), at = Date.parse(s.line && s.line.readAt), out = [refreshedAt + REFRESH_MS];
-    if (cursorOff(passive)) out.push(Math.max(askedAt + AUTO_MS, at > 0 ? at + AUTO_MS + 1 : 0));
+    out.push(Math.max(askedAt + AUTO_MS, at > 0 ? at + AUTO_MS + 1 : 0));
     if (at > 0) out.push(at + FRESH_MS + 1);
     return out;
   }
   function autoRead() {
     if (!autoDue(Date.now())) return;
-    read(false);
+    read(false, true);
   }
   // "Codex 81% used at 7:31 AM. Resets Tue 4:31 PM": the reading's clock time in grey, never "2 h ago" (Miles, 10A).
   function resetWords(iso, nowMs) {
@@ -380,13 +383,14 @@
     });
   }
   // Opening Usage reads only a reading over 10 minutes old (the server's rule); Refresh one over 2.
-  function read(refresh) {
+  // background: the line's own read (never Cursor); the Usage view's open and Refresh read every provider.
+  function read(refresh, background) {
     if (S.loading) return Promise.resolve();
     var el = element();
     if (S.open && el.isConnected) el.style.minHeight = el.getBoundingClientRect().height + 'px';
     askedAt = Date.now(); if (refresh) refreshedAt = askedAt;
     S.loading = true; paint(); showCompanion();
-    return api('/api/usage/plan' + (refresh ? '?refresh=1' : ''), { timeoutMs: 40000 }).then(function (d) {
+    return api('/api/usage/plan' + (refresh ? '?refresh=1' : background ? BACKGROUND : ''), { timeoutMs: 40000 }).then(function (d) {
       if (d && Array.isArray(d.lines)) { S.pane = d; S.error = ''; }
       else S.error = 'Plan use was not read.';
     }, function () { S.error = 'Plan use could not be read. Refresh to try again.'; })

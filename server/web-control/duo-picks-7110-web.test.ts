@@ -45,21 +45,22 @@ class El {
 
 // ── B1: the shared transition from a row into its reader ─────────────────────────────────────────────────────────
 describe('B1: the tapped Sessions row grows into its reader (approved 10:05, 10:15)', () => {
-  const SRC = APP.slice(APP.indexOf("  var SX_VT = { key: '' };"), APP.indexOf('  function sxOpenTransition(')) + fn('sxOpenTransition')
+  const SRC = APP.slice(APP.indexOf("  var SX_VT = { key: '', owner: null };"), APP.indexOf('  function sxOpenTransition(')) + fn('sxOpenTransition')
   function kit(o: { vt?: boolean; reduced?: boolean; hidden?: boolean; hash?: string } = {}) {
-    const listeners: Record<string, Array<() => void>> = {}, timers: Array<() => void> = [], gos: unknown[] = [], vts: Array<{ cb: () => Promise<void>; done: () => void }> = []
+    const listeners: Record<string, Array<() => void>> = {}, timers: Array<() => void> = [], gos: unknown[] = [], cleared: number[] = [], vts: Array<{ cb: () => Promise<void>; done: () => void; skipped: number }> = []
     const reader = new El('session-reader')
     const document: any = { hidden: !!o.hidden }
-    if (o.vt !== false) document.startViewTransition = (cb: () => Promise<void>) => { let done!: () => void; const finished = new Promise<void>(r => { done = r }); vts.push({ cb, done }); return { finished } }
+    // Like the browser: skipTransition() resolves finished (the update callback still runs if it has not).
+    if (o.vt !== false) document.startViewTransition = (cb: () => Promise<void>) => { let done!: () => void; const finished = new Promise<void>(r => { done = r }); const v = { cb, done, skipped: 0 }; vts.push(v); return { finished, skipTransition: () => { v.skipped++; done() } } }
     const window = { addEventListener: (t: string, f: () => void) => { (listeners[t] ||= []).push(f) }, removeEventListener: (t: string, f: () => void) => { listeners[t] = (listeners[t] || []).filter(x => x !== f) } }
     const location = { hash: o.hash ?? '#/sessions' }
     const api = run<{ sxOpenTransition: (row: El, key: string, args: string[]) => void }>(SRC, ['sxOpenTransition'], {
-      document, window, location, setTimeout: (f: () => void) => { timers.push(f); return 1 },
+      document, window, location, setTimeout: (f: () => void) => { timers.push(f); return timers.length }, clearTimeout: (n: number) => { cleared.push(n); if (timers[n - 1]) timers[n - 1] = () => {} },
       go: (...a: unknown[]) => { gos.push(a); location.hash = '#/sessions/' + (a[1] as string[]).join('/') },
       mkReduced: () => !!o.reduced, $: (id: string) => (id === 'session-reader' ? reader : null),
     })
     const hashchange = () => (listeners.hashchange || []).slice().forEach(f => f())
-    return { api, gos, vts, reader, timers, hashchange, listeners }
+    return { api, gos, vts, reader, timers, hashchange, listeners, location, cleared }
   }
   it('no View Transitions, Reduce Motion or a hidden page: the plain navigation, once, and no names set', () => {
     for (const o of [{ vt: false }, { reduced: true }, { hidden: true }]) {
@@ -83,6 +84,10 @@ describe('B1: the tapped Sessions row grows into its reader (approved 10:05, 10:
     expect(k.listeners.hashchange, 'its own listener is gone').toHaveLength(0)
     k.vts[0]!.done(); await Promise.resolve(); await Promise.resolve()
     expect(k.reader.style.viewTransitionName).toBe('')
+    // 7.0.111: once it has ended, the same row opens with its own transition again (the owner was let go).
+    k.location.hash = '#/sessions'
+    k.api.sxOpenTransition(row, 'claude|a', ['claude', 'a'])
+    expect(k.vts, 'the same row, after its transition ended').toHaveLength(2)
   })
   it('a tap during the transition is never lost or doubled: the same row again is the same open; another row starts its own', async () => {
     const k = kit(), row = new El('row'), other = new El('other')
@@ -109,6 +114,52 @@ describe('B1: the tapped Sessions row grows into its reader (approved 10:05, 10:
       same.api.sxOpenTransition(new El(), 'claude|a', ['claude', 'a'])
       expect([same.gos.length, same.vts.length]).toEqual([1, 0])
     })
+  })
+  it('7.0.111 (Codex #3): a tap on another row while the first has not drawn yet cancels the first: its navigation never runs, its names, listener and timer go, its transition is skipped', async () => {
+    const k = kit(), a = new El('a'), b = new El('b')
+    k.api.sxOpenTransition(a, 'claude|a', ['claude', 'a'])
+    expect(a.style.viewTransitionName).toBe('sx-open')
+    k.api.sxOpenTransition(b, 'claude|b', ['claude', 'b'])
+    expect([a.style.viewTransitionName, b.style.viewTransitionName], 'one name at a time').toEqual(['', 'sx-open'])
+    expect(k.vts[0]!.skipped, 'the first transition is skipped').toBe(1)
+    await k.vts[0]!.cb()                            // the browser still runs the superseded update: it opens nothing
+    expect(k.gos, 'only the newer row navigates').toHaveLength(0)
+    const landed = k.vts[1]!.cb()
+    expect(k.gos).toEqual([['sessions', ['claude', 'b']]])
+    k.hashchange(); await landed
+    expect([b.style.viewTransitionName, k.reader.style.viewTransitionName]).toEqual(['', 'sx-open'])
+    expect(k.listeners.hashchange ?? [], 'no listener left from either').toHaveLength(0)
+    k.timers.forEach(f => f())                      // the first's 400 ms timer (cleared) and the second's: nothing reopens
+    expect(k.gos).toHaveLength(1)
+    // The first one's finish arriving late clears nothing of the second's.
+    k.vts[0]!.done(); await Promise.resolve(); await Promise.resolve()
+    expect(k.reader.style.viewTransitionName).toBe('sx-open')
+    k.vts[1]!.done(); await Promise.resolve(); await Promise.resolve()
+    expect(k.reader.style.viewTransitionName).toBe('')
+  })
+  it('7.0.111 (Codex #3): a superseded transition that already navigated never names the reader of the newer one, and its late timer does nothing', async () => {
+    const k = kit(), a = new El('a'), b = new El('b')
+    k.api.sxOpenTransition(a, 'claude|a', ['claude', 'a'])
+    void k.vts[0]!.cb()                             // navigated to a; its hashchange has not come
+    expect(k.listeners.hashchange).toHaveLength(1)
+    k.api.sxOpenTransition(b, 'claude|b', ['claude', 'b'])
+    expect([k.listeners.hashchange, k.cleared], 'its listener and its 400 ms timer go with it').toEqual([[], [1]])
+    k.hashchange()                                  // a's route lands now: a was cancelled, so it names nothing
+    expect([a.style.viewTransitionName, b.style.viewTransitionName, k.reader.style.viewTransitionName]).toEqual(['', 'sx-open', ''])
+    k.timers.forEach(f => f())
+    expect(k.reader.style.viewTransitionName, 'its timer was cleared with it').toBe('')
+  })
+  it('7.0.111 (Codex #3): a navigation made meanwhile by anything else is never overridden', async () => {
+    const k = kit(), a = new El('a')
+    k.api.sxOpenTransition(a, 'claude|a', ['claude', 'a'])
+    k.location.hash = '#/today'                     // Back, a link: the page went elsewhere before the update ran
+    await k.vts[0]!.cb()
+    expect([k.gos.length, a.style.viewTransitionName, k.location.hash]).toEqual([0, '', '#/today'])
+    // A plain navigation (no transition possible) also ends one in flight.
+    const p = kit(), r = new El('r')
+    p.api.sxOpenTransition(r, 'claude|a', ['claude', 'a'])
+    ;(p as any).api.sxOpenTransition(null as any, 'claude|z', ['claude', 'z'])
+    expect([r.style.viewTransitionName, p.vts[0]!.skipped, p.gos]).toEqual(['', 1, [['sessions', ['claude', 'z']]]])
   })
   it('only his tap on a row in the list uses it; the snapshot layer lets taps through; nothing plays under Reduce Motion', () => {
     expect(APP).toContain("if (t.closest && t.closest('#sessions-list') && typeof sxOpenTransition === 'function') return sxOpenTransition(")
@@ -236,8 +287,52 @@ describe('4 and 5A: every row says its state at the start of line two; titles ta
     // Shape and word, never colour alone: a ring for idle, filled for the others; the breath stops under Reduce Motion.
     expect(SX_CSS).toContain('.sx-st.idle { border: 1.5px solid var(--tertiary); }')
     expect(SX_CSS).toContain('@media (prefers-reduced-motion: no-preference) {\n  .sx-st.run { animation: sx-st-breathe 2s ease-in-out infinite; }')
-    // Phase-locked to the clock, so a redraw never restarts the breath.
-    expect(row).toContain("animation-delay:-' + (Date.now() % 2000) + 'ms")
+    // 7.0.111 (Codex #6): the phase is never in the row's HTML (a live update compares that HTML); sxStPhase sets it.
+    expect(row).not.toMatch(/animation-delay|Date\.now\(\)/)
+  })
+})
+
+// ── 7.0.111 (Codex 7.0.110 #6): a live update never replaces an unchanged Working row ─────────────────────────────
+describe('7.0.111: the Working dot\'s phase lives on the node, so an unchanged row stays the same node', () => {
+  const SRC = APP.slice(APP.indexOf('  var SX_ST_CYCLE_MS = 2000;'), APP.indexOf('  // Sessions: a row whose state moved is redrawn where it stands')) + fn('liveSessionRows')
+  class Dot { cls: string; style: Record<string, string> = {}; constructor(c: string) { this.cls = c } }
+  class Row { attrs: Record<string, string>; __liveHtml = ''; dots: Dot[]; parentNode: any; constructor(key: string, tone: string) { this.attrs = { 'data-session': key }; this.dots = [new Dot('sx-st ' + tone)] }
+    getAttribute(k: string) { return this.attrs[k] ?? null } querySelectorAll(sel: string) { return sel === '.sx-st.run' ? this.dots.filter(d => d.cls === 'sx-st run') : [] } }
+  function kit(html: (s: any) => string, now: () => number) {
+    const list: any = { kids: [] as Row[], querySelectorAll: () => list.kids, replaceChild(n: Row, o: Row) { list.kids[list.kids.indexOf(o)] = n; n.parentNode = list } }
+    const created: Row[] = []
+    const deps = {
+      $: (id: string) => (id === 'sessions-list' ? list : null), sxQueryActive: () => false, paintSessionsHero: () => {}, renderSessionGroups: () => {}, sxRegroupLater: () => {},
+      sxAmbiguous: () => ({}), sxVisible: () => [], sxKeepWarm: () => false, splitSessionId: (p: string, id: string) => ({ provider: p, id }),
+      sxLiveRow: (s: any) => ({ html: html(s), moved: false }), Date: { now },
+      document: { createElement: () => { const t: any = {}; Object.defineProperty(t, 'innerHTML', { set(v: string) { const r = new Row(/data-session="([^"]+)"/.exec(v)![1]!, /sx-st (\w+)/.exec(v)![1]!); created.push(r); t.firstElementChild = r } }); return t } },
+    }
+    const api = run<{ liveSessionRows: (rows: unknown[], structural: boolean) => void; sxStPhase: (root: unknown) => void }>(SRC, ['liveSessionRows', 'sxStPhase'], deps)
+    return { api, list, created }
+  }
+  it('an update whose row HTML did not change keeps the node (and the press and focus on it); a changed row gets a new node with its phase set once', () => {
+    let t = 1_000_250
+    const k = kit(s => '<div class="sx-r full" data-session="codex|' + s.session_id + '"><span class="sx-st ' + s.tone + '"></span>' + s.words + '</div>', () => t)
+    const s = { provider: 'codex', session_id: 'a', tone: 'run', words: 'Working' }
+    k.api.liveSessionRows([s], false)                // first paint of this row through the live path
+    const first = k.list.kids[0] ?? null
+    expect(first, 'no row was drawn yet, so nothing to replace').toBeNull()
+    const row = new Row('codex|a', 'run'); row.__liveHtml = '<div class="sx-r full" data-session="codex|a"><span class="sx-st run"></span>Working</div>'
+    k.list.kids.push(row); row.parentNode = k.list
+    t += 700                                         // a poll 700 ms later: same state, same words
+    k.api.liveSessionRows([s], false)
+    expect(k.list.kids[0], 'the same node').toBe(row)
+    expect(k.created).toHaveLength(0)
+    s.words = 'Working, Read app.js'                 // the words moved: a new node, its dot phased to the clock
+    k.api.liveSessionRows([s], false)
+    const next = k.list.kids[0] as Row
+    expect(next).not.toBe(row)
+    expect(next.dots[0]!.style.animationDelay).toBe('-950ms')   // 1_000_950 % 2000
+    t += 300; k.api.sxStPhase(next)
+    expect(next.dots[0]!.style.animationDelay, 'a phase once set is kept').toBe('-950ms')
+  })
+  it('renderSessionGroups phases the dots of the list it draws', () => {
+    expect(fn('renderSessionGroups')).toContain("list.innerHTML = sxQueryActive() ? sxSearchHtml() : sxListHtml();\n    if (typeof sxStPhase === 'function') sxStPhase(list);")
   })
 })
 

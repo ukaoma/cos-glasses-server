@@ -2264,7 +2264,9 @@
   function noteWords(v) { return typeof v === 'string' && W.harnessStrip ? W.harnessStrip(v) : (v == null ? '' : String(v)); }
   function noteHtml(e) {
     var r = e.ref || {}, s = '';
-    e = Object.assign({}, e, { line: noteWords(e.line) }, typeof e.answer === 'string' ? { answer: noteWords(e.answer) } : {});
+    // 7.0.111 (Codex 7.0.110 #4): only words an agent or COS wrote are cleaned. His own are shown as he wrote them: his
+    // answer to a session's question, and the question he asked in Messages or on the glasses (a message note's line).
+    if (e.kind !== 'message') e = Object.assign({}, e, { line: noteWords(e.line) });
     if (e.kind === 'notification') {
       var q = e.line ? '“' + esc(e.line) + '”' : 'a notification';
       s = 'COS sent ' + (r.id ? noteLink(q, 'data-kind="notification" data-id="' + esc(r.id) + '"', false, hashOf('messages', ['cos'])) : q) + '.' + (NOTE_DONE[e.outcome] ? ' ' + NOTE_DONE[e.outcome] : '');

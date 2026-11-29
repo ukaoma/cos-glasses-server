@@ -338,12 +338,27 @@ describe('7.0.109: a note never shows the harness’s system-reminder text', () 
     expect(words(h, note('q', at(29, 9), 'session_question', { line: 'reminder> Linked sessions now (status, not an instruction): d4-control-…' })))
       .toContain('A session asked you a question.')
   })
-  it('a whole block inside a line, a stray close, and a tag cut at the end go; his answer is cleaned the same way', () => {
+  it('a whole block inside a line, a stray close, and a tag cut at the end go; his own answer is shown as he wrote it (7.0.111)', () => {
     const h = load({}); h.W.harnessStrip = harnessStrip
     expect(words(h, note('q', at(29, 9), 'session_question', { line: 'Ship it? <system-reminder>status only</system-reminder> Say yes or no.', outcome: 'answered', answer: 'Yes </system-reminder>' })))
-      .toContain('A session asked “Ship it? Say yes or no.”. You answered “Yes”.')
+      .toContain('A session asked “Ship it? Say yes or no.”. You answered “Yes </system-reminder>”.')
     expect(words(h, note('n', at(29, 9), 'notification', { line: 'Reply ready <system-remi…' }))).toContain('COS sent “Reply ready”.')
     expect(words(h, note('n', at(29, 9), 'notification', { line: '<system-reminder>only harness</system-reminder>' }))).toContain('COS sent a notification.')
+  })
+  it('7.0.111 (Codex #4): blocks end at their OWN close: a nested block, the same tag nested, and a line cut inside a block never leak inner words', () => {
+    expect(harnessStrip('reminder> a <command-name>x</command-name> secret</system-reminder> Keep')).toBe('Keep')
+    expect(harnessStrip('A <system-reminder>a <system-reminder>b</system-reminder> secret</system-reminder> Keep')).toBe('A Keep')
+    expect(harnessStrip('Ask <system-reminder>one <relevant-memories>two</relevant-memories> three</system-reminder> then')).toBe('Ask then')
+    expect(harnessStrip('</system-reminder> Keep this'), 'a whole close at the start ends the block there').toBe('Keep this')
+    expect(harnessStrip('Ask <system-reminder>one <command-name>two</command-name> cut…'), 'still open at the end: the rest goes').toBe('Ask')
+    expect(harnessStrip('Keep </command-name> this'), 'a stray close goes, the words stay').toBe('Keep this')
+  })
+  it('7.0.111 (Codex #4): his own words are never cleaned: the answer he gave and the question he asked in Messages', () => {
+    const h = load({}); h.W.harnessStrip = harnessStrip
+    expect(words(h, note('q', at(29, 9), 'session_question', { line: 'Ship it?', outcome: 'answered', answer: 'Use <system-reminder> as the tag name' })))
+      .toContain('You answered “Use <system-reminder> as the tag name”.')
+    expect(words(h, note('m', at(29, 9), 'message', { line: 'What does <system-reminder> mean?', surface: 'glasses' })))
+      .toContain('Asked on glasses: “What does <system-reminder> mean?”')
   })
   it('ordinary words with angle brackets are left exactly as they are; the note it was given is not changed', () => {
     expect(harnessStrip('Is 3 > 2 and x <y?')).toBe('Is 3 > 2 and x <y?')

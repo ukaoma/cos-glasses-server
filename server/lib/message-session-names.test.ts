@@ -118,6 +118,8 @@ async function allMessages(): Promise<Array<Record<string, unknown>>> {
   server = await new Promise<Server>(r => { const s = app.listen(0, '127.0.0.1', () => r(s)) })
   const res = await fetch(`http://127.0.0.1:${(server!.address() as { port: number }).port}/api/sessions/today/all-messages`)
   expect(res.status).toBe(200)
+  // 7.0.111 (Codex 7.0.110 #8): the enriched answer is never cached.
+  expect(res.headers.get('cache-control')).toBe('private, no-store')
   return (await res.json()).messages
 }
 

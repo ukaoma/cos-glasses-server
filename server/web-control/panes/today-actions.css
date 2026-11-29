@@ -248,8 +248,16 @@ html.ta-open #sq-host { display: none; }
 button.ta-grip { position: relative; display: block; flex: none; width: 36px; height: 5px; padding: 0; border: 0; border-radius: 3px; background: var(--panel-border); margin: 8px auto 0; cursor: grab; touch-action: none; }
 button.ta-grip::before { content: ''; position: absolute; left: -40px; right: -40px; top: -16px; bottom: -22px; }
 button.ta-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+/* 7.0.111 (Codex 7.0.110 #2): the three are always distinct and in order, Focus < Middle < Full, whatever the content.
+   Middle is the sheet as it was (its content's height, up to its cap) but never shorter than Focus plus 88 px, and never
+   past its own cap; Full is 48 px past Middle's cap. So a short list can no longer make Middle shorter than Focus or
+   put it under the drag's floor (app.js sxDockDown clamps between Focus and Full). */
 .ta-layer[data-dock='focus'] .ta-sheet { height: min(44%, 340px); }
+.ta-layer[data-dock='middle'] .ta-sheet { min-height: min(calc(min(44%, 340px) + 88px), calc(100% - var(--safe-top) - 56px)); }
 .ta-layer[data-dock='full'] .ta-sheet { height: calc(100% - var(--safe-top) - 8px); max-height: none; }
-.ta-layer.ta-dragging .ta-sheet { max-height: none; animation: none; transition: none; }
-@media (min-width: 600px) { .ta-layer[data-dock] .ta-sheet { height: auto; } }
-.ta-layer.ta-kb[data-dock] .ta-sheet { height: auto; }
+.ta-layer.ta-dragging .ta-sheet { max-height: none; min-height: 0; animation: none; transition: none; }
+/* From 600 px the sheet is the full-height side sheet: one height, so no grip (today-actions.js dockable hides it too;
+   button.ta-grip above outranks the plain .ta-grip rule in the 600 px block, so this one names the button). */
+@media (min-width: 600px) { .ta-layer[data-dock] .ta-sheet { height: auto; min-height: 0; } button.ta-grip { display: none; } }
+.ta-layer.ta-kb[data-dock] .ta-sheet { height: auto; min-height: 0; }
+.ta-layer.ta-kb button.ta-grip, button.ta-grip[hidden] { display: none; }

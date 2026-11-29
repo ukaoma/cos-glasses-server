@@ -94,22 +94,40 @@
   // cut at the start, such as 'reminder>') loses everything up to that block's close, or all of it; stray tags and a tag
   // cut at the very end go. Never the person's own words in a user_query.
   var HARNESS_TAGS = 'system-reminder|relevant-memories|task-notification|cache-health|daily-bulletin|cos-alarms|device-handoff|memory-stored|local-command-stdout|local-command-stderr|command-name|command-message|command-args';
-  var HARNESS_BLOCK = new RegExp('<(' + HARNESS_TAGS + ')\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>', 'gi');
-  var HARNESS_OPEN_TO_END = new RegExp('<(?:' + HARNESS_TAGS + ')\\b[^>]*>[\\s\\S]*$', 'i');
-  var HARNESS_STRAY = new RegExp('<\\/?(?:' + HARNESS_TAGS + ')\\b[^>]*>', 'gi');
-  var HARNESS_CUT_START = new RegExp('^\\s*(?:<\\/?)?[a-z_-]*(?:' + HARNESS_TAGS.replace(/[a-z_]+-/g, '').split('|').filter(function (w, i, a) { return a.indexOf(w) === i; }).join('|') + ')>', 'i');
+  // 7.0.111 (Codex 7.0.110 #4): blocks are matched by their own tag, nested or not. One pass over the tags keeps a stack:
+  // words show only outside every block; a close ends the innermost open block of ITS tag (and any opened inside it); a
+  // close of a tag that is not open is a stray and goes; a block still open at the end takes the rest with it. A line cut
+  // inside a block ('reminder>') starts with that block open, so its words go up to ITS close, never an inner one's.
+  var HARNESS_TAG = new RegExp('<(\\/?)(' + HARNESS_TAGS + ')\\b[^>]*>', 'gi');
+  var HARNESS_TAIL_WORDS = HARNESS_TAGS.split('|').map(function (tag) { return tag.replace(/^(?:[a-z_]+-)+/, ''); });
+  var HARNESS_CUT_START = new RegExp('^\\s*(?:<\\/?)?[a-z_-]*(' + HARNESS_TAIL_WORDS.filter(function (w, i, a) { return a.indexOf(w) === i; }).join('|') + ')>', 'i');
   function harnessStrip(text) {
     var t = String(text == null ? '' : text);
     if (t.indexOf('>') < 0 && t.indexOf('<') < 0) return t;
+    var open = [], out = '', at = 0, m;
     var cut = HARNESS_CUT_START.exec(t);
     if (cut) {
-      var rest = t.slice(cut[0].length), close = new RegExp('<\\/(?:' + HARNESS_TAGS + ')\\s*>', 'i').exec(rest);
-      t = close ? rest.slice(close.index + close[0].length) : '';
+      // The tag this cut belongs to: the one whose last word it ends with (each tag's last word is its own).
+      // A whole closing tag there ('</system-reminder> ...') ends the block at once: what follows it shows.
+      var word = cut[1].toLowerCase(), tag = HARNESS_TAGS.split('|')[HARNESS_TAIL_WORDS.indexOf(word)];
+      if (!/<\//.test(cut[0])) open.push(tag);
+      at = cut[0].length;
     }
-    t = t.replace(HARNESS_BLOCK, ' ').replace(HARNESS_OPEN_TO_END, '').replace(HARNESS_STRAY, ' ');
+    HARNESS_TAG.lastIndex = at;
+    while ((m = HARNESS_TAG.exec(t))) {
+      if (!open.length) out += t.slice(at, m.index);
+      at = m.index + m[0].length;
+      var name = m[2].toLowerCase();
+      if (!m[1]) { if (!open.length) out += ' '; open.push(name); continue; }
+      var i = open.lastIndexOf(name);
+      if (i >= 0) open.length = i;   // its block ends, with any block opened inside it
+      out += ' ';
+    }
+    if (!open.length) out += t.slice(at);
+    t = out;
     // A tag cut at the very end ('... <system-remi…'): only when what is left is the start of one of these tags.
     var tail = /<\/?([a-z][a-z_-]*)…?\s*$/i.exec(t);
-    if (tail && HARNESS_TAGS.split('|').some(function (tag) { return tag.indexOf(tail[1].toLowerCase()) === 0; })) t = t.slice(0, tail.index);
+    if (tail && HARNESS_TAGS.split('|').some(function (tg) { return tg.indexOf(tail[1].toLowerCase()) === 0; })) t = t.slice(0, tail.index);
     return t.replace(/\s+/g, ' ').trim();
   }
   // ── END harness text strip ──
@@ -879,29 +897,60 @@
   // second tap on the same row while it opens is the same open, not a second navigation; a tap on another row starts its
   // own (the browser skips the first). During the transition the snapshot layer lets taps through (pointer-events: none
   // in app.css), so none is lost. The names are cleared when it ends, so no later paint is ever animated by them.
-  var SX_VT = { key: '' };
+  // 7.0.111 (Codex 7.0.110 #3): each transition has an owner. A tap on another row (or any way this opens without one)
+  // supersedes it: its navigation is cancelled if it has not run yet, and its names, its hashchange listener, its timer
+  // and the transition itself end together, before the new one names its row. A navigation made meanwhile by anything
+  // else (Back, a link) is never overridden: the update runs only while the address is still the one it was tapped at.
+  var SX_VT = { key: '', owner: null };
+  /** End the transition in flight, if any: names, listener, timer, and the browser's transition. */
+  function sxVtCancel() {
+    var own = SX_VT.owner;
+    if (!own) return;
+    own.end();
+    try { if (own.vt && typeof own.vt.skipTransition === 'function') own.vt.skipTransition(); } catch (_e) { /* already over */ }
+  }
   function sxOpenTransition(row, key, args) {
     var hash = '#/' + ['sessions'].concat(args).map(encodeURIComponent).join('/');
     if (SX_VT.key === key) return;   // this row is already opening (its address may already be the reader's)
     var can = typeof document.startViewTransition === 'function' && !(typeof mkReduced === 'function' && mkReduced()) && !document.hidden && location.hash !== hash;
+    sxVtCancel();
     if (!can || !row || !row.style) return go('sessions', args);
-    SX_VT.key = key;
-    var clear = function () { SX_VT.key = ''; var rd = $('session-reader'); if (rd && rd.style) rd.style.viewTransitionName = ''; if (row.style) row.style.viewTransitionName = ''; };
+    var from = location.hash;
+    var own = { key: key, vt: null, done: false, timer: 0, landed: null };
+    // The one cleanup, run once: whichever comes first of the end, a newer tap, or a failure.
+    own.end = function () {
+      if (own.done) return;
+      own.done = true;
+      if (own.landed) window.removeEventListener('hashchange', own.landed);
+      if (own.timer) clearTimeout(own.timer);
+      if (row.style) row.style.viewTransitionName = '';
+      // The first end() always runs while this is the owner (a newer tap ends it before taking over), so the reader's
+      // name, if it was set, is this transition's.
+      SX_VT.owner = null; SX_VT.key = ''; var rd = $('session-reader'); if (rd && rd.style) rd.style.viewTransitionName = '';
+    };
+    SX_VT.owner = own; SX_VT.key = key;
     row.style.viewTransitionName = 'sx-open';
-    var vt;
     try {
-      vt = document.startViewTransition(function () {
+      own.vt = document.startViewTransition(function () {
         return new Promise(function (resolve) {
-          var settled = false, landed = function () { if (settled) return; settled = true; window.removeEventListener('hashchange', landed);
-            row.style.viewTransitionName = ''; var rd = $('session-reader'); if (rd && rd.style) rd.style.viewTransitionName = 'sx-open'; resolve(); };
+          // Superseded, or the page went elsewhere before the browser ran this: nothing to open.
+          if (own.done || location.hash !== from) { own.end(); resolve(); return; }
+          var settled = false;
+          own.landed = function () {
+            if (settled) return; settled = true;
+            window.removeEventListener('hashchange', own.landed); if (own.timer) { clearTimeout(own.timer); own.timer = 0; }
+            // end() removes this listener and its timer, so this never runs for a transition already ended.
+            row.style.viewTransitionName = ''; var rd = $('session-reader'); if (rd && rd.style) rd.style.viewTransitionName = 'sx-open';
+            resolve();
+          };
           // route() listens to hashchange first (registered at boot), so by the time this runs the reader is drawn.
-          window.addEventListener('hashchange', landed);
-          setTimeout(landed, 400);
+          window.addEventListener('hashchange', own.landed);
+          own.timer = setTimeout(own.landed, 400);
           go('sessions', args);
         });
       });
-    } catch (_e) { clear(); return go('sessions', args); }
-    if (vt && vt.finished && vt.finished.then) vt.finished.then(clear, clear); else clear();
+    } catch (_e) { own.end(); return go('sessions', args); }
+    if (own.vt && own.vt.finished && own.vt.finished.then) own.vt.finished.then(own.end, own.end); else own.end();
   }
   function railShow(id, on) { var el = $(id); if (el && el.hidden === !!on) el.hidden = !on; }
   function railActsSync(r) {
@@ -2917,6 +2966,15 @@
     if (state.pane === 'sessions' && SX.rows && SX.view === 'sessions') liveSessionRows(rows, structural);
     liveNoteTick();
   }
+  // 7.0.111 (Codex 7.0.110 #6): the Working dots breathe in step (one 2 s cycle on the wall clock). The phase is set on
+  // each dot after it is drawn, never written into the row's HTML: that HTML is what a live update compares, so a time in
+  // it made every update look like a change and replaced an unchanged row (and the button under his finger). A dot that
+  // already has its phase keeps it; its animation simply runs on.
+  var SX_ST_CYCLE_MS = 2000;
+  function sxStPhase(root) {
+    var dots = root && root.querySelectorAll ? root.querySelectorAll('.sx-st.run') : [];
+    for (var i = 0; i < dots.length; i++) if (dots[i].style && !dots[i].style.animationDelay) dots[i].style.animationDelay = '-' + (Date.now() % SX_ST_CYCLE_MS) + 'ms';
+  }
   // Sessions: a row whose state moved is redrawn where it stands (the list never jumps under a finger); a session that
   // appeared or left redraws the list. A search on screen keeps its hits; only the hero's counts move.
   function liveSessionRows(rows, structural) {
@@ -2938,7 +2996,7 @@
         if (els[i].__liveHtml !== html) {
           var tmp = document.createElement('div'); tmp.innerHTML = html;
           var next = tmp.firstElementChild || tmp.firstChild;
-          if (next) { next.__liveHtml = html; els[i].parentNode.replaceChild(next, els[i]); }
+          if (next) { next.__liveHtml = html; els[i].parentNode.replaceChild(next, els[i]); if (typeof sxStPhase === 'function') sxStPhase(next); }
         }
         break;
       }
@@ -4573,7 +4631,7 @@
     var snippet = hit && hit.snippet ? plain(hit.snippet).replace(/\s+/g, ' ').trim() : '';
     return '<div class="sx-r full' + edge + '" data-session="' + id + '" data-tone="' + tone + '"' + (selected ? ' aria-selected="true"' : '') + '>' +
       '<button type="button" class="sx-r-open" data-session="' + id + '"' + (selected ? ' aria-selected="true"' : '') + '>' + head +
-        '<span class="sx-r-sub"><span class="sx-st ' + tone + '"' + (tone === 'run' ? ' style="animation-delay:-' + (Date.now() % 2000) + 'ms"' : '') + ' aria-hidden="true"></span>' + sxGlyph(key.provider) + (line ? '<span class="t">' + lineHtml + '</span>' : '') + (match ? '<span class="sx-tag">' + match + '</span>' : '') + '</span>' +
+        '<span class="sx-r-sub"><span class="sx-st ' + tone + '" aria-hidden="true"></span>' + sxGlyph(key.provider) + (line ? '<span class="t">' + lineHtml + '</span>' : '') + (match ? '<span class="sx-tag">' + match + '</span>' : '') + '</span>' +
         (snippet && snippet !== title ? '<span class="sx-r-snip">' + esc(snippet) + '</span>' : '') +
       '</button>' + more + '</div>';
   }
@@ -5069,6 +5127,7 @@
     if (!sxQueryActive() && typeof sxEditing === 'function' && sxEditing()) { sxRegroupLater(); return; }
     var col = $('sessions-list-col'), at = sxQueryActive() ? null : sxAnchor(col);
     list.innerHTML = sxQueryActive() ? sxSearchHtml() : sxListHtml();
+    if (typeof sxStPhase === 'function') sxStPhase(list);
     sxRestoreAnchor(col, at);
   }
 

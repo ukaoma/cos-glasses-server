@@ -11,7 +11,7 @@
  *   GET  /api/work/orchestrator/usage[?refresh=1]
  *        The usage snapshot per provider, read on demand: Claude and Codex are re-read when their reading is older than
  *        10 minutes (`refresh=1`: 2 minutes). No timer reads usage unless COS_WORK_USAGE_POLL=1.
- *   GET  /api/usage/plan[?refresh=1|cached=1]
+ *   GET  /api/usage/plan[?refresh=1|cached=1|background=1]
  *        7.0.41: the plan ruler on the Usage view (plan-pane.ts), from the same reader and the same rule: opening the
  *        view re-reads a reading older than 10 minutes, Refresh one older than 2. The breaker and the 10-minute hold
  *        after a "no limits" answer apply. Nothing reads on a timer.
@@ -44,7 +44,7 @@ export interface WorkOrchestratorDeps {
   putSnapshot: (s: ControlSnapshot) => void
   input: (workID: string, meetingWorkIDs: string[]) => Promise<OrchestratorInput>
   usage: (refresh: boolean) => Promise<UsageView[]>
-  plan: (refresh: boolean) => Promise<PlanPane>
+  plan: (refresh: boolean, cursor?: boolean) => Promise<PlanPane>
   cachedPlan: () => PlanPane
   now: () => number
   board: () => Promise<TaskBoardRow[]>
@@ -64,10 +64,11 @@ export function cachedPlan(monitor: UsageMonitor = orchestratorUsage(), now: () 
   return planPane(USAGE_PROVIDERS.map(p => monitor.entry(p)), now(), undefined, monitor.cursorPlanOn(), feeds())
 }
 
-/** Opening Usage and pressing Refresh apply the monitor's ordinary freshness limits. */
+/** Opening Usage and pressing Refresh apply the monitor's ordinary freshness limits. `cursor` false (7.0.111, the
+ *  Sessions plan line's own background read): the same limits, never Cursor's Keychain-prompting read. */
 export async function readPlan(refresh: boolean, monitor: UsageMonitor = orchestratorUsage(), now: () => number = Date.now,
-  feeds: () => PlanFeeds = localPlanFeeds): Promise<PlanPane> {
-  await monitor.onDemand(refresh, true)
+  feeds: () => PlanFeeds = localPlanFeeds, cursor = true): Promise<PlanPane> {
+  await monitor.onDemand(refresh, cursor)
   return cachedPlan(monitor, now, feeds)
 }
 
@@ -75,7 +76,7 @@ const DEFAULTS: WorkOrchestratorDeps = {
   putSnapshot: s => orchestratorSnapshots().put(s),
   input: orchestratorInputFor,
   usage: refresh => readUsage(refresh),
-  plan: refresh => readPlan(refresh),
+  plan: (refresh, cursor) => readPlan(refresh, undefined, undefined, undefined, cursor),
   cachedPlan,
   now: () => Date.now(),
   board: () => createWorkBoardReader(() => listBoard()).read(0),
@@ -183,7 +184,12 @@ export function createWorkOrchestratorRouter(given: Partial<WorkOrchestratorDeps
   })
   router.get('/usage/plan', async (req, res) => {
     res.set('Cache-Control', 'private, no-store')
-    try { return res.json(req.query.cached === '1' ? deps.cachedPlan() : await deps.plan(req.query.refresh === '1')) }
+    // background=1 (7.0.111): the plain route's 10-minute floor for Claude and Codex, never Cursor; refresh=1 wins over it.
+    try {
+      if (req.query.cached === '1') return res.json(deps.cachedPlan())
+      const refresh = req.query.refresh === '1'
+      return res.json(await deps.plan(refresh, refresh || req.query.background !== '1'))
+    }
     catch { return res.status(503).json({ error: 'usage_plan_unavailable' }) }
   })
   return router

@@ -146,6 +146,9 @@ interface Opts {
   // 6.99.29: a visualViewport (the on-screen keyboard), the layout viewport's height, and frames run by hand
   vv?: { height: number; offsetTop?: number; scale?: number }
   innerHeight?: number
+  // 7.0.111: the page's localStorage (the sheet's stored height) and the 600 px media query (true: the side sheet)
+  local?: Map<string, string>
+  wide?: boolean
 }
 function load(o: Opts = {}) {
   const els: Record<string, El> = {}
@@ -234,6 +237,8 @@ function load(o: Opts = {}) {
   const frames: Array<() => void> = []
   const intervals: Array<{ fn: () => void; ms: number; cleared?: boolean }> = []
   const win: any = { COSWeb: W, addEventListener: (t: string, fn: () => void) => { winListeners[t] = fn }, removeEventListener: (t: string, fn: () => void) => { if (winListeners[t] === fn) delete winListeners[t] }, visualViewport,
+    ...(o.local ? { localStorage: { getItem: (k: string) => o.local!.get(k) ?? null, setItem: (k: string, v: string) => { o.local!.set(k, String(v)) } } } : {}),
+    ...(o.wide !== undefined ? { matchMedia: (q: string) => ({ matches: q === '(min-width: 600px)' ? !!o.wide : false, addEventListener() {} }) } : {}),
     ...(o.vv ? { innerHeight: o.innerHeight ?? 1000, requestAnimationFrame: (fn: () => void) => { frames.push(fn); return frames.length }, cancelAnimationFrame: (n: number) => { frames[n - 1] = () => {} } } : {}) }
   // app.js's own viewport reading and a breadcrumb recorder (6.99.30).
   const vf = realViewportFit(win, document)
@@ -4369,7 +4374,11 @@ describe('6.99.29: the on-screen keyboard over the session sheet, wide and narro
     expect(L.cls.has('ta-kb')).toBe(true)
     h.viewport({ height: 470 })
     h.ta.close('user')
-    expect(L.cls.has('ta-kb'), 'close restores the layout').toBe(false)
+    // 7.0.111 (Codex 7.0.110 #7): his close fades in the layout it is drawn in; the layout ends when the sheet is hidden.
+    expect(L.cls.has('ta-kb'), 'the fading sheet keeps its keyboard layout').toBe(true)
+    expect(h.runFrames(), 'the one frame queued runs as nothing (cancelled)').toBe(1)
+    h.runTimers()
+    expect([L.hidden, L.cls.has('ta-kb')], 'hidden, then the layout is restored').toEqual([true, false])
     h.runFrames()
     expect(L.cls.has('ta-kb'), 'the cancelled frame did nothing').toBe(false)
   })
@@ -5952,5 +5961,145 @@ describe('7.0.110: the Today sheet at Focus, Middle and Full', () => {
     await flush()
     expect(h.els['ta-foot']!.innerHTML).toContain('enterkeyhint="enter" data-enter-send')
     expect(TA).not.toContain('enterkeyhint="send"')
+  })
+})
+
+// ── 7.0.111: Codex's 7.0.110 review, findings 1, 2 and 7 ─────────────────────────────────────────────────────────────
+describe('7.0.111: the sheet at Full is a Sessions surface on open and on restore; three distinct heights; the keyboard layout holds through the fade', () => {
+  const CID = '019a0000-1111-2222-3333-777755556666'
+  const KEY = 'codex|' + CID
+  const CP = (tail: string) => `/api/agent-sessions/codex/${encodeURIComponent(CID)}${tail}`
+  const ROW = { session_id: CID, provider: 'codex', display_label: 'Gong personas team update', running: true, running_active: true, agent_state: 'running', state_source: 'hook' }
+  const ROUTES: Routes = {
+    ['GET ' + CP('?turns=6&cards=1')]: { status: 200, body: { recent_turns: [] } },
+    ['GET ' + CP('/attachability')]: { status: 200, body: { attachable: false, reason: 'native_thread_working', reasonCopy: 'Working right now.', ownerCount: 0 } },
+  }
+  const full = () => new Map([['cos.taDock', 'full']])
+  const at = (o: Partial<Opts> = {}) => load({ data: { sessions: [ROW], working: [ROW], intake: [ITEM(ID1, 'One')] }, routes: ROUTES, local: full(), ...o })
+
+  it('#1 a session opened straight from Today at saved Full gets Back to sessions and the list under it: two entries, pushed once', async () => {
+    const h = at()
+    h.ta.open('run', KEY, h.opener())
+    await flush()
+    expect(h.els['ta-back']!.hidden, 'Back to sessions at once, no grip move').toBe(false)
+    expect(h.history.pushes, 'the list’s entry, then the session’s').toBe(2)
+    expect(h.history.state).toMatchObject({ cosTodayOverlay: 1, kind: 'run', key: KEY, from: 'pet' })
+    expect(h.ta._state.depth).toBe(2)
+    h.ta._dock.set('full')
+    expect(h.history.pushes, 'the grip at Full again adds nothing').toBe(2)
+    h.pop()
+    await flush()
+    expect(h.ta._state.open, 'the phone’s Back lands on the list').toMatchObject({ kind: 'pet' })
+    // X from there, then a fresh open at Full: still two entries, and X takes both off.
+    h.tap('close')
+    h.ta.open('wait', KEY, h.opener())
+    await flush()
+    expect(h.history.pushes).toBe(4)
+    h.tap('close')
+    expect(h.history.gos.slice(-1), 'both entries off in one step').toEqual([-2])
+  })
+
+  it('#1 another session opened while a lifted one shows replaces the top entry: still two, never a third', async () => {
+    const h = at()
+    h.ta.open('run', KEY, h.opener())
+    await flush()
+    expect([h.history.pushes, h.ta._state.depth]).toEqual([2, 2])
+    h.ta.open('wait', 'codex|other', h.opener())
+    await flush()
+    expect([h.history.pushes, h.ta._state.depth, h.els['ta-back']!.hidden]).toEqual([2, 2, false])
+    expect(h.history.state).toMatchObject({ kind: 'wait', key: 'codex|other', from: 'pet' })
+  })
+  it('#1 at Middle or Focus a session opened from Today has no Back, as before', async () => {
+    for (const hgt of ['middle', 'focus']) {
+      const h = at({ local: new Map([['cos.taDock', hgt]]) })
+      h.ta.open('run', KEY, h.opener())
+      await flush()
+      expect([h.els['ta-back']!.hidden, h.history.pushes, h.ta._state.depth], hgt).toEqual([true, 1, 1])
+    }
+  })
+
+  it('#1 meeting suggestions opened at saved Full show the Sessions list, and the entry says the list', async () => {
+    const h = at()
+    h.ta.open('meeting', 'Surcharging Push', h.opener())
+    await flush()
+    expect(h.ta._state.open).toMatchObject({ kind: 'pet' })
+    expect(h.els['ta-title']!.textContent).toBe('Sessions')
+    expect(h.els['ta-body']!.innerHTML, 'no suggestion at Full').not.toContain('One')
+    expect([h.history.pushes, h.history.state]).toEqual([1, expect.objectContaining({ kind: 'pet' })])
+    // The grip moving to Full from a meeting does the same, in the same entry.
+    const m = at({ local: new Map() })
+    m.ta.open('meeting', 'Surcharging Push', m.opener())
+    m.ta._dock.set('full')
+    await flush()
+    expect([m.ta._state.open?.kind, m.history.pushes, (m.history.state as any).kind]).toEqual(['pet', 1, 'pet'])
+  })
+
+  it('#1 restore at saved Full: a session from the list reuses its two entries; one opened from Today gains the list once; a meeting becomes the list', async () => {
+    const a = at()
+    expect(await a.ta.restore({ cosTodayOverlay: 1, kind: 'run', key: KEY, from: 'pet' })).toBe(true)
+    expect([a.els['ta-back']!.hidden, a.history.pushes, a.history.replaces, a.ta._state.depth]).toEqual([false, 0, 0, 2])
+    // A need lifted at Full and reloaded keeps its depth too (no third entry).
+    const n = at()
+    expect(await n.ta.restore({ cosTodayOverlay: 1, kind: 'need', key: KEY, from: 'pet' })).toBe(true)
+    expect([n.history.pushes, n.ta._state.depth]).toEqual([0, 2])
+    const b = at()
+    expect(await b.ta.restore({ cosTodayOverlay: 1, kind: 'run', key: KEY })).toBe(true)
+    expect([b.els['ta-back']!.hidden, b.history.pushes, b.ta._state.depth], 'the reloaded entry becomes the list, the session goes on top').toEqual([false, 1, 2])
+    expect(b.history.state).toMatchObject({ kind: 'run', from: 'pet' })
+    const c = at()
+    expect(await c.ta.restore({ cosTodayOverlay: 1, kind: 'meeting', key: 'Surcharging Push' })).toBe(true)
+    expect([c.ta._state.open?.kind, c.history.pushes, (c.history.state as any).kind]).toEqual(['pet', 0, 'pet'])
+  })
+
+  it('#2 from 600 px (the open Duo\'s side sheet) the grip is hidden and a stored Full acts as the one height: no lift, suggestions stay', async () => {
+    const h = at({ wide: true })
+    h.ta.open('run', KEY, h.opener())
+    await flush()
+    expect(h.els['ta-grip']!.hidden, 'no grip on the side sheet').toBe(true)
+    expect([h.els['ta-back']!.hidden, h.history.pushes]).toEqual([true, 1])
+    h.ta._dock.set('full')
+    expect([h.els['ta-back']!.hidden, h.history.pushes], 'nothing lifts where the heights do not exist').toEqual([true, 1])
+    const m = at({ wide: true })
+    m.ta.open('meeting', 'Surcharging Push', m.opener())
+    expect(m.ta._state.open).toMatchObject({ kind: 'meeting' })
+    // Folded (under 600 px) the grip shows.
+    const f = at({ wide: false })
+    f.ta.open('run', KEY, f.opener())
+    expect(f.els['ta-grip']!.hidden).toBe(false)
+  })
+
+  it('#2 the three heights are ordered whatever the content, and no grip shows from 600 px or with the keyboard up', () => {
+    const CSS = readFileSync(join(HERE, 'panes', 'today-actions.css'), 'utf8')
+    expect(CSS).toContain(".ta-layer[data-dock='focus'] .ta-sheet { height: min(44%, 340px); }")
+    expect(CSS, 'Middle never under Focus, never past its cap').toContain(".ta-layer[data-dock='middle'] .ta-sheet { min-height: min(calc(min(44%, 340px) + 88px), calc(100% - var(--safe-top) - 56px)); }")
+    expect(CSS).toContain(".ta-layer[data-dock='full'] .ta-sheet { height: calc(100% - var(--safe-top) - 8px); max-height: none; }")
+    expect(CSS, 'the drag preview is the finger’s').toContain('.ta-layer.ta-dragging .ta-sheet { max-height: none; min-height: 0; animation: none; transition: none; }')
+    expect(CSS).toContain("@media (min-width: 600px) { .ta-layer[data-dock] .ta-sheet { height: auto; min-height: 0; } button.ta-grip { display: none; } }")
+    expect(CSS).toContain('.ta-layer.ta-kb button.ta-grip, button.ta-grip[hidden] { display: none; }')
+  })
+
+  it('#7 closing with the keyboard up keeps the keyboard layout until the fade ends; the viewport listeners stop at once', async () => {
+    const h = load({ data: { sessions: [ROW], working: [ROW] }, routes: ROUTES, vv: { height: 1000 }, innerHeight: 1000 })
+    h.ta.open('run', KEY, h.opener())
+    await flush()
+    h.runFrames()
+    const L = h.document.appended as El
+    h.els['ta-input']!.focus()
+    h.viewport({ height: 600 })
+    h.runFrames()
+    expect(L.cls.has('ta-kb'), 'the keyboard layout is on').toBe(true)
+    expect((h.vvListeners.resize || []).length).toBeGreaterThan(0)
+    h.tap('close')
+    expect([L.cls.has('ta-closing'), L.cls.has('ta-kb'), L.hidden], 'fading, still in the keyboard layout').toEqual([true, true, false])
+    expect((h.vvListeners.resize || []).length, 'no viewport listener after close').toBe(0)
+    h.runTimers()
+    expect([L.hidden, L.cls.has('ta-kb'), L.cls.has('ta-closing')], 'hidden, then the layout ends').toEqual([true, false, false])
+    // Back takes it down at once, layout and all.
+    h.ta.open('run', KEY, h.opener())
+    await flush(); h.runFrames()
+    h.els['ta-input']!.focus(); h.viewport({ height: 600 }); h.runFrames()
+    expect(L.cls.has('ta-kb')).toBe(true)
+    h.ta.close('pop')
+    expect([L.hidden, L.cls.has('ta-kb')]).toEqual([true, false])
   })
 })

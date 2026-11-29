@@ -285,10 +285,13 @@
     var m = on ? 'addEventListener' : 'removeEventListener';
     if (typeof vv[m] === 'function') { vv[m]('resize', fit); vv[m]('scroll', fit); }
   }
-  function unfit() {
+  // keepPaint (a fade on its way out): the listeners and the frame stop, the layout classes stay until it is hidden.
+  function unfit(keepPaint) {
     listenViewport(false);
     if (KB.frame && window.cancelAnimationFrame) window.cancelAnimationFrame(KB.frame);
-    KB.frame = 0; KB.on = false; KB.strip = false; KB.tight = false; KB.width = 0; KB.inset = 0; KB.typed = false;
+    KB.frame = 0;
+    if (keepPaint) return;
+    KB.on = false; KB.strip = false; KB.tight = false; KB.width = 0; KB.inset = 0; KB.typed = false;
     if (!layer) return;
     layer.classList.remove('ta-kb'); layer.classList.remove('ta-kb-strip'); layer.classList.remove('ta-kb-tight');
   }
@@ -375,7 +378,13 @@
     opt = opt || {};
     build();
     if (O.open) stopSession();
-    O.back = opt.from || null;
+    // 7.0.111 (Codex 7.0.110 #1): the sheet at Full is a Sessions surface however it opens (a Today row, a reload, the
+    // list), not only once the grip moves: meeting suggestions give way to the list, and a session opened straight from
+    // Today gets the list behind it (dockLift). Only where the grip works (dockable): the side sheet has one height.
+    var full = dockFullOn();
+    if (full && (kind === 'meeting' || kind === 'intake')) { kind = 'pet'; key = ''; }
+    var lift = full && !opt.from && (kind === 'need' || kind === 'run' || kind === 'wait');
+    O.back = opt.from || (lift ? { scroll: 0 } : null);
     O.open = { kind: kind, key: String(key || ''), all: kind === 'intake' };
     O.opener = opener || document.activeElement; O.openerSel = openerSelector(opener);
     // 7.0.36 (Q1 00:22): a quoted answer belongs to the session it was refused in; another opening drops it with its note.
@@ -395,6 +404,7 @@
     if (O.back) entry.from = 'pet';
     try {
       if (opt.again) { /* the list's own entry is current again */ }
+      else if (lift) dockLift(entry);
       else if (!O.pushed) { history.pushState(entry, ''); O.pushed = true; O.depth = 1; }
       else if (opt.from && O.depth === 1) { history.pushState(entry, ''); O.depth = 2; }
       else history.replaceState(entry, '');
@@ -453,12 +463,15 @@
     // instead of a cut. The layer stops taking taps and focus at once (inert, ta-closing) and the viewport listeners and
     // keyboard layout end at once as before; only the paint lingers. Back or leaving the pane still take it down at once.
     // Reduce Motion makes the fade instant.
-    if (layer && how === 'user' && layer.classList) {
+    // 7.0.111 (Codex 7.0.110 #7): with the keyboard up, the fading sheet keeps the keyboard layout it is drawn in (ta-kb)
+    // until it is hidden, so it never jumps to the tall sheet first; the viewport listeners and any frame still stop now.
+    var fading = !!(layer && how === 'user' && layer.classList);
+    if (fading) {
       layer.classList.add('ta-closing'); layer.setAttribute('inert', '');
       clearTimeout(O.hideT);
-      O.hideT = setTimeout(function () { O.hideT = 0; if (O.open) return; layer.hidden = true; layer.classList.remove('ta-closing'); layer.removeAttribute('inert'); }, CLOSE_FADE_MS);
+      O.hideT = setTimeout(function () { O.hideT = 0; if (O.open) return; layer.hidden = true; layer.classList.remove('ta-closing'); layer.removeAttribute('inert'); unfit(); }, CLOSE_FADE_MS);
     } else if (layer) layer.hidden = true;
-    unfit();
+    unfit(fading);
     document.documentElement.classList.remove('ta-open');
     var shell = $('app-shell'); if (shell) shell.removeAttribute('inert');
     // X from a session opened off the pet's list unwinds both entries in one step, so the next Back leaves Today as before.
@@ -524,7 +537,8 @@
         if (!ready) { if (Date.now() - started > 15000) return resolve(forget()); return setTimeout(wait, 150); }
         O.pushed = true;   // this entry is the overlay's own
         // A session opened off the pet's list keeps its Back to sessions: the list's entry is still under it.
-        if (st.from === 'pet' && (st.kind === 'wait' || st.kind === 'run')) O.depth = 2;
+        // 7.0.111: and a session the sheet at Full lifted onto the list (dockLift), which can be one that needs him.
+        O.depth = st.from === 'pet' && (st.kind === 'wait' || st.kind === 'run' || st.kind === 'need') ? 2 : 1;
         try { open(st.kind, String(st.key || ''), null, st.from === 'pet' && O.depth === 2 ? { from: { scroll: 0 }, again: true } : undefined); resolve(true); }
         catch (err) { console.error('[today] could not reopen the overlay after a reload.', err); O.pushed = false; resolve(forget()); }
       })();
@@ -585,11 +599,17 @@
   function dockRead() { try { var v = window.localStorage ? window.localStorage.getItem(DOCK_KEY) : null; return DOCK_H.indexOf(v) >= 0 ? v : 'middle'; } catch (_e) { return 'middle'; } }
   function dockShown() { if (!O.dock) O.dock = dockRead(); return O.dock; }
   var DOCK_WORDS = { focus: 'a little of the sheet', middle: 'the sheet', full: 'the whole screen' };
+  // 7.0.111 (Codex 7.0.110 #2): the three heights exist only on the bottom sheet (under 600 px wide). From 600 px the
+  // sheet is the full-height side sheet (the open Duo, tablets, desktop): Focus, Middle and Full would all draw the same,
+  // so there the grip is hidden, the stored height is kept for the folded phone, and the sheet acts as Middle.
+  function dockable() { return !(window.matchMedia && window.matchMedia('(min-width: 600px)').matches); }
+  function dockFullOn() { return dockShown() === 'full' && dockable(); }
   function dockPaint() {
     if (!layer || !layer.setAttribute) return;
     var h = dockShown();
     if (layer.getAttribute('data-dock') !== h) layer.setAttribute('data-dock', h);
     var g = $('ta-grip');
+    if (g) { var off = !dockable(); if (g.hidden !== off) g.hidden = off; }
     if (g && g.setAttribute) { g.setAttribute('aria-valuetext', h); g.setAttribute('aria-label', 'Showing ' + DOCK_WORDS[h] + '. Drag, tap or use the arrow keys to change how much of Today the sheet covers'); }
   }
   function dockSet(h) {
@@ -618,18 +638,24 @@
    *  had been opened from there (two history entries, so the phone's Back returns to the list too); suggestions from a
    *  meeting give way to the list. The thread and the draft of a session already open are not touched. */
   function dockFull() {
-    if (!O.open) return;
+    if (!O.open || !dockable()) return;
     var k = O.open.kind;
-    if (k === 'meeting' || k === 'intake') { open('pet', '', O.opener, { again: true }); return; }
+    // The list replaces the suggestions in the same entry, so the entry (and a reload) says the list.
+    if (k === 'meeting' || k === 'intake') { open('pet', '', O.opener); return; }
     if ((k === 'need' || k === 'run' || k === 'wait') && !O.back) {
       O.back = { scroll: 0 };
-      try {
-        history.replaceState({ cosTodayOverlay: 1, kind: 'pet', key: '' }, '');
-        history.pushState({ cosTodayOverlay: 1, kind: k, key: O.open.key, from: 'pet' }, '');
-        O.depth = 2;
-      } catch (_e) { /* no history API: Back to sessions still works */ }
+      try { dockLift({ cosTodayOverlay: 1, kind: k, key: O.open.key, from: 'pet' }); } catch (_e) { /* no history API: Back to sessions still works */ }
       var bb = $('ta-back'); if (bb) bb.hidden = false;
     }
+  }
+  /** The history a session lifted onto the list holds: the list's entry under the session's, two in all, whatever was
+   *  there. Nothing pushed yet: both pushed. The overlay's one entry: it becomes the list's and the session's goes on
+   *  top. Already two: the top one is replaced. Never a third. */
+  function dockLift(entry) {
+    var list = { cosTodayOverlay: 1, kind: 'pet', key: '' };
+    if (!O.pushed) { history.pushState(list, ''); O.pushed = true; O.depth = 1; history.pushState(entry, ''); O.depth = 2; }
+    else if (O.depth > 1) history.replaceState(entry, '');
+    else { history.replaceState(list, ''); history.pushState(entry, ''); O.depth = 2; }
   }
 
   // ── clicks inside the overlay ─────────────────────────

@@ -298,6 +298,34 @@ describe('7.0.41: GET /api/usage/plan, the plan ruler (Miles 2026-11-14 "Collaps
       expect(asked).toEqual([false, true, false])
     } finally { s.server.close() }
   })
+  it('7.0.111: background=1 reads Claude and Codex at the plain floor and never Cursor; the plain route and Refresh still read Cursor', async () => {
+    const fixture = (name: string) => JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'lib', 'work-orchestrator', '__fixtures__', name), 'utf8'))
+    let now = Date.parse('2026-10-21T03:10:00Z')
+    const claude = vi.fn(async () => parseClaudeUsage(fixture('claude-get-usage-2026-10-20.json'))!)
+    const codex = vi.fn(async () => parseCodexUsage(fixture('codex-rate-limits-2026-10-20.json'))!)
+    const cursor = vi.fn(async () => { throw new Error('no keychain in a test') })
+    const monitor = new UsageMonitor({ now: () => now, cursorPlan: true, probes: { claude, codex, cursor: cursor as any } })
+    const asked: Array<[boolean, boolean | undefined]> = []
+    const app = express()
+    app.use('/api', createWorkOrchestratorRouter({ plan: (refresh, withCursor) => { asked.push([refresh, withCursor]); return readPlan(refresh, monitor, () => now, () => ({}), withCursor) } }))
+    const s = await listen(app)
+    try {
+      const bg = await fetch(s.url + '/usage/plan?background=1')
+      expect(bg.status).toBe(200)
+      expect(bg.headers.get('cache-control')).toBe('private, no-store')
+      expect([claude.mock.calls.length, codex.mock.calls.length, cursor.mock.calls.length], 'no Keychain prompt from the line').toEqual([1, 1, 0])
+      now += 11 * 60_000
+      await fetch(s.url + '/usage/plan?background=1')
+      expect([claude.mock.calls.length, codex.mock.calls.length, cursor.mock.calls.length], 'past the floor: Claude and Codex again').toEqual([2, 2, 0])
+      await fetch(s.url + '/usage/plan')
+      expect(cursor.mock.calls.length, 'opening Usage reads Cursor as before').toBe(1)
+      await fetch(s.url + '/usage/plan?background=1&refresh=1')
+      expect(asked).toEqual([[false, false], [false, false], [false, true], [true, true]])
+    } finally { s.server.close() }
+    // The server's own wiring hands the flag through (readPlan's cursor defaults to true when it is not given).
+    const SRC = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'work-orchestrator.ts'), 'utf8')
+    expect(SRC).toContain('  plan: (refresh, cursor) => readPlan(refresh, undefined, undefined, undefined, cursor),')
+  })
   it('the Sessions companion reads only cached observations, including when both query flags are set', async () => {
     const now = () => Date.parse('2026-10-21T03:10:00Z')
     const codex = vi.fn(async () => parseCodexUsage(JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)),
