@@ -128,7 +128,7 @@
     tab: ['review', 'board', 'history', 'focus'].indexOf(saved.tab) >= 0 ? saved.tab : 'board',
     q: '', domain: '', scope: 'all', orders: saved.orders && typeof saved.orders === 'object' ? saved.orders : {},
     captureOpen: false, captureText: '', captureDomain: '', captureBusy: false, captureError: '',
-    moreOpen: false, mentionedOpen: false, mentionedAll: false, showAllDecisions: false, columnAll: {},
+    moreOpen: false, filtersOpen: false, mentionedOpen: false, mentionedAll: false, showAllDecisions: false, columnAll: {},
     pendingComplete: null, busy: false, mutationError: '', note: '',
     hidden: W.readStore(STORE + '.hidden'),
     activity: {}, activityError: {}, activityLoading: {}, reply: {},
@@ -607,12 +607,60 @@
     return '<label class="wk-pick"><span>' + esc(label) + '</span><select class="field" data-wk-select="' + name + '">' +
       options.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === value ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select></label>';
   }
+  // 7.0.110 8A (Miles 2026-11-29, his 11/20 call): one filter control on every Work tab at every width. A search field
+  // and one Filter button with a count of the filters changed from their defaults; under them, each changed filter as
+  // underlined text ("Domain: Quilt") with an x that resets that one filter. Defaults stay quiet. Filter opens the same
+  // choices as before (Domain, Scope, and on the board its Order); there is no second filter model. The open state is
+  // S.filtersOpen, so a repaint (a poll, a load) keeps the menu open, the focus and the scroll.
+  var FILTER_ICON = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg>';
+  var CLEAR_ICON = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>';
+  function scopeName(v) { var s = SCOPES.filter(function (x) { return x[0] === v; })[0]; return s ? s[1] : SCOPES[0][1]; }
+  function orderName(v) { var o = ORDERS.filter(function (x) { return x[0] === v; })[0]; return o ? o[1] : ORDERS[0][1]; }
+  // Order sorts the board's columns only, so it is a filter on the Board tab and nowhere else.
+  function orderApplies() { return S.tab === 'board'; }
+  function changedFilters() {
+    var out = [];
+    if (S.domain) out.push({ key: 'domain', text: 'Domain: ' + domainName(S.domain) });
+    if (S.scope !== 'all') out.push({ key: 'scope', text: 'Scope: ' + scopeName(S.scope) });
+    if (orderApplies() && currentOrder() !== 'board') out.push({ key: 'order', text: 'Order: ' + orderName(currentOrder()) });
+    return out;
+  }
+  // An x resets its one filter and nothing else. Order is remembered per domain and scope (orderKey), so on the board
+  // clearing Domain or Scope carries the order that was showing to the view it lands on; otherwise the x on Domain
+  // would also change, or bring up, Order.
+  function resetFilter(key) {
+    var order = currentOrder();
+    if (key === 'domain') S.domain = '';
+    else if (key === 'scope') S.scope = 'all';
+    else if (key !== 'order') return false;
+    if (key === 'order' || orderApplies()) {
+      if (key === 'order' || order === 'board') delete S.orders[orderKey()]; else S.orders[orderKey()] = order;
+      persist();
+    }
+    S.pendingComplete = null;
+    return true;
+  }
+  function filterChoices() {
+    var order = currentOrder();
+    return '<div class="wk-filter-panel" id="wk-filter-panel" role="group" aria-label="Filters">' +
+      select('domain', 'Domain', [['', 'All domains']].concat(domainNames().map(function (d) { return [d, domainName(d)]; })), S.domain) +
+      select('scope', 'Scope', SCOPES, S.scope) +
+      (orderApplies() ? '<div title="' + esc(ORDER_HELP[order]) + '">' + select('order', 'Order', ORDERS, order) + '</div>' : '') + '</div>';
+  }
   function filters() {
-    return '<div class="wk-filters"><form class="cx-search" data-wk-form="search" role="search">' +
+    var changed = changedFilters(), n = changed.length;
+    var name = n ? 'Filters, ' + n + ' changed' : 'Filters';
+    return '<div class="wk-filters"><div class="wk-filter-row"><form class="cx-search" data-wk-form="search" role="search">' +
       '<input class="field" type="search" id="wk-q" placeholder="Search work" value="' + esc(S.q) + '" autocomplete="off" enterkeyhint="search" aria-label="Search work">' +
       (S.q ? '<button type="button" class="cx-clear" data-wk="clear">Clear</button>' : '') + '</form>' +
-      select('domain', 'Domain', [['', 'All domains']].concat(domainNames().map(function (d) { return [d, domainName(d)]; })), S.domain) +
-      select('scope', 'Scope', SCOPES, S.scope) + '</div>';
+      '<button type="button" class="icon-btn wk-filter-btn" id="wk-filter-btn" data-wk="filters" aria-expanded="' + (S.filtersOpen ? 'true' : 'false') + '"' +
+      (S.filtersOpen ? ' aria-controls="wk-filter-panel"' : '') + ' aria-label="' + esc(name) + '" title="' + esc(name) + '">' + FILTER_ICON +
+      (n ? '<span class="wk-filter-n" aria-hidden="true">' + n + '</span>' : '') + '</button></div>' +
+      (n ? '<ul class="wk-chips" aria-label="Changed filters">' + changed.map(function (c) {
+        return '<li class="wk-chip"><span class="wk-chip-text">' + esc(c.text) + '</span><button type="button" class="wk-chip-x" data-wk="filter-reset" data-filter="' + c.key + '"' +
+          ' aria-label="' + esc('Clear ' + c.text) + '" title="' + esc('Clear ' + c.text) + '">' + CLEAR_ICON + '</button></li>';
+      }).join('') + '</ul>' : '') +
+      (S.filtersOpen ? filterChoices() : '') + '</div>';
   }
   function captureForm() {
     if (!S.captureOpen) return '';
@@ -749,8 +797,7 @@
     var shown = kept(cards, res).length;
     var boardName = S.domain ? domainName(S.domain) : SCOPES.filter(function (s) { return s[0] === S.scope; })[0][1];
     var head = '<div class="wk-board-head"><div><h2 class="wk-h2">' + esc(boardName) + '</h2>' +
-      '<p class="wk-muted">' + esc(countLabel(shown, cards.length, res.active) + ' tasks · Change a card’s stage from its menu, or use Start work to put a session on it') + '</p></div>' +
-      '<div title="' + esc(ORDER_HELP[order]) + '">' + select('order', 'Order', ORDERS, order) + '</div></div>';
+      '<p class="wk-muted">' + esc(countLabel(shown, cards.length, res.active) + ' tasks · Change a card’s stage from its menu, or use Start work to put a session on it') + '</p></div></div>';
     var search = '';
     if (res.active) {
       var n = Object.keys(res.hits).length;
@@ -2580,6 +2627,9 @@
     if (keep) { var el = $(keep); if (el) { el.focus({ preventScroll: true }); if (caret) { try { el.setSelectionRange(caret[0], caret[1]); } catch (_e) {} } } }
   }
   function renderList() { clearTimeout(PAINT.timer); PAINT.timer = null; writeList(listHtml()); }
+  function keepFilterFocus() { var b = $('wk-filter-btn'); if (b && b.focus) b.focus({ preventScroll: true }); }
+  // A7: a scroll the page makes for you jumps instead of gliding when the system asks for reduced motion.
+  function scrollBehavior() { return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'; }
   function render() {
     var r = W.parseRoute();
     if (r.pane !== 'work') return;
@@ -2614,6 +2664,10 @@
         window.scrollTo(0, 0);
         return renderList();
       case 'more': S.moreOpen = !S.moreOpen; return renderList();
+      // 7.0.110 8A: Filter opens and closes the choices; an x resets its one filter. Focus stays on Filter either way
+      // (the x it was on is gone), without scrolling the page.
+      case 'filters': S.filtersOpen = !S.filtersOpen; renderList(); keepFilterFocus(); return;
+      case 'filter-reset': if (resetFilter(t.getAttribute('data-filter'))) { renderList(); keepFilterFocus(); } return;
       case 'clear': S.q = ''; S.meaning = null; return renderList();
       case 'open': return W.go('work', [id]);
       case 'back': return W.goBack();
@@ -2679,12 +2733,12 @@
         else { if (round.state === 'quiet') round.state = 'sending'; round.error = ''; round.pollSince = 0; round.pollStopped = false; chatSchedule(it.wid, round.key, 0); renderDetail(it.id); }
         return;
       case 'chat-caps': loadChatCaps(true); return;
-      case 'show-workspace': var ws = $('wk-agent-workspace'); if (ws && ws.scrollIntoView) ws.scrollIntoView({ block: 'start', behavior: 'smooth' }); return;
+      case 'show-workspace': var ws = $('wk-agent-workspace'); if (ws && ws.scrollIntoView) ws.scrollIntoView({ block: 'start', behavior: scrollBehavior() }); return;
       case 'inspect': case 'inspect-clear':
         it = itemFor(id); if (!it) return;
         if (act === 'inspect') S.inspect[it.wid] = t.getAttribute('data-sid'); else delete S.inspect[it.wid];
         renderDetail(it.id);
-        var wsp = $('wk-agent-workspace'); if (act === 'inspect' && wsp && wsp.scrollIntoView) wsp.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        var wsp = $('wk-agent-workspace'); if (act === 'inspect' && wsp && wsp.scrollIntoView) wsp.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
         return;
       case 'complete-here': it = itemFor(id); if (it) { S.pendingComplete = it.wid; S.completeHere = true; renderDetail(it.id); } return;
       case 'link-meeting':
@@ -2888,6 +2942,8 @@
     },
     leave: function () { stopPoll(); stopHandoffPolls(); chatSave(true); },
     // For web-control/work-composer-web.test.ts: Work chat's steps, run against a fake server.
+    // For web-control/work-filters-7110-web.test.ts: the list and the filter model.
+    _filters: { S: S, filters: filters, listHtml: listHtml, renderList: renderList, changed: changedFilters, reset: resetFilter, scrollBehavior: scrollBehavior },
     _chat: { S: S, WM: WM, catalog: workModelCatalog, of: chatOf, plan: chatPlan, send: chatSend, stop: chatStop, again: chatAgain, poll: chatPoll, caps: loadChatCaps, readCaps: chatReadCaps,
       find: chatFindRound, planBody: chatPlanBody, context: chatContext, meter: chatMeter, readPlan: chatReadPlan, readInput: chatReadInput,
       store: function () { return chatStore; }, save: chatSave, timers: CHAT_TIMERS, render: renderDetail, renderStart: renderStart, renderEdit: renderEdit, sortView: sortView, restore: chatRestored, item: itemFor,

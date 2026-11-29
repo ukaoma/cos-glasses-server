@@ -510,6 +510,8 @@ export function getArchiveChatMessages(
  *  (sessionId, timestamp) instead of bare timestamp (collision-prone). */
 export function getArchiveDayMessages(
   date: string,
+  /** 7.0.110: told each message's job (clientJobId and generation) when its exchange kept one. Adds no field. */
+  onJob?: (message: object, job: { clientJobId: string; generation: number }) => void,
 ): Array<{ query: string; text: string; timestamp: number; queryTimestamp?: number; chatIndex: number; sessionId: string; no?: number; globalMsgNum?: number; messageEra?: string; modelPreference?: string; origin?: 'routine' | 'task'; originId?: string; attachments?: MediaAttachmentRef[] }> {
   const archive = loadArchive(date)
   if (!archive) return []
@@ -527,7 +529,7 @@ export function getArchiveDayMessages(
           const modelPreference = resolveExchangePairModel(ex, next, null)
           // Same one-half rule as the live view (routes/sessions.ts).
           const stamped = ex.origin ? ex : next
-          messages.push({
+          const message = {
             query: ex.content,
             text: next.content,
             timestamp: next.timestamp,
@@ -540,7 +542,12 @@ export function getArchiveDayMessages(
             ...(modelPreference ? { modelPreference } : {}),
             ...(stamped.origin ? { origin: stamped.origin, ...(stamped.originId ? { originId: stamped.originId } : {}) } : {}),
             ...(attachments.length > 0 ? { attachments } : {}),
-          })
+          }
+          messages.push(message)
+          const jobHalf = typeof ex.clientJobId === 'string' ? ex : next
+          if (onJob && typeof jobHalf.clientJobId === 'string' && Number.isInteger(jobHalf.generation)) {
+            onJob(message, { clientJobId: jobHalf.clientJobId, generation: jobHalf.generation as number })
+          }
           i++
         }
       }

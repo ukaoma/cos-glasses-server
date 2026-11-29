@@ -760,6 +760,41 @@ html { touch-action: manipulation; }
 .sx-te-choices .cx-btn, .ta-te-choices .cx-btn { flex: 1 1 12rem; min-height: 44px; white-space: normal; text-align: center; line-height: 1.25; }
 .sx-mac-q .sx-note { margin: 6px 0 0; }
 
+/* ── 7.0.110: motion tokens (audit A9) and the clear interaction fixes (A2, A8, A12) ─────────────────────────────────
+   A9: the house motion scale (transitions-dev, the --cos- names). New motion here and in the panes points at these. */
+:root {
+  --cos-duration-micro: 80ms; --cos-duration-quick: 150ms; --cos-duration-fast: 250ms; --cos-duration-medium: 350ms; --cos-duration-slow: 400ms;
+  --cos-ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1); --cos-ease-in-out: ease-in-out; --cos-ease-out: ease-out; --cos-ease-linear: linear;
+}
+/* A2: a tapped row answers on contact (the browser's tap flash is off globally), with the row's own open tint and no
+   fade in. The Memories investigation rows keep their deliberate opt-out (memories.css). */
+:is(.nav-row, .cx-row, .sx-r, .mm-row, .wk-card-tap, .sp-vrow):active { background: var(--qopen); transition: none; }
+@media (hover: hover) and (pointer: fine) { .nav-row:hover { background: var(--qopen); } }
+/* A8: no single word left alone on a heading's last line at 382; row titles break at a kinder word. */
+.pane-title, .cx-title, .auth-card h1, .ta-title { text-wrap: balance; }
+.row-title, .need-title, .run-title { text-wrap: pretty; }
+/* A12: a mouse's classic scrollbar never shifts the framed lists sideways when they grow past the window. */
+html.pg-frame .workspace, html.rd-frame .workspace, html.sx-frame .split-list, html.sx-frame .sx-body { scrollbar-gutter: stable; }
+/* A10: a box with words grows by itself where the browser can (app.js autoGrow marks it); the max-heights still cap it. */
+@supports (field-sizing: content) { textarea.fs-content { field-sizing: content; } }
+/* 7.0.110 (audit B1, approved): the Sessions row grows into its reader (app.js sxOpenTransition). The snapshot layer never
+   takes a tap, so a tap during it lands on the page. Reduce Motion: no transition is started at all, and none plays here. */
+::view-transition { pointer-events: none; }
+::view-transition-group(sx-open) { animation-duration: 220ms; animation-timing-function: var(--cos-ease-smooth-out); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; }
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
+
+/* 7.0.110 item 1B: the rail's pane actions are drawn only in the folded rail; from 600 px the reader's sit in its bar.
+   The rail's own green for its running count (the Sessions pane's --run-green, light and dark). */
+.rail-acts { display: none; }
+.rail { --run-green: rgb(56, 145, 99); }
+:root[data-theme='dark'] .rail { --run-green: rgb(108, 207, 143); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .rail { --run-green: rgb(108, 207, 143); } }
+@media (min-width: 600px) { #nav-session-actions:not([hidden]) { display: flex; align-items: center; gap: 8px; } }
+#nav-session-actions [hidden] { display: none; }
+/* Item 7B: no Back on a list, and none on a reader whose list shows beside it (app.js navBackSync). */
+html.nav-back-off #nav-back { display: none; }
+
 /* ── 7.0.53 focus mode (F1's direction A; the lead's 23:5x): the COS thread fills the screen below 600 px. app.js
    focusSync sets html.focus only on the COS thread and only at these widths, so nothing changes elsewhere. The top bar
    and the way-you-came line go; the folded Duo's strip keeps its width and holds only the round controls; on a phone
@@ -872,6 +907,28 @@ html { touch-action: manipulation; }
   }
   html.short-screen .rail-back .icon { width: 22px; height: 22px; stroke-width: 2; }
   html.short-screen .rail-back:active { background: var(--rail-border); }
+  /* 7.0.110 item 1B: one continuous rail. The open pane's actions sit under a rule at the rail's foot, at thumb height,
+     above Back, each a 44 pt outlined target like Back so they never read as panes. Today shows its two numbers there
+     instead. The rail runs to the right edge in its own colour, so iOS paints its strip to match (FINDINGS, probe). */
+  html.short-screen .rail-acts { display: grid; justify-items: center; gap: 6px; flex: none; margin-top: auto; padding-top: 8px; position: sticky; bottom: 0; z-index: 1; background: var(--rail); }
+  html.short-screen .rail-acts:has(~ .rail-back:not([hidden])) { bottom: calc(var(--rail-hit, 52px) + 6px); }
+  html.short-screen .rail-acts:not(:has(> :not([hidden]))) { display: none; }
+  html.short-screen .rail-acts::before { content: ''; width: 24px; height: 1px; background: var(--rail-border); margin-bottom: 2px; }
+  html.short-screen .rail-act:not([hidden]) {
+    display: grid; place-items: center; flex: none; width: var(--rail-hit, 52px); height: var(--rail-hit, 52px);
+    border: 1px solid var(--btn-border); border-radius: 12px; background: var(--rail); color: var(--ink);
+  }
+  html.short-screen .rail-act .icon { width: 22px; height: 22px; stroke-width: 2; }
+  html.short-screen .rail-act:active { background: var(--rail-border); }
+  html.short-screen .rail-counts:not([hidden]) { display: grid; gap: 8px; margin: 0; padding: 2px 0 4px; text-align: center; }
+  html.short-screen .rail-counts .rc { display: grid; gap: 0; font: 500 10.5px/1.15 var(--body); color: var(--sub); }
+  html.short-screen .rail-counts b { font: 600 17px/1.1 var(--body); color: var(--ink); font-variant-numeric: tabular-nums; }
+  html.short-screen .rail-counts .rc-run b { color: var(--run-green, var(--ink)); }
+  html.short-screen .rail-counts.needs .rc-need b { color: var(--hot); }
+  /* With actions above it, Back is no longer the one thing at the foot: it follows them. */
+  html.short-screen .rail-acts:has(> :not([hidden])) ~ .rail-back:not([hidden]) { margin-top: 6px; }
+  /* Item 7B: on a reader the rail's Back is the one Back; the bar does not repeat it (the trail names the way). */
+  html.short-screen .topbar-back { display: none !important; }
   /* The focus ring sits inside the button: the rail clips anything past its edge. */
   html.short-screen .rail :focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 12px; }
   /* One way to switch panes on a screen: the rail. On a list the top bar keeps the pane's name, without the caret and
@@ -892,4 +949,3 @@ html { touch-action: manipulation; }
   html.short-screen.pg-frame .workspace { flex: 1 1 auto; min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; }
   html.short-screen.pg-frame .workspace::after { content: ''; display: block; height: calc(var(--safe-bottom) + 40px); }
 }
-

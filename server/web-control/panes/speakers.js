@@ -2546,7 +2546,7 @@
     else W.toast('This meeting has no saved file to open.');
   }
   function scrollZone() {
-    setTimeout(function () { var z = $('sp-zone'); if (z && z.scrollIntoView) z.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 30);
+    setTimeout(function () { var z = $('sp-zone'); if (z && z.scrollIntoView) z.scrollIntoView({ block: 'nearest', behavior: window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, 30);
   }
   pane.addEventListener('click', function (e) {
     var t = e.target.closest('[data-sp]');

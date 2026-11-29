@@ -59,6 +59,7 @@ import { acquireMaintenanceWork } from './maintenance-lifecycle.js'
 import type { JobTrailDraft } from './job-trail.js'
 import { confirmedThreadSourceKinds } from './cos-thread-job-sources.js'
 import { maxReservedGlobalMsgNum, registerMessageReservationSource } from './message-reservations.js'
+import { messageSessionLinkFromJob, registerMessageSessionLinkSource } from './message-session-names.js'
 import { bootResumeGate } from './boot-resume.js'
 import { keyAnswerCompletionFields, keyAnswerDoneFields } from './key-answer-fields.js'
 
@@ -598,6 +599,17 @@ registerMessageReservationSource(() => queryJobCoordinator.liveMessageReservatio
   ...(item.messageEra ? { messageEra: item.messageEra } : {}),
   owner: `job:${item.jobId}`,
 })))
+
+// 7.0.110 (pick 9A): Messages titles a turn with the name of the session its job ran in. Read only, and only when
+// durable jobs run (otherwise this store is never initialized and no turn carries a job id).
+if (durableQueryJobsEnabled()) {
+  registerMessageSessionLinkSource(async (clientJobId, generation) => {
+    const snapshot = await queryJobStore.findByClientGeneration(clientJobId, generation)
+    if (!snapshot) return null
+    const { request } = await queryJobStore.getExecution(snapshot.jobId)
+    return messageSessionLinkFromJob(snapshot, request, isTerminalQueryJobStatus(snapshot.status))
+  })
+}
 
 export function initQueryJobRuntime() {
   if (!durableQueryJobsEnabled()) return Promise.resolve(queryJobCoordinator.getHealth())

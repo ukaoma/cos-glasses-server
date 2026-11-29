@@ -1,3 +1,37 @@
+## 7.0.110
+
+On the folded Duo, the side rail now carries the open page's own buttons at thumb height, under a line below the pages. In a session you get Jump to latest, Attach and Back. On the Sessions list you get Start a session. On Today the rail shows how many sessions are running and how many need you; the pet on Today stays as it is. With the Duo open, Jump to latest and Attach sit in the session's own top bar.
+
+The Sessions header is shorter. The top bar's title is now the Sessions menu (Sessions, Usage, COS cost), so "Sessions" shows once. Search stays in view with the sort inside the search box, and the "Last 7 days" note and New folder move to the end of the list.
+
+Session rows no longer use a coloured stripe. Each row starts its second line with its state: a green dot and "Working" while a turn runs, an orange dot and the waiting words when it needs you, and a hollow ring and "Idle" otherwise. Titles use up to two lines, and the time moves to the second line.
+
+Send is a round button inside the reply box, so "Continue this session" fits on one line on the folded Duo. The Today sheet's reply box matches.
+
+A session has one Back: the trail at the top shows the way you came, and Back is in the rail. With the Duo open, Back is hidden while the list shows beside the session, and on pages like Work and Messages that have nowhere to go back to.
+
+Work's filters are a search box and one Filter button with a count, on every tab and at every size. Only the filters you changed show under it, each with an x to clear it.
+
+Messages are titled with their session's own name, and the agent's line becomes the preview.
+
+The plan use line in Sessions keeps itself current. It reads again when it is older than the server allows, never faster, and shows the time of the reading. If a read fails, it keeps the last numbers and offers Read now.
+
+Tapping a session row now carries the row into the session as it opens. With Reduce Motion on, it opens at once.
+
+The Today sheet's handle now drags, like the Sessions dock, between a short sheet, the usual sheet and the full screen. At full screen the sheet lists what is running and what needs you, and a session opens there with its reply box. Back returns to the list, and a half-typed reply stays when you drag the sheet down.
+
+Smaller fixes:
+- The Today sheet, the Usage Dates sheet and the Memories sheet fade out when you close them, instead of vanishing.
+- Rows answer as soon as you touch them, and a tapped row no longer keeps a stuck highlight after you go Back.
+- The working line no longer draws a one-tap Stop that only the page style hid; Stop still asks first.
+- The keyboard's Return key says "return" on touch screens, where Return types a new line, and "send" only where it sends.
+- A session's ... menu closes when the list scrolls, the Duo folds or the keyboard opens, instead of floating over another row.
+- Tapping the dark area around an enlarged image closes it. Start a session closes the same way while nothing is typed.
+- Scrolls inside Work and Speakers jump instead of gliding when Reduce Motion is on.
+- Headings no longer leave one word alone on their last line.
+- The sign-in code box turns autocorrect off and its key says Go.
+- With a mouse, long lists no longer shift sideways when their scrollbar appears.
+
 ## 7.0.109
 
 The Home Screen app on a folded Duo now has a launch screen in the app's own colour, light or dark, in place of plain white. iOS reads it when you add COS to the Home Screen, so add it again to pick this up. The page also gives iOS the colour of the theme and look you chose, so the status area beside the app can match it in dark.

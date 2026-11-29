@@ -110,7 +110,8 @@
 .sp-dhead > span:not(.sp-vname) { text-align: right; }
 .sp-vrow { width: 100%; padding-top: 12px; padding-bottom: 12px; text-align: left; color: inherit; border-top: 1px solid var(--sp-line); }
 .sp-dhead + .sp-vrow { border-top: 0; }
-.sp-vrow:hover { background: var(--qopen); }
+/* 7.0.110 audit A2: hover tints only where a pointer hovers; on touch they stuck to the row last tapped. */
+@media (hover: hover) and (pointer: fine) { .sp-vrow:hover { background: var(--qopen); } }
 .sp-vglyph { width: 38px; height: 38px; }
 .sp-vname { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .sp-vtitle { display: flex; align-items: center; gap: 6px; min-width: 0; }

@@ -130,7 +130,7 @@
     layer.hidden = true;
     layer.innerHTML = '<div class="ta-scrim" data-ta="close" aria-hidden="true"></div>' +
       '<section class="ta-sheet" id="ta-sheet" role="dialog" aria-modal="true" aria-labelledby="ta-title" tabindex="-1">' +
-        '<div class="ta-grip" aria-hidden="true"></div>' +
+        '<button type="button" class="ta-grip" id="ta-grip" data-ta="grip" aria-label="Drag, tap or use the arrow keys to change how much of Today the sheet covers"></button>' +
         '<header class="ta-head" id="ta-head"><div class="ta-head-main"><button type="button" class="link-btn ta-back" id="ta-back" data-ta="back" hidden>Back to sessions</button>' +
           '<h2 class="ta-title" id="ta-title"></h2></div>' +
           '<button type="button" class="ta-x" data-ta="close" aria-label="Close">' + X_ICON + '</button></header>' +
@@ -143,6 +143,12 @@
     layer.addEventListener('click', function (e) { if (Date.now() < O.settleAt) { e.stopPropagation(); e.preventDefault(); } }, true);
     layer.addEventListener('click', onClick);
     layer.addEventListener('submit', onSubmit);
+    layer.addEventListener('keydown', dockKey);
+    // 7.0.110: the grip drags with the Sessions dock's own drag (app.js sxDragRegister), never a second implementation.
+    if (W.dockDrag && W.dockDrag.register) W.dockDrag.register({ handle: '#ta-grip', root: layer, el: function () { return $('ta-sheet'); },
+      current: dockShown, measure: dockMeasure, fullPx: dockFullPx, set: dockSet,
+      begin: function () { layer.classList.add('ta-dragging'); }, end: function () { layer.classList.remove('ta-dragging'); } });
+    dockPaint();
     layer.addEventListener('focusin', onFocusIn);
     // Focus leaving a field (the keyboard's Hide key, a tap outside) refits on the next frame, once it has moved.
     layer.addEventListener('focusout', function () { fit(); });
@@ -375,6 +381,10 @@
     // 7.0.36 (Q1 00:22): a quoted answer belongs to the session it was refused in; another opening drops it with its note.
     O.note = { text: '', kind: '' }; O.quote = null; O.cautionAsk = false; O.needGone = false; O.armedAt = {};
     O.stopping = false; O.stopKey = '';
+    // Opening again while the last close still fades: that fade is cancelled and the sheet is simply here.
+    if (O.hideT) { clearTimeout(O.hideT); O.hideT = 0; }
+    if (layer.classList) layer.classList.remove('ta-closing');
+    if (layer.removeAttribute) layer.removeAttribute('inert');
     layer.hidden = false;
     document.documentElement.classList.add('ta-open');
     var shell = $('app-shell'); if (shell) shell.setAttribute('inert', '');
@@ -432,13 +442,22 @@
     return Math.max(SETTLE_MIN_MS, motion + SETTLE_EXTRA_MS);
   }
 
+  var CLOSE_FADE_MS = 160;   // today-actions.css .ta-closing: 150 ms, plus a frame
   // how: 'user' (X, outside, Escape), 'pop' (Back), 'leave' (navigating to another pane)
   function close(how) {
     if (!O.open) return;
     stopSession();
     panWatch(false);
     O.open = null;
-    if (layer) layer.hidden = true;
+    // 7.0.110 audit A1: a close he makes (X, a tap outside, Escape) fades out over 150 ms, the Sessions menus' exit,
+    // instead of a cut. The layer stops taking taps and focus at once (inert, ta-closing) and the viewport listeners and
+    // keyboard layout end at once as before; only the paint lingers. Back or leaving the pane still take it down at once.
+    // Reduce Motion makes the fade instant.
+    if (layer && how === 'user' && layer.classList) {
+      layer.classList.add('ta-closing'); layer.setAttribute('inert', '');
+      clearTimeout(O.hideT);
+      O.hideT = setTimeout(function () { O.hideT = 0; if (O.open) return; layer.hidden = true; layer.classList.remove('ta-closing'); layer.removeAttribute('inert'); }, CLOSE_FADE_MS);
+    } else if (layer) layer.hidden = true;
     unfit();
     document.documentElement.classList.remove('ta-open');
     var shell = $('app-shell'); if (shell) shell.removeAttribute('inert');
@@ -553,6 +572,66 @@
   }
   function setHead(title) { var h = $('ta-title'); if (h) h.textContent = title; }
 
+  // ── 7.0.110: the sheet's three heights (Miles 10:05 "Yes, add all three"; 10:15, Full becomes a Sessions surface) ──
+  // The grip is a real handle on the folded bottom sheet: the same Focus, Middle and Full as the Sessions dock, through
+  // the dock's own drag (a release lands on the nearest height drawn, a tap steps to the next, the arrow keys step one).
+  // Focus is a short sheet (most of Today in view), Middle the sheet as it was, Full fills the screen. The ONLY writer of
+  // the height is dockSet, called from his grip (drag, tap, keys): no paint, poll, stream, send or keyboard sets it, and
+  // setting it only changes the layer's data-dock, so the thread, the reply box and its draft stay as they are. At Full
+  // the sheet is a working Sessions surface: a session opened from a Today row gets Back to sessions (the pet's list of
+  // what waits on him and what runs, each row opening that session here with the same reply box and send path), and
+  // meeting suggestions give way to that list. Kept per device, as the dock is.
+  var DOCK_KEY = 'cos.taDock', DOCK_H = ['focus', 'middle', 'full'];
+  function dockRead() { try { var v = window.localStorage ? window.localStorage.getItem(DOCK_KEY) : null; return DOCK_H.indexOf(v) >= 0 ? v : 'middle'; } catch (_e) { return 'middle'; } }
+  function dockShown() { if (!O.dock) O.dock = dockRead(); return O.dock; }
+  var DOCK_WORDS = { focus: 'a little of the sheet', middle: 'the sheet', full: 'the whole screen' };
+  function dockPaint() {
+    if (!layer || !layer.setAttribute) return;
+    var h = dockShown();
+    if (layer.getAttribute('data-dock') !== h) layer.setAttribute('data-dock', h);
+    var g = $('ta-grip');
+    if (g && g.setAttribute) { g.setAttribute('aria-valuetext', h); g.setAttribute('aria-label', 'Showing ' + DOCK_WORDS[h] + '. Drag, tap or use the arrow keys to change how much of Today the sheet covers'); }
+  }
+  function dockSet(h) {
+    if (DOCK_H.indexOf(h) < 0) return;
+    O.dock = h;
+    try { if (window.localStorage) window.localStorage.setItem(DOCK_KEY, h); } catch (_e) { /* this page keeps it */ }
+    dockPaint();
+    if (h === 'full') dockFull();
+  }
+  /** The sheet's height at each of the three as drawn now, read in one synchronous layout, then put back. */
+  function dockMeasure() {
+    var sheet = $('ta-sheet'); if (!layer || !sheet || !sheet.getBoundingClientRect) return null;
+    var was = layer.getAttribute('data-dock'), out = {};
+    DOCK_H.forEach(function (k) { layer.setAttribute('data-dock', k); out[k] = sheet.getBoundingClientRect().height; });
+    if (was == null) layer.removeAttribute('data-dock'); else layer.setAttribute('data-dock', was);
+    return out;
+  }
+  function dockFullPx() { return layer ? Math.max(120, (layer.clientHeight || 0) - 8) : 120; }
+  function dockKey(e) {
+    if (!e || !e.target || e.target.id !== 'ta-grip' || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    if (e.preventDefault) e.preventDefault();
+    var i = DOCK_H.indexOf(dockShown()) + (e.key === 'ArrowUp' ? 1 : -1);
+    dockSet(DOCK_H[Math.max(0, Math.min(DOCK_H.length - 1, i))]);
+  }
+  /** Full: the sheet is a Sessions surface. A session opened straight from Today gains the pet list behind it, as if it
+   *  had been opened from there (two history entries, so the phone's Back returns to the list too); suggestions from a
+   *  meeting give way to the list. The thread and the draft of a session already open are not touched. */
+  function dockFull() {
+    if (!O.open) return;
+    var k = O.open.kind;
+    if (k === 'meeting' || k === 'intake') { open('pet', '', O.opener, { again: true }); return; }
+    if ((k === 'need' || k === 'run' || k === 'wait') && !O.back) {
+      O.back = { scroll: 0 };
+      try {
+        history.replaceState({ cosTodayOverlay: 1, kind: 'pet', key: '' }, '');
+        history.pushState({ cosTodayOverlay: 1, kind: k, key: O.open.key, from: 'pet' }, '');
+        O.depth = 2;
+      } catch (_e) { /* no history API: Back to sessions still works */ }
+      var bb = $('ta-back'); if (bb) bb.hidden = false;
+    }
+  }
+
   // ── clicks inside the overlay ─────────────────────────
   function onClick(e) {
     var b = e.target && e.target.closest ? e.target.closest('[data-ta]') : null;
@@ -563,6 +642,10 @@
       if (O.open && (O.open.kind === 'meeting' || O.open.kind === 'intake')) paintIntake(); else paintLive();
     }
     if (what === 'close') return close('user');
+    if (what === 'grip') {
+      if (W.dockDrag && W.dockDrag.took && W.dockDrag.took()) return;   // the end of a drag, not a tap
+      return dockSet(DOCK_H[(DOCK_H.indexOf(dockShown()) + 1) % DOCK_H.length]);
+    }
     if (what === 'back') return backToList(true);
     if (what === 'create' || what === 'link') return decide(id, 'accept');
     if (what === 'dismiss') {
@@ -965,7 +1048,7 @@
     return '<div id="ta-verdict"></div>' +
       '<form class="composer ta-composer" id="ta-form">' +
         '<div class="cc-chips ta-files hidden" id="ta-files"></div>' +
-        '<textarea id="ta-input" rows="1" placeholder="' + hint + '" aria-label="' + esc(label) + '" enterkeyhint="send"></textarea>' +
+        '<textarea id="ta-input" rows="1" placeholder="' + hint + '" aria-label="' + esc(label) + '" enterkeyhint="' + (W.enterHint ? W.enterHint() : 'enter') + '" data-enter-send></textarea>' +
         '<div class="composer-actions"><span id="ta-clip" class="ta-clip"></span><button type="submit" class="btn primary small" id="ta-send">Send</button></div>' +
       '</form>' +
       '<p class="status-line" id="ta-status" role="status" aria-live="polite"></p>';
@@ -1670,6 +1753,7 @@
     isOpen: function () { return !!O.open; },
     _state: O, _decide: decide, _undo: undo, _intakeHtml: intakeHtml, _send: sendReply, _view: VIEW, _paintVerdict: paintVerdict,
     needsChanged: needsChanged,
-    _paintLive: paintLive, _paintMeta: paintMeta, _onClick: onClick, _expire: expireLater, _kb: KB, _fitNow: applyFit, _revive: revive
+    _paintLive: paintLive, _paintMeta: paintMeta, _onClick: onClick, _expire: expireLater, _kb: KB, _fitNow: applyFit, _revive: revive,
+    _dock: { set: dockSet, shown: dockShown, key: dockKey, measure: dockMeasure }
   });
 })();

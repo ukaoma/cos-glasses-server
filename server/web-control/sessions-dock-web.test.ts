@@ -97,7 +97,7 @@ function page(o: Opts = {}) {
 ;this.api = { SX_DOCK: SX_DOCK, SX_DOCK_PX: SX_DOCK_PX, measure: sxDockMeasure, applies: sxDockApplies, plainLine: sxPlainLine, cancel: sxDockCancel, height: sxDockHeight, set: sxDockSet, next: sxDockNext, step: sxDockStep, snap: sxDockSnap,
   paint: sxDockPaint, apply: sxDockApply, hold: sxDockHold, stop: sxStopPaint, click: sxDockClick, key: sxDockKey, down: sxDockDown, move: sxDockMove, up: sxDockUp, hook: sxDockHook };`, ctx)
   const api = (ctx as { api: any }).api
-  return { api, reader, handle, dock, stop, store, writes, r, listeners, input, fits, form, go, qs, why, body, mqCalls, mqListen: () => mqListen, drawn }
+  return { api, reader, handle, dock, stop, store, writes, r, listeners, input, fits, form, go, qs, why, body, mqCalls, mqListen: () => mqListen, drawn, ctx }
 }
 
 describe('the height: one value per device, Middle when nothing is stored (the lead 18:5x)', () => {
@@ -440,8 +440,9 @@ describe('Stop: full only, never one tap, Keep working the default', () => {
     expect(DOCKCSS).toContain(".sx-docked:not([data-dock='full']) #session-form > .sx-x2-note, .sx-docked:not([data-dock='full']) #session-form > .sx-stop-row,")
     expect(DOCKCSS).toContain(".sx-docked[data-dock='focus'] #session-verdict, .sx-docked[data-dock='focus'] #session-form,")
     // The reader has two Stops that stop: the working line's (not drawn docked) and the answer to the ask.
-    expect(APP.match(/data-action="stop-session"/g)).toHaveLength(2)
-    expect(APP).toContain('<button type="button" class="cx-btn quiet sx-act-stop" data-action="stop-session">Stop</button>')
+    // 7.0.110 A3: the working line draws no Stop at all now, so the ask's answer is the reader's one Stop that stops.
+    expect(APP.match(/data-action="stop-session"/g)).toHaveLength(1)
+    expect(APP).not.toContain('class="cx-btn quiet sx-act-stop" data-action="stop-session"')
     // The working line's two buttons only change the height.
     const p = page({ stored: 'middle' }); p.api.click('dock-full'); p.api.click('dock-focus')
     expect(p.stop.innerHTML).not.toContain('stop-session')
@@ -704,3 +705,60 @@ describe('the markup and the CSS', () => {
     expect(CHATCSS).toContain('.rr-answer.pa-on:not(.pa-req) #rr-send { background: var(--accent); color: var(--on-accent); border-color: var(--accent); min-height: 44px; }')
   })
 })
+
+// 7.0.110 (Miles 10:05, 10:15; 11/18 "drag functionality should be EVERYWHERE"): the Today sheet's grip is a target of
+// THIS drag (sxDragRegister), so one implementation drags both. The reader's own dock is untouched by it.
+describe('7.0.110: another dock shares the one drag', () => {
+  function withTarget() {
+    const p = page({ stored: 'middle' })
+    vm.runInContext('this.reg = { register: sxDragRegister, took: sxDragTook, targets: SX_DRAG_TARGETS };', p.ctx)
+    const reg = (p.ctx as any).reg
+    const sheet = new El('ta-sheet', 300), grip = new El('ta-grip')
+    grip.closest = (sel: string) => (sel === '#ta-grip' ? grip : null)
+    const sets: string[] = [], log: string[] = [], rootListeners: string[] = []
+    const t = { handle: '#ta-grip', root: { addEventListener: (k: string) => rootListeners.push(k) }, el: () => sheet, current: () => 'middle',
+      measure: () => ({ focus: 200, middle: 300, full: 600 }), fullPx: () => 620, set: (h: string) => sets.push(h), begin: () => log.push('begin'), end: () => log.push('end') }
+    expect(reg.register(t)).toBe(true)
+    return { p, reg, sheet, grip, sets, log, rootListeners, t }
+  }
+  it('a target needs a handle, its element and its own writer; registering hooks the window moves once and the target\'s presses', () => {
+    const { p, reg, rootListeners } = withTarget()
+    expect(reg.register({ handle: '#x' })).toBe(false)
+    expect(reg.register({ handle: '#x', el: () => null }), 'no writer of its own').toBe(false)
+    expect(reg.targets).toHaveLength(1)
+    expect(rootListeners).toEqual(['pointerdown'])
+    expect(p.listeners.pointermove).toHaveLength(1)
+  })
+  it('a drag on the grip previews the finger\'s height on the sheet, lands on the nearest drawn height through the target\'s own set, and never writes the reader\'s dock', () => {
+    const { p, sheet, grip, sets, log } = withTarget()
+    p.api.down({ target: grip, clientY: 500, pointerId: 7 })
+    expect(log).toEqual(['begin'])
+    p.api.move({ clientY: 320, pointerId: 7 })
+    expect(sheet.style.height).toBe('480px')
+    p.api.move({ clientY: 300, pointerId: 9 })   // another finger moves nothing
+    expect(sheet.style.height).toBe('480px')
+    p.api.up({ clientY: 230, pointerId: 7 })
+    expect(sets).toEqual(['full'])
+    expect(sheet.style.height).toBe('')
+    expect(log).toEqual(['begin', 'end'])
+    expect(p.writes, 'the reader\'s stored height is untouched').toEqual([])
+    expect(p.api.height()).toBe('middle')
+  })
+  it('a press under 6 px is a tap (no set); the drag that did move is reported once to the grip\'s click', () => {
+    const { p, reg, grip, sets } = withTarget()
+    p.api.down({ target: grip, clientY: 500, pointerId: 1 }); p.api.move({ clientY: 497, pointerId: 1 }); p.api.up({ clientY: 497, pointerId: 1 })
+    expect(sets).toEqual([]); expect(reg.took()).toBe(false)
+    p.api.down({ target: grip, clientY: 500, pointerId: 1 }); p.api.move({ clientY: 560, pointerId: 1 }); p.api.up({ clientY: 560, pointerId: 1 })
+    expect(sets).toEqual(['focus'])
+    expect(reg.took()).toBe(true); expect(reg.took()).toBe(false)
+  })
+  it('a cancelled drag puts the sheet back and ends it; the reader\'s handle still drags the reader\'s dock', () => {
+    const { p, sheet, grip, sets, log } = withTarget()
+    p.api.down({ target: grip, clientY: 500, pointerId: 2 }); p.api.move({ clientY: 400, pointerId: 2 })
+    p.api.cancel({ type: 'pointercancel', pointerId: 2 })
+    expect([sheet.style.height, sets.length, log.at(-1)]).toEqual(['', 0, 'end'])
+    p.api.down({ target: p.handle, clientY: 500, pointerId: 3 }); p.api.move({ clientY: 100, pointerId: 3 }); p.api.up({ clientY: 100, pointerId: 3 })
+    expect(p.api.height()).toBe('full'); expect(sets).toEqual([])
+  })
+})
+

@@ -64,6 +64,17 @@
     if (!s) return '(empty query)';
     return s.length > 240 ? s.slice(0, 239) + '…' : s;
   }
+  // 7.0.110 (Miles's pick 9A, 2026-11-29): a row is titled with the name of the session that answered it when the
+  // server knows one (sessionName: his rename in COS first, then the name COS gave the session), and the agent's line
+  // stays the preview under it. The ask of a turn COS Control started is the harness talking about him ("The user
+  // clicked Consolidate meetings ..."); the session's name is the one he already knows. No name keeps the ask as the
+  // title, as before. A raw id is never a title.
+  var ID_LIKE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{8,})$/i;
+  function sessionNameOf(t) {
+    var s = String((t && t.sessionName) || '').replace(/\s+/g, ' ').trim();
+    return s && !ID_LIKE.test(s) ? s : '';
+  }
+  function rowTitle(t) { return sessionNameOf(t) || headline(t.query); }
   function modelOf(t) { var m = String(t.modelPreference || ''); return /^[A-Za-z0-9._:-]{1,64}$/.test(m) ? m : ''; }
   // 6.99.15: the row says "Opus", not "opus"; a model id it does not know stays as the server wrote it.
   var MODEL_NAMES = { opus: 'Opus', sonnet: 'Sonnet', fable: 'Fable', haiku: 'Haiku' };
@@ -117,7 +128,8 @@
   }
   function matches(t, q) {
     var n = q.toLowerCase();
-    return String(t.query || '').toLowerCase().indexOf(n) >= 0 || String(t.text || '').toLowerCase().indexOf(n) >= 0;
+    return String(t.query || '').toLowerCase().indexOf(n) >= 0 || String(t.text || '').toLowerCase().indexOf(n) >= 0 ||
+      sessionNameOf(t).toLowerCase().indexOf(n) >= 0;
   }
   // Highlight a search term in text already in the DOM (after Markdown), never in the HTML string.
   function highlightIn(el, q) {
@@ -345,7 +357,7 @@
     var sub = previewText(t.text);
     return '<button type="button" class="cx-row cx-msgrow" data-msg="open" data-key="' + esc(keyOf(t, i)) + '">' +
       '<span class="cx-row-body">' +
-        '<span class="cx-msg-top"><span class="cx-row-title">' + esc(headline(t.query)) + '</span>' +
+        '<span class="cx-msg-top"><span class="cx-row-title">' + esc(rowTitle(t)) + '</span>' +
           '<span class="cx-time">' + esc(timeLabel(t.timestamp)) + '</span></span>' +
         (sub ? '<span class="cx-row-sub">' + esc(sub) + '</span>' : '') +
         (facts.length ? '<span class="cx-meta cx-facts">' + facts.join('') + '</span>' : '') +

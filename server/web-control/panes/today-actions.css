@@ -231,3 +231,25 @@ html.ta-open #sq-host { display: none; }
 .today-live-note.warn { color: var(--warn, var(--sub)); }
 /* A working row's clock ticks every second: tabular figures so the line does not shimmer. */
 .run-clock { font-variant-numeric: tabular-nums; }
+/* 7.0.110 item 6A: the Today sheet's reply box takes the same round Send inside the rounded field as the reader. The
+   word stays its name (drawn at size 0, the arrow a mask), so paintSendButton's Sending and Uploading still name it. */
+#ta-send { position: relative; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; font-size: 0; line-height: 0; color: transparent; flex: none; }
+#ta-send::before {
+  content: ''; position: absolute; inset: 0; margin: auto; width: 22px; height: 22px; background: var(--on-accent);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V6M6.5 11.5 12 6l5.5 5.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V6M6.5 11.5 12 6l5.5 5.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+#ta-send:disabled { opacity: 0.5; }
+/* 7.0.110 audit A1: his own close fades out (panes/today-actions.js close('user')); nothing in it takes a tap meanwhile. */
+.ta-layer.ta-closing { opacity: 0; pointer-events: none; transition: opacity var(--cos-duration-quick, 150ms) ease-out; }
+/* 7.0.110: the grip is a real handle (today-actions.js dockSet, through the Sessions dock's drag). A 44 px target around
+   the visible bar; Focus a short sheet, Middle as before, Full the whole screen. While dragging, the preview height is
+   the finger's (app.js sets it inline) and nothing caps or animates it. */
+button.ta-grip { position: relative; display: block; flex: none; width: 36px; height: 5px; padding: 0; border: 0; border-radius: 3px; background: var(--panel-border); margin: 8px auto 0; cursor: grab; touch-action: none; }
+button.ta-grip::before { content: ''; position: absolute; left: -40px; right: -40px; top: -16px; bottom: -22px; }
+button.ta-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.ta-layer[data-dock='focus'] .ta-sheet { height: min(44%, 340px); }
+.ta-layer[data-dock='full'] .ta-sheet { height: calc(100% - var(--safe-top) - 8px); max-height: none; }
+.ta-layer.ta-dragging .ta-sheet { max-height: none; animation: none; transition: none; }
+@media (min-width: 600px) { .ta-layer[data-dock] .ta-sheet { height: auto; } }
+.ta-layer.ta-kb[data-dock] .ta-sheet { height: auto; }

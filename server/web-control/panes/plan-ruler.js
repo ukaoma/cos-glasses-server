@@ -1,5 +1,6 @@
 /* Compare subscription plans in Sessions > Usage. The Usage and Sessions views share the
-   server's plan snapshot. Opening the Sessions list uses its passive, cache-only route. */
+   server's plan snapshot. Opening the Sessions list reads the cache-only route first; while the list is on screen and
+   its reading is older than the server's 10-minute floor, it asks the plain route (7.0.110 item 10). */
 (function () {
   'use strict';
   var W = window.COSWeb;
@@ -18,6 +19,13 @@
   var selected = null, expiryTimer;
   // Matches USAGE_STALE_MS in the usage monitor.
   var FRESH_MS = 25 * 60000;
+  // 7.0.110 item 10 (Miles 2026-11-29, "so that we always see the bar"): the Sessions line keeps itself current. The
+  // server's own floors (usage.ts): the plain route re-reads a reading over USAGE_CACHE_MS (10 min) old, refresh=1 one over
+  // USAGE_FRESH_MS (2 min); a failed read holds that provider 10 minutes and three in a row pause it an hour. So the line
+  // asks the plain route at most once every 10 minutes (counting the Usage view's own reads), and Read now at most once
+  // every 2.
+  var AUTO_MS = 10 * 60000, REFRESH_MS = 2 * 60000;
+  var askedAt = 0, refreshedAt = 0, kept = null, lineEl = null, readNowEl = null, watching = false;
   function scheduleExpiry() {
     if (!window.setTimeout) return;
     window.clearTimeout(expiryTimer);
@@ -30,9 +38,12 @@
         });
       });
     });
+    // While the line is on screen: when the next plain read is allowed, when Read now appears, when it unlocks.
+    autoTimes(now).forEach(function (ms) { if (ms > now && ms < next) next = ms; });
     if (Number.isFinite(next)) expiryTimer = window.setTimeout(function () {
       if (S.el && S.el.isConnected) paint();
       showCompanion();
+      autoRead();
       scheduleExpiry();
     }, Math.min(2147483647, next - now));
   }
@@ -244,23 +255,128 @@
       if (button && button.focus) button.focus({ preventScroll: true });
     }
   }
+  function companionButton() { return document.getElementById ? document.getElementById('sessions-plan-companion') : null; }
+  // On screen means positive evidence: the page is visible and the button has a box (a hidden pane or the Usage view
+  // gives it none). Without that evidence nothing reads on its own.
+  // (The saved "off" choice needs no term here: showCompanion sets the button hidden from it before any timer runs.)
+  function onScreen() {
+    var b = companionButton();
+    if (!b || b.hidden || document.visibilityState !== 'visible') return false;
+    return typeof b.getClientRects === 'function' && b.getClientRects().length > 0;
+  }
+  // The plain route also reads Cursor when COS_CURSOR_PLAN_USAGE=1, and Cursor's read is a Keychain prompt that only
+  // opening Usage or Refresh may raise (cursor-plan.ts). Cursor's line says "no_plan" only when that switch is off.
+  function cursorOff(p) {
+    var c = p && Array.isArray(p.lines) && p.lines.filter(function (l) { return l.provider === 'cursor'; })[0];
+    return !!c && c.state === 'no_plan';
+  }
+  function numeric(l) { return !!l && (l.state === 'fresh' || l.state === 'older') && Number.isFinite(l.usedPct); }
+  // The line it shows: the closest to its limit. When no row has numbers (a failed read holds the provider and its row
+  // loses them), the last numbers it showed, with their own reading time.
+  function shown(nowMs) {
+    var p = passive, line = p && p.closest && p.lines.filter(function (l) { return l.provider === p.closest; })[0];
+    if (line && Number.isFinite(line.usedPct)) { if (numeric(line)) kept = line; return { line: current(line, nowMs), kept: false }; }
+    if (kept && !(p && p.lines.some(function (l) { return Number.isFinite(l.usedPct); }))) return { line: current(kept, nowMs), kept: true };
+    return { line: line ? current(line, nowMs) : null, kept: false };
+  }
+  function ageOf(l, nowMs) { var at = l && Date.parse(l.readAt); return at > 0 ? nowMs - at : Infinity; }
+  // A read failed: the last ask errored, or it came back without a newer reading than the server's floor allows.
+  function failedRead(s, nowMs) {
+    if (S.loading || !askedAt) return false;
+    if (S.error || s.kept) return true;
+    return numeric(s.line) && Date.parse(s.line.readAt) < askedAt - AUTO_MS;
+  }
+  function readNowWanted(s, nowMs) {
+    var l = s.line;
+    if (!l) return failedRead(s, nowMs);
+    if (l.state === 'paused' || l.state === 'limit' || l.state === 'no_plan') return false;   // a hold or a limit is current
+    return failedRead(s, nowMs) || l.state === 'not_read' || l.state === 'failed' || (numeric(l) && ageOf(l, nowMs) > FRESH_MS);
+  }
+  function readNowLocked(nowMs) { return S.loading || pendingPassive || nowMs - refreshedAt < REFRESH_MS; }
+  // Never beside another read: read() returns while one is in flight, and the cache-only read is waited for here.
+  function autoDue(nowMs) {
+    if (!onScreen() || pendingPassive || !cursorOff(passive) || nowMs - askedAt < AUTO_MS) return false;
+    return ageOf(shown(nowMs).line, nowMs) > AUTO_MS;
+  }
+  function autoTimes(nowMs) {
+    if (!onScreen()) return [];
+    var s = shown(nowMs), at = Date.parse(s.line && s.line.readAt), out = [refreshedAt + REFRESH_MS];
+    if (cursorOff(passive)) out.push(Math.max(askedAt + AUTO_MS, at > 0 ? at + AUTO_MS + 1 : 0));
+    if (at > 0) out.push(at + FRESH_MS + 1);
+    return out;
+  }
+  function autoRead() {
+    if (!autoDue(Date.now())) return;
+    read(false);
+  }
+  // "Codex 81% used at 7:31 AM. Resets Tue 4:31 PM": the reading's clock time in grey, never "2 h ago" (Miles, 10A).
+  function resetWords(iso, nowMs) {
+    var d = new Date(iso); if (isNaN(d)) return '';
+    var n = new Date(nowMs), t = clock(iso);
+    var days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 86400000);
+    if (days === 0) return (d.getHours() >= 17 ? 'tonight ' : 'today ') + t;
+    if (days === 1) return 'tomorrow ' + t;
+    if (days > 1 && days < 7) return d.toLocaleDateString('en-US', { weekday: 'short' }) + ' ' + t;
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' ' + t;
+  }
+  function lineHtml(l, nowMs) {
+    if (!l) return 'Compare plans ›';
+    if (!numeric(l)) return esc(l.name + ' · ' + l.shortLong) + ' ›';
+    var when = l.readAt ? endedWhen(l.readAt, nowMs) : '';
+    var resets = Date.parse(l.resetsAt) > nowMs ? resetWords(l.resetsAt, nowMs) : '';
+    return esc(l.name + ' ' + l.usedPct + '% used') + (when ? ' <span style="color:var(--sub)">' + esc(when) + (resets ? '.' : '') + '</span>' : '') +
+      (resets ? ' Resets ' + esc(resets) : '') + ' ›';
+  }
+  // One row: the line and its Read now, built once beside the existing button (index.html keeps the button alone). The
+  // line never wraps, so its height stays one row whatever it says; Read now is never disabled or hidden while focused,
+  // so a repaint keeps its focus.
+  function wire(button) {
+    if (lineEl || !button.parentNode || !document.createElement) return;
+    var hadFocus = document.activeElement === button;
+    lineEl = document.createElement('div'); lineEl.id = 'sessions-plan-line';
+    lineEl.style.cssText = 'display:flex;align-items:center;gap:12px;min-width:0;min-height:44px';
+    button.parentNode.insertBefore(lineEl, button); lineEl.appendChild(button);
+    button.style.cssText = 'flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+    readNowEl = document.createElement('button'); readNowEl.type = 'button'; readNowEl.id = 'sessions-plan-read-now'; readNowEl.textContent = 'Read now';
+    readNowEl.style.cssText = 'flex:none;appearance:none;background:transparent;border:0;color:var(--accent);font:inherit;font-size:13px;min-height:44px;padding:3px 0;cursor:pointer;white-space:nowrap';
+    readNowEl.addEventListener('click', readNow);
+    lineEl.appendChild(readNowEl);
+    if (hadFocus && button.focus) button.focus({ preventScroll: true });
+    if (!watching && document.addEventListener) {
+      watching = true;
+      document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { showCompanion(); autoRead(); scheduleExpiry(); } });
+    }
+  }
   function showCompanion() {
-    var button = document.getElementById && document.getElementById('sessions-plan-companion');
+    var button = companionButton();
     if (!button) return;
+    wire(button);
     button.hidden = !companionOn;
-    var p = passive, line = p && p.lines.find(function (l) { return l.provider === p.closest; });
-    if (line) line = current(line, Date.now());
-    button.textContent = line ? line.name + ' · ' + line.shortLong + ' ›' : 'Compare plans ›';
+    if (lineEl) lineEl.style.display = companionOn ? 'flex' : 'none';
+    var now = Date.now(), s = shown(now);
+    button.innerHTML = lineHtml(s.line, now);
+    if (button.setAttribute) button.setAttribute('title', String(button.textContent || '').replace(/\s+›$/, ''));
+    if (!readNowEl) return;
+    var focused = document.activeElement === readNowEl, want = companionOn && (readNowWanted(s, now) || focused);
+    readNowEl.hidden = !want; readNowEl.style.display = want ? '' : 'none';
+    var locked = readNowLocked(now);
+    readNowEl.setAttribute('aria-disabled', locked ? 'true' : 'false');
+    readNowEl.style.opacity = locked ? '0.5' : '';
+  }
+  function readNow() {
+    if (readNowLocked(Date.now())) return;
+    read(true);
   }
   function companion() {
     showCompanion();
-    if (!companionOn || pendingPassive || S.loading || Date.now() - passiveAt < 600000) return;
+    if (!companionOn || pendingPassive || S.loading) return;
+    if (Date.now() - passiveAt < 600000) { autoRead(); scheduleExpiry(); return; }
     pendingPassive = true;
     var prior = passive;
     api('/api/usage/plan?cached=1').then(function (d) {
       if (prior === passive && d && Array.isArray(d.lines)) passive = d;
     }, function () { /* The link still opens Usage. */ }).then(function () {
-      pendingPassive = false; passiveAt = Date.now(); showCompanion(); scheduleExpiry();
+      pendingPassive = false; passiveAt = Date.now(); showCompanion(); autoRead(); scheduleExpiry();
     });
   }
   // Opening Usage reads only a reading over 10 minutes old (the server's rule); Refresh one over 2.
@@ -268,7 +384,8 @@
     if (S.loading) return Promise.resolve();
     var el = element();
     if (S.open && el.isConnected) el.style.minHeight = el.getBoundingClientRect().height + 'px';
-    S.loading = true; paint();
+    askedAt = Date.now(); if (refresh) refreshedAt = askedAt;
+    S.loading = true; paint(); showCompanion();
     return api('/api/usage/plan' + (refresh ? '?refresh=1' : ''), { timeoutMs: 40000 }).then(function (d) {
       if (d && Array.isArray(d.lines)) { S.pane = d; S.error = ''; }
       else S.error = 'Plan use was not read.';

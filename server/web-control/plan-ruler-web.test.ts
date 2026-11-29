@@ -43,7 +43,9 @@ function load(stored: Record<string, string> = {}, now: () => number = Date.now)
   const calls: string[] = []
   let answer: (v: unknown) => void = () => {}
   const store = { ...stored }
-  const companion = { hidden: false, textContent: '' }
+  // 7.0.110 item 10: the line is written as HTML (its reading time in a grey span), so the fake derives its text from it.
+  // It has no box and its document no visibilityState, so nothing here reads on its own (usage-fresh-7110-web.test.ts).
+  const companion = { hidden: false, textContent: '', set innerHTML(v: string) { this.textContent = v.replace(/<[^>]*>/g, '') } }
   const doc = { getElementById: (id: string) => id === 'sessions-plan-companion' ? companion : null, createElement: () => new FakeEl(), activeElement: null as any }
   const panes: Record<string, any> = {}
   const W = { esc: (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),

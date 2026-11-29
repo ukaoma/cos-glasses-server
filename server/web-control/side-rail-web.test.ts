@@ -111,9 +111,10 @@ describe('app.css: the side rail is drawn only on a short screen, under 600 px, 
     expect(APP).toContain("var SIDE_RAIL_MQ = '(max-width: 599px) and (pointer: coarse)';")
     expect(sideBlock()).toContain('@media (max-width: 599px) and (pointer: coarse) {')
   })
-  it('the pane menu loses its caret while the rail shows; the top bar keeps its named Back on a reader (7.0.33 A12)', () => {
+  it('the pane menu loses its caret while the rail shows; on a reader the rail\'s Back is the one Back (7.0.110 item 7B, replacing 7.0.33 A12)', () => {
     expect(sideBlock()).toContain('html.short-screen .section-btn .caret { display: none !important; }')
-    expect(sideBlock()).not.toContain('#topbar-back { display: none')
+    // Miles 11/29, pick 7B: "it keeps the trail but the bar stops repeating". The bar's Back is not drawn beside the rail.
+    expect(sideBlock()).toContain('html.short-screen .topbar-back { display: none !important; }')
   })
   it('no new colours: every colour in the block is a theme token (the one shadow is the wide rail\'s own)', () => {
     const inner = sideBlock().replace(/\/\*[\s\S]*?\*\//g, '')
@@ -124,7 +125,8 @@ describe('app.css: the side rail is drawn only on a short screen, under 600 px, 
   })
   it('targets are --rail-hit both ways, Back too; the focus ring is the theme\'s accent, inside the button', () => {
     const inner = sideBlock()
-    expect(inner.match(/width: var\(--rail-hit, 52px\); height: var\(--rail-hit, 52px\);/g)).toHaveLength(2)
+    // 7.0.110 item 1B: the pane actions at the rail's foot are the third (pane buttons, Back, actions).
+    expect(inner.match(/width: var\(--rail-hit, 52px\); height: var\(--rail-hit, 52px\);/g)).toHaveLength(3)
     expect(inner).toContain('html.short-screen .rail :focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 12px; }')
   })
 })

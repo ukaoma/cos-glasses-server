@@ -232,17 +232,19 @@ describe('C1: a stream event keeps the Stop a keyboard is on, and the live regio
     expect(said.closest('.sx-wline'), 'outside the working line, which hides with the keyboard').toBeNull()
     expect([p.$('session-status').getAttribute('role'), p.$('session-status').getAttribute('aria-live')]).toEqual(['status', 'polite'])
   })
+  // 7.0.110 audit A3: the working line draws no Stop; the dock's Stop row is the reader's Stop, so these pin it there.
   it('tool lines, prose, the clock and the counters change under a focused Stop: the same button keeps focus', () => {
     const p = reader()
     p.kit.paintActivity(p.r)
-    const stop = p.$('session-live').querySelector('[data-action="stop-session"]')!
+    expect(p.$('session-live').querySelector('[data-action="stop-session"]'), 'no one-tap Stop on the working line').toBeNull()
+    const stop = p.$('session-stop-row').querySelector('[data-sx="dock-stop"]')!
     stop.focus()
     for (let i = 0; i < 5; i++) {
       p.r.feed.tools.push({ verb: 'Read', target: 'file' + i + '.ts' })
       p.r.feed.clock = (4 + i) + 's'; p.r.feed.detail = 'step ' + i; p.r.queued = i
       p.r.live.prose = 'thinking about step ' + i
       p.kit.paintActivity(p.r)
-      expect(p.$('session-live').querySelector('[data-action="stop-session"]'), 'event ' + i).toBe(stop)
+      expect(p.$('session-stop-row').querySelector('[data-sx="dock-stop"]'), 'event ' + i).toBe(stop)
       expect(p.doc.activeElement, 'event ' + i).toBe(stop)
     }
     expect(p.$('session-live').textContent).toContain('Read file4.ts')
@@ -265,10 +267,10 @@ describe('C1: a stream event keeps the Stop a keyboard is on, and the live regio
   it('the turn ends under a focused Stop: focus stays on the working line, not the page', () => {
     const p = reader()
     p.kit.paintActivity(p.r)
-    p.$('session-live').querySelector('[data-action="stop-session"]')!.focus()
+    p.$('session-stop-row').querySelector('[data-sx="dock-stop"]')!.focus()
     p.r.live.working = false; p.r.word = 'Idle'
     p.kit.paintActivity(p.r)
-    expect(p.$('session-live').querySelector('[data-action="stop-session"]')).toBeNull()
+    expect(p.$('session-stop-row').querySelector('[data-sx="dock-stop"]')).toBeNull()
     expect(p.doc.activeElement).toBe(p.$('session-live'))
     expect(p.$('session-live').getAttribute('tabindex')).toBe('-1')
   })
@@ -294,7 +296,8 @@ describe('C1: a stream event keeps the Stop a keyboard is on, and the live regio
   it('Stop: one request at a time; the result is the persistent place focus lands when Stop goes', async () => {
     const p = reader({ 'POST /api/agent-sessions/claude/S1/cancel': () => ({ status: 200, body: { cancelled: true } }) })
     p.kit.paintActivity(p.r)
-    const stop = p.$('session-live').querySelector('[data-action="stop-session"]')!
+    p.deps.SX_DOCK.stopAsk = true; p.kit.stopPaint(p.r)   // his first tap asked; this is the Stop that stops
+    const stop = p.$('session-stop-row').querySelector('[data-action="stop-session"]')!
     stop.focus()
     p.kit.stopSession(); p.kit.stopSession()
     expect(p.calls.filter(c => c.path.endsWith('/cancel'))).toHaveLength(1)

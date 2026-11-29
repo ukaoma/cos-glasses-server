@@ -335,7 +335,14 @@
   // 7.0.29 (lead F2): an empty session reply box is as tall as its placeholder, so a placeholder that wraps (the rail's
   // width at 382 px wraps "Message this session (not an answer)") is never cut off. Only #session-input; where the
   // placeholder fits on one line the height is the same as before.
+  // 7.0.110 audit A10: where the browser sizes a text box to its content (field-sizing, Safari 26.2), a box with words in
+  // it grows in CSS with no per-key 'auto' then scrollHeight then height pass, which twitched a line as it collapsed and
+  // came back. An empty box still takes its placeholder's height here: whether WebKit counts a placeholder in that size
+  // is not verified, and the 7.0.29 two-line placeholder depends on it. The caps stay the CSS max-heights.
+  var FIELD_SIZING = (function () { try { return !!(window.CSS && CSS.supports && CSS.supports('field-sizing', 'content')); } catch (_e) { return false; } })();
   function autoGrow(ta) {
+    if (FIELD_SIZING && ta.value && ta.classList) { ta.classList.add('fs-content'); if (ta.style.height) ta.style.height = ''; return; }
+    if (ta.classList) ta.classList.remove('fs-content');
     ta.style.height = 'auto';
     var h = ta.scrollHeight;
     if (!ta.value && ta.id === 'session-input' && ta.placeholder) h = Math.max(h, placeholderHeight(ta, ta.placeholder));
@@ -866,6 +873,88 @@
   // Comet): height is its scarce axis, so it gets the phone Ask sheet and the 44 px tap floor (app.css), as folded does.
   var SHORT_TOUCH_MQ = '(pointer: coarse) and (max-height: 720px)';
   function isPhone() { return !window.matchMedia('(min-width: 600px)').matches || window.matchMedia(SHORT_TOUCH_MQ).matches; }
+  // ── 7.0.110: the shared transition from a Sessions row into its reader (audit B1, approved by Miles 10:05/10:15) ──
+  // The tapped row and the reader share one view-transition-name, so the row's box grows into the reader (about 220 ms,
+  // app.css). Guards: no View Transitions support, Reduce Motion, or a hidden page: the plain swap, today's behaviour. A
+  // second tap on the same row while it opens is the same open, not a second navigation; a tap on another row starts its
+  // own (the browser skips the first). During the transition the snapshot layer lets taps through (pointer-events: none
+  // in app.css), so none is lost. The names are cleared when it ends, so no later paint is ever animated by them.
+  var SX_VT = { key: '' };
+  function sxOpenTransition(row, key, args) {
+    var hash = '#/' + ['sessions'].concat(args).map(encodeURIComponent).join('/');
+    if (SX_VT.key === key) return;   // this row is already opening (its address may already be the reader's)
+    var can = typeof document.startViewTransition === 'function' && !(typeof mkReduced === 'function' && mkReduced()) && !document.hidden && location.hash !== hash;
+    if (!can || !row || !row.style) return go('sessions', args);
+    SX_VT.key = key;
+    var clear = function () { SX_VT.key = ''; var rd = $('session-reader'); if (rd && rd.style) rd.style.viewTransitionName = ''; if (row.style) row.style.viewTransitionName = ''; };
+    row.style.viewTransitionName = 'sx-open';
+    var vt;
+    try {
+      vt = document.startViewTransition(function () {
+        return new Promise(function (resolve) {
+          var settled = false, landed = function () { if (settled) return; settled = true; window.removeEventListener('hashchange', landed);
+            row.style.viewTransitionName = ''; var rd = $('session-reader'); if (rd && rd.style) rd.style.viewTransitionName = 'sx-open'; resolve(); };
+          // route() listens to hashchange first (registered at boot), so by the time this runs the reader is drawn.
+          window.addEventListener('hashchange', landed);
+          setTimeout(landed, 400);
+          go('sessions', args);
+        });
+      });
+    } catch (_e) { clear(); return go('sessions', args); }
+    if (vt && vt.finished && vt.finished.then) vt.finished.then(clear, clear); else clear();
+  }
+  function railShow(id, on) { var el = $(id); if (el && el.hidden === !!on) el.hidden = !on; }
+  function railActsSync(r) {
+    r = r || parseRoute();
+    var reader = r.pane === 'sessions' && r.args.length === 2 && !isTabRoute(r.args);
+    var list = r.pane === 'sessions' && r.args.length === 0 && (typeof SX !== 'object' || SX.view === 'sessions');
+    var files = reader && typeof readerFilesOn === 'function' && readerFilesOn();
+    railShow('rail-start', list); railShow('rail-latest', reader); railShow('rail-attach', files);
+    railShow('rail-counts', r.pane === 'today');
+    var bar = $('nav-session-actions');
+    if (bar) { if (bar.hidden === reader) bar.hidden = !reader; var att = bar.querySelector ? bar.querySelector('[data-rail-act="attach"]') : null; if (att && att.hidden === !!files) att.hidden = !files; }
+    if (r.pane === 'today') railCountsPaint();
+    navBackSync(r);
+  }
+  /** Today's two numbers in the rail: sessions working now (Today's own running list) and what needs you (its needs model). */
+  function railCountsPaint() {
+    var run = (state.sessions || []).filter(function (s) { return s && s.running_active; }).length;
+    var need = typeof TODAY === 'object' && TODAY.model && TODAY.model.now ? TODAY.model.now.length : 0;
+    var a = $('rail-run-n'), b = $('rail-need-n'), box = $('rail-counts');
+    if (a && a.textContent !== String(run)) a.textContent = String(run);
+    if (b && b.textContent !== String(need)) b.textContent = String(need);
+    if (box && box.setAttribute) box.setAttribute('aria-label', run + ' running, ' + need + ' need you');
+    if (box && box.classList) box.classList.toggle('needs', need > 0);
+  }
+  /** Item 7B: on a list (Work, Messages, Sessions) there is nowhere to go back to, and on a reader whose list shows beside
+   *  it (the open Duo's split) the list is the way back: no Back in either. It shows on a reader that fills the pane. */
+  function navBackSync(r) {
+    r = r || parseRoute();
+    var de = document.documentElement, reading = r.args.length > 0 && !isTabRoute(r.args), off = !reading;
+    if (reading) {
+      var paneEl = $('pane-' + r.pane), split = paneEl && paneEl.querySelector ? paneEl.querySelector('.split.reading') : null;
+      var col = split && split.querySelector ? split.querySelector('.split-list') : null;
+      var shown = false;
+      try { shown = !!(col && window.getComputedStyle && window.getComputedStyle(col).display !== 'none' && col.getBoundingClientRect().width > 0); } catch (_e) { shown = false; }
+      off = shown;
+    }
+    if (de && de.classList && de.classList.contains('nav-back-off') !== off) de.classList.toggle('nav-back-off', off);
+  }
+  // The split's list column appears and goes with a fold, a resize and Hide list, so Back is decided again then.
+  try {
+    window.addEventListener('resize', function () { navBackSync(); });
+    document.addEventListener('click', function (e) {
+      if (e.target && e.target.closest && e.target.closest('[data-sx="full"],[data-split-full]')) setTimeout(function () { navBackSync(); }, 0);
+    });
+  } catch (_e) { /* a harness without a page */ }
+  function railAct(act) {
+    if (act === 'start') { if (typeof openSessionStart === 'function' && openSessionStart) openSessionStart(); return; }
+    if (act === 'latest') { if (typeof sxToNewest === 'function') sxToNewest(); return; }
+    if (act === 'attach') {
+      var input = document.querySelector('#session-clip input[type="file"]:not([capture])') || document.querySelector('#session-clip input[type="file"]');
+      if (input && !input.disabled && input.click) input.click();
+    }
+  }
   // 7.0.29: the folded Duo's side rail (app.css "the folded Duo's side rail"). theme.js decides from the screen's shape
   // (html.short-screen); this media query is app.css's own, so the two never disagree. When it is on, the rail is the one
   // way to switch panes: the top bar's section button keeps the name and loses its menu (inert), and its Back moves to
@@ -955,6 +1044,7 @@
         btn.inert = on;
         if (on) btn.removeAttribute('aria-haspopup'); else btn.setAttribute('aria-haspopup', 'dialog');
       }
+      if (typeof sectionSwitchSync === 'function') sectionSwitchSync();   // 7.0.110 3A: the Sessions list's bar title stays live
       // The Messages header uses the same zoom measurement with the Duo open or folded.
       if (on || (window.matchMedia && window.matchMedia('(any-pointer: coarse)').matches)) railHitSync();
       // S4: an open picker closes when it stops fitting, the side rail or a width of 600 px or more (390 to 900 never
@@ -978,6 +1068,34 @@
     } catch (_e) { /* a harness without a page: no rail */ }
     return on;
   }
+  // ── 7.0.110 item 1B (Miles 11/29, "I love this rail ... see other places that we can use it"): the rail carries the
+  // open pane's own actions at thumb height, under a rule below the panes, on the folded Duo (app.css html.short-screen):
+  // the session reader has Jump to latest, Attach and Back; the Sessions list has Start a session; Today shows how many
+  // run and how many need you (the pet on Today stays as it is). From 600 px the reader's two actions sit in its own bar
+  // (#nav-session-actions) and the rail is the wide one. What each shows is decided here from the route only, so a poll
+  // never adds or removes one under a thumb; the counts change their numbers in place. Item 7B: the navigation bar's
+  // Back is drawn only where it goes somewhere the screen does not already show (navBackSync).
+  // 7.0.110 audit A6: a native <dialog> closes on a tap on its backdrop. A click there reports the dialog itself as its
+  // target, so the point is checked against the dialog's own box (its padding counts as inside), and the press must be a
+  // tap: it began on the backdrop and moved under 10 px, so a swipe across an image never closes it. iOS 27.2 has no
+  // closedby="any". ok() may refuse (a typed message).
+  function backdropClose(dialog, ok) {
+    if (!dialog || !dialog.addEventListener || dialog.__backdrop) return;
+    dialog.__backdrop = true;
+    var down = null;
+    var outside = function (e) {
+      if (e.target !== dialog || !dialog.getBoundingClientRect) return false;
+      var b = dialog.getBoundingClientRect();
+      return e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom;
+    };
+    dialog.addEventListener('pointerdown', function (e) { down = outside(e) ? { x: e.clientX, y: e.clientY } : null; });
+    dialog.addEventListener('click', function (e) {
+      var d = down; down = null;
+      if (!d || !dialog.open || !outside(e) || Math.abs(e.clientX - d.x) >= 10 || Math.abs(e.clientY - d.y) >= 10) return;
+      if (ok && !ok()) return;
+      dialog.close();
+    });
+  }
   /** A keyboard and a fine pointer are the way in (a Mac, a PC): Return sends. Touch screens type a new line. */
   function keyboardFirst() { return !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches); }
   // Return in a text box sends only where a keyboard and a pointer are the way in (cos-chat.js keyboardFirst): never on
@@ -985,6 +1103,21 @@
   // mid-composition (an IME's Return picks the word; keyCode 229 is Safari's composing key). Shift-Return is a new line.
   // QA 6.99.30 (Skeptic): Cmd-Return or Ctrl-Return sends on every device, so a Bluetooth keyboard on the Duo or an iPad
   // (a coarse pointer, so plain Return is a new line there) still has a send key.
+  // 7.0.110 audit A4: the keyboard's Return key says what Return does here. A box that sends on Return (a keyboard and a
+  // fine pointer) shows "send"; on a touch screen Return types a new line, so the key says "enter" (the iOS keyboard on
+  // the Duo showed a blue send key that typed a second line). Read from keyboardFirst, the same test returnSends uses,
+  // on render (enterHint) and again when the pointer changes (enterHintSync on every textarea[data-enter-send]).
+  function enterHint() { return keyboardFirst() ? 'send' : 'enter'; }
+  function enterHintSync() {
+    if (typeof document === 'undefined' || !document.querySelectorAll) return;
+    var want = enterHint();
+    Array.prototype.forEach.call(document.querySelectorAll('textarea[data-enter-send]'), function (t) { if (t.getAttribute('enterkeyhint') !== want) t.setAttribute('enterkeyhint', want); });
+  }
+  try {
+    var enterMq = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)');
+    if (enterMq && enterMq.addEventListener) enterMq.addEventListener('change', enterHintSync);
+    else if (enterMq && enterMq.addListener) enterMq.addListener(enterHintSync);
+  } catch (_e) { /* no media queries: the render-time hint stays */ }
   function returnSends(e) {
     if (!e || e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229 || !e.target || e.target.tagName !== 'TEXTAREA') return false;
     return !!(e.metaKey || e.ctrlKey || keyboardFirst());
@@ -1034,7 +1167,9 @@
     var navBack = $('nav-back');
     if (navBack && navBack.setAttribute) { navBack.setAttribute('aria-label', 'Back to ' + (TITLES[backTo.pane] || 'the list')); navBack.setAttribute('title', 'Back to ' + (TITLES[backTo.pane] || 'the list')); }
     $('section-name').textContent = TITLES[r.pane] || 'Today';
+    if (typeof sectionSwitchSync === 'function') sectionSwitchSync();
     if (typeof paintTrail === 'function') paintTrail(r);
+    if (typeof railActsSync === 'function') railActsSync(r);
     closeMenu();
     // F1: a framed pane scrolls the workspace, not the page, so a new pane starts at the workspace's top too.
     if (changedPane) { window.scrollTo(0, 0); var wsTop = $('workspace'), deTop = document.documentElement; if (wsTop && deTop && deTop.classList && deTop.classList.contains('pg-frame')) wsTop.scrollTop = 0; }
@@ -3236,6 +3371,7 @@
     // 7.0.38 (lead 07:09): an open Today panel redraws its question from this read (a gone one closes, a new one draws).
     if (PANES.todayActions && PANES.todayActions.needsChanged) PANES.todayActions.needsChanged();
     setBadge('today', m.now.length > 0);
+    if (typeof railCountsPaint === 'function') railCountsPaint();
     if (window.COSWeb && window.COSWeb.setStory) window.COSWeb.setStory('today', todayRailLine(m), m.now.length > 0);
   }
   // Memories C: the parts of the one Needs you number, in the words the Memories page uses (F1's pane).
@@ -4388,6 +4524,8 @@
     if (s.pinned) w.push('Pinned in ' + sxProviderLabel(key.provider));
     return w;
   }
+  /** Item 4: a row's tone, from its observed state only: run (a turn is live), need (it waits on you), fail, idle. */
+  function sxRowTone(st) { return st === 'running' ? 'run' : st === 'waiting' ? 'need' : st === 'error' ? 'fail' : 'idle'; }
   function sxRow(s, hit, ambiguous, compact) {
     var key = splitSessionId(s.provider, s.session_id || s.id);
     var r = parseRoute();
@@ -4404,7 +4542,11 @@
         s.title_override ? 'The agent\u2019s own title stays underneath and in search.' : '') + '</div>';
     }
     var agent = s.title_override && s.display_label && String(s.display_label).trim() !== title ? plain(String(s.display_label)).replace(/\s+/g, ' ').trim() : '';
-    var head = '<span class="sx-r-title">' + esc(title) + '</span>' + (when ? '<span class="sx-r-time">' + esc(sxShortDate(when)) + '</span>' : '') +
+    // 7.0.110 item 5A (Miles 11/29: "break it into the two lines so that we're able to see more of what the title is and
+    // then having the timestamp below"): a full row's title takes the row's width on up to two lines and its time joins
+    // line two. A compact row (days 8 to 30) keeps its one line with the date at the end.
+    var full = !(compact || short);
+    var head = '<span class="sx-r-title">' + esc(title) + '</span>' + (when && !full ? '<span class="sx-r-time">' + esc(sxShortDate(when)) + '</span>' : '') +
       (agent ? '<span class="sx-r-orig">' + esc(agent) + '</span>' : '');
     var more = org && !short && !compact ? '<button type="button" class="sx-r-more" data-sx="row-menu" data-key="' + id + '" aria-haspopup="menu" aria-expanded="false" aria-label="' + esc('More for ' + title) + '"><span aria-hidden="true">\u2026</span></button>' : '';
     if (compact || short) {
@@ -4415,15 +4557,23 @@
     var opened = toDate(s.created);
     if (ambiguous && ambiguous[title] && opened) words.push('Opened ' + sxShortDate(opened));
     var proj = s.project && String(s.project) !== title ? String(s.project) : '';
-    var line = words.concat(proj ? [proj] : []).join(', ');
-    var failedWord = st === 'error' ? words[0] : '';
-    var lineHtml = failedWord ? '<b class="failed">' + esc(failedWord) + '</b>' + esc(line.slice(failedWord.length)) : esc(line);
+    // Item 4 (Miles 11/29: the stripe made it "really easy to kind of like skim and spot what's currently active versus
+    // what's waiting on us ... we want it to be explicit in the same way that the side rail is"): no left-edge stripe.
+    // Every full row starts its second line with its state, a shape and a word in the rail's colours: a filled green
+    // dot that breathes and "Working" while a turn runs, a filled accent dot and the waiting words when it waits on
+    // you (red for a failure), a hollow ring and "Idle" otherwise. Shape and word both carry it, so it never rests on
+    // colour alone, and the dot sits at the line's start, where the eye runs down the list.
+    var tone = sxRowTone(st), stateWord = words.length ? words[0] : tone === 'idle' ? 'Idle' : '';
+    var rest = words.length ? words.slice(1) : [];
+    var whenWord = when ? sxShortDate(when) : '';
+    var line = (stateWord ? [stateWord] : []).concat(rest, whenWord ? [whenWord] : [], proj ? [proj] : []).join(', ');
+    var lineHtml = stateWord ? '<b class="sx-st-w ' + tone + '">' + esc(stateWord) + '</b>' + esc(line.slice(stateWord.length)) : esc(line);
     var match = hit ? (hit.match === 'both' ? 'Keyword and meaning' : hit.match === 'semantic' ? 'Meaning' : 'Keyword') : '';
     // An instant title hit's snippet is the title itself; it says nothing twice.
     var snippet = hit && hit.snippet ? plain(hit.snippet).replace(/\s+/g, ' ').trim() : '';
-    return '<div class="sx-r full' + edge + '" data-session="' + id + '"' + (selected ? ' aria-selected="true"' : '') + '><span class="sx-r-edge" aria-hidden="true"></span>' +
+    return '<div class="sx-r full' + edge + '" data-session="' + id + '" data-tone="' + tone + '"' + (selected ? ' aria-selected="true"' : '') + '>' +
       '<button type="button" class="sx-r-open" data-session="' + id + '"' + (selected ? ' aria-selected="true"' : '') + '>' + head +
-        '<span class="sx-r-sub">' + sxGlyph(key.provider) + (line ? '<span class="t">' + lineHtml + '</span>' : '') + (match ? '<span class="sx-tag">' + match + '</span>' : '') + '</span>' +
+        '<span class="sx-r-sub"><span class="sx-st ' + tone + '"' + (tone === 'run' ? ' style="animation-delay:-' + (Date.now() % 2000) + 'ms"' : '') + ' aria-hidden="true"></span>' + sxGlyph(key.provider) + (line ? '<span class="t">' + lineHtml + '</span>' : '') + (match ? '<span class="sx-tag">' + match + '</span>' : '') + '</span>' +
         (snippet && snippet !== title ? '<span class="sx-r-snip">' + esc(snippet) + '</span>' : '') +
       '</button>' + more + '</div>';
   }
@@ -4630,9 +4780,44 @@
   function sxPaintListHead() {
     var nf = $('sessions-new-folder'); if (nf) nf.classList.toggle('hidden', !(typeof SXF === 'object' && SXF.ok === true));
     var on = $('sessions-org-note'); if (on) { var nt = typeof SXF === 'object' ? SXF.note : ''; on.textContent = nt; on.classList.toggle('hidden', !nt); }
-    var line = $('sessions-quiet');
-    if (line) { var t = sxQueryActive() ? '' : sxQuietLine(); line.textContent = t; line.classList.toggle('hidden', !t); }
+    // 7.0.110 item 2B: a refresh that failed stays in the head, where it is seen; the reach note ("Last 7 days. 1851
+    // older through search.") is said once at the list's foot, with New folder, so the first row starts higher.
+    var line = $('sessions-quiet'), reach = $('sessions-reach');
+    var t = sxQueryActive() ? '' : sxQuietLine(), failed = !!(SX.error && SX.rows && SX.rows.length);
+    if (line) { var head = failed ? t : ''; if (line.textContent !== head) line.textContent = head; line.classList.toggle('hidden', !head); }
+    if (reach) { var foot = failed ? '' : t; if (reach.textContent !== foot) reach.textContent = foot; reach.hidden = !foot; }
+    sxHeadPlace();
     sxPaintSort();
+  }
+  // 7.0.110 item 2B (Miles 11/29: "I generally agree with pretty much all"): Search stays in view, the sort sits inside
+  // the search field, and New folder moves to the list's foot. Each node is moved once and only when it is elsewhere,
+  // keeping focus, so a repaint never moves anything under a finger.
+  function sxHeadPlace() {
+    var form = $('sessions-search-form'), sort = $('sessions-sort'), foot = $('sessions-lfoot'), nf = $('sessions-new-folder');
+    var keep = function (el, host) { if (!el || !host || el.parentElement === host) return; var f = document.activeElement === el; host.appendChild(el); if (f && el.focus) el.focus({ preventScroll: true }); };
+    keep(sort, form); keep(nf, foot);
+    if (form && form.classList) form.classList.add('sx-sort-in');
+  }
+  // Item 3A: on a phone (under 600 px, where the top bar shows) the bar's title is the Sessions menu: one "Sessions",
+  // in the bar, and it opens Sessions, Usage, COS cost and Refresh. On a tall phone, where the bar's title was the way to
+  // the other sections, the menu ends with Other sections. From 600 px the list's own head keeps the menu, as before.
+  function sxBarSwitch() {
+    var r = parseRoute();
+    return r.pane === 'sessions' && !(r.args.length > 0 && !isTabRoute(r.args)) && !!(window.matchMedia && !window.matchMedia('(min-width: 600px)').matches);
+  }
+  function sectionSwitchSync() {
+    var btn = $('section-btn'); if (!btn || !btn.classList) return;
+    var on = sxBarSwitch();
+    btn.classList.toggle('is-switch', on);
+    if (on) { btn.inert = false; btn.setAttribute('aria-haspopup', 'menu'); btn.setAttribute('aria-controls', 'sessions-view-menu'); }
+    else {
+      btn.setAttribute('aria-controls', 'section-menu');
+      var rail = typeof sideRail === 'function' && sideRail();
+      btn.inert = rail;
+      if (rail) btn.removeAttribute('aria-haspopup'); else btn.setAttribute('aria-haspopup', 'dialog');
+    }
+    var other = $('sessions-other-sections'); if (other) other.hidden = !(on && typeof menuFits === 'function' && menuFits());
+    if (on && typeof SX === 'object' && SX_VIEWS && SX_VIEWS[SX.view]) { var nm = $('section-name'); if (nm && nm.textContent !== SX_VIEWS[SX.view]) nm.textContent = SX_VIEWS[SX.view]; }
   }
   // Keep one picker so an async usage refresh never replaces an open menu or its focused item.
   function sxPlaceViewPicker() {
@@ -4646,6 +4831,7 @@
     }
     views.classList.toggle('hidden', inList);
     button.firstElementChild.textContent = SX_VIEWS[SX.view];
+    sectionSwitchSync();
     picker.querySelectorAll('[data-view]').forEach(function (item) {
       if (item.getAttribute('data-view') === SX.view) item.setAttribute('aria-current', 'page');
       else item.removeAttribute('aria-current');
@@ -4657,10 +4843,14 @@
     if (!btn || !menu) return;
     if (open == null) open = menu.classList.contains('hidden');
     if (open && SXF.pop) sxPopClose();
-    if (!open && menu.contains(document.activeElement)) btn.focus({ preventScroll: true });
+    // 7.0.110 item 3A: opened from the bar's title on a phone, it goes back there.
+    var bar = $('section-btn'), fromBar = !!(bar && bar.classList && bar.classList.contains('is-switch'));
+    if (!open && menu.contains(document.activeElement)) (fromBar ? bar : btn).focus({ preventScroll: true });
     menu.inert = !open;
     menu.classList.toggle('hidden', !open);
+    menu.classList.toggle('from-bar', fromBar);
     btn.setAttribute('aria-expanded', String(open));
+    if (bar && bar.setAttribute) bar.setAttribute('aria-expanded', String(open && fromBar));
     if (open) { var first = menu.querySelector('[role="menuitem"]'); if (first) first.focus({ preventScroll: true }); }
   }
   function sxListWatch() {
@@ -4677,7 +4867,7 @@
     col.addEventListener('wheel', moved, { passive: true });
     document.addEventListener('click', function (e) {
       var menu = $('sessions-view-menu');
-      if (menu && !menu.classList.contains('hidden') && !e.target.closest('#sessions-view-menu') && !e.target.closest('#sessions-view-btn')) sxViewMenu(false);
+      if (menu && !menu.classList.contains('hidden') && !e.target.closest('#sessions-view-menu') && !e.target.closest('#sessions-view-btn') && !e.target.closest('#section-btn.is-switch')) sxViewMenu(false);
     });
     // The row and folder menu lives on <body> (outside this pane): its items are handled here; a tap outside closes it.
     document.addEventListener('click', function (e) {
@@ -4806,6 +4996,25 @@
     pop.style.left = Math.max(8, Math.min(r.right - w, vw - w - 8)) + 'px';
     pop.style.top = (r.bottom + 4 + h > vh - 8 ? Math.max(8, r.top - 4 - h) : r.bottom + 4) + 'px';
     var first = pop.querySelector('[role^="menuitem"]'); if (first) first.focus({ preventScroll: true });
+    sxPopWatch();
+  }
+  // 7.0.110 audit A5: the menu is placed once beside its button, so anything that moves the button closes it rather than
+  // leave it floating over another row: a scroll of whatever holds the button (the list scrolls inside the frame), a
+  // window resize (a fold or unfold) and the visible viewport resizing (the keyboard). A scroll inside the menu does not.
+  function sxPopWatch() {
+    if (SXF.popWatch) return;
+    SXF.popWatch = true;
+    try {
+      document.addEventListener('scroll', function (e) {
+        var b = SXF.pop, t = e && e.target;
+        if (!b || !t) return;
+        // The menu lives on <body>, never inside what holds its button, so a scroll inside it never matches below.
+        if (t === document || t === document.documentElement || (t.contains && t.contains(b))) sxPopClose();
+      }, true);
+      var shut = function () { if (SXF.pop) sxPopClose(); };
+      window.addEventListener('resize', shut);
+      if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', shut);
+    } catch (_e) { /* no page: nothing to follow */ }
   }
   function sxOrgClick(act, t) {
     var key = t.getAttribute('data-key') || '', id = t.getAttribute('data-id') || '', s = key ? sxRowByKey(key) : null;
@@ -5311,6 +5520,9 @@
       dialog.showModal();
       loadStartModels();
     }
+    // 7.0.110 audit A6: a tap on the dark area around the dialog closes it, as every other sheet here does, but only
+    // while nothing is typed: the first message is his and is never thrown away by a stray tap.
+    if (typeof backdropClose === 'function') backdropClose(dialog, function () { return !String(prompt && prompt.value || '').trim(); });
     function showJob(job, id, pass) {
       if (lastJob !== id || !job || job.clientJobId !== id || job.generation !== 1) return;
       var native = job.provider === 'claude' ? job.cliSessionId : job.provider === 'codex' ? job.codexThreadId : '';
@@ -5481,6 +5693,7 @@
       if (act === 'start-session' && openSessionStart) return openSessionStart();
       if (act === 'view') { sxViewMenu(false); return setSessionsView(t.getAttribute('data-view'), t.id === 'sessions-plan-companion'); }
       if (act === 'view-menu') return sxViewMenu();
+      if (act === 'sections') { sxViewMenu(false); return openMenu(); }
       // The build after 7.0.43: Go to the question lands on the card's top (its question first), not the card's end.
       if (act === 'goto-question') { sxToQuestion(); sxGoQuestionPaint(); var gq = $('session-questions'), first = gq && gq.querySelector('button, input, [tabindex]'); if (first && first.focus) first.focus({ preventScroll: true }); return; }
       if (act === 'fold' && t.getAttribute('data-g') === 'pinned') { sxPinnedSet(!sxPinnedOpen()); return renderSessionGroups(); }
@@ -5942,7 +6155,7 @@
           '<div id="session-verdict"></div>' +
           '<form class="composer att-composer" id="session-form" data-provider="' + esc(provider) + '" data-id="' + esc(id) + '">' +
             '<div class="cc-chips att-files hidden" id="session-files"></div>' +
-            '<textarea id="session-input" rows="1" placeholder="Continue this session…" enterkeyhint="send" aria-label="Continue this session"></textarea>' +
+            '<textarea id="session-input" rows="1" placeholder="Continue this session…" enterkeyhint="' + (typeof enterHint === 'function' ? enterHint() : 'enter') + '" data-enter-send aria-label="Continue this session"></textarea>' +
             '<div class="composer-actions"><span id="session-clip" class="att-clip"></span><button type="button" class="btn small sx-fork-small" data-action="fork-session" title="Copy this session and send the message to the copy">Fork</button>' +
             '<button type="submit" class="btn primary small" id="session-send">Send</button></div>' +
             // 7.0.56: full only (.sx-docked): one Fork (the same fork-session), Copy session with its note, and Stop.
@@ -6344,22 +6557,42 @@
   }
   // No pointer capture: a touch pointer is captured to the handle by the browser, and the moves are read on window
   // (sxDockHook). splitKit keeps the one drag implementation (split-panes-web).
+  // 7.0.110 (Miles 10:05, 10:15; his 11/18 rule "drag functionality should be EVERYWHERE"): other docks share THIS drag,
+  // never a second one. A target says which handle it answers to and supplies its element, its three drawn heights, its
+  // tallest, the height drawn now, and its own one writer (set). The Today sheet's grip is the first (today-actions.js).
+  var SX_DRAG_TARGETS = [];
+  function sxDragTargetFor(e) {
+    var el = e && e.target && e.target.closest ? e.target : null;
+    if (!el) return null;
+    for (var i = 0; i < SX_DRAG_TARGETS.length; i++) if (el.closest(SX_DRAG_TARGETS[i].handle)) return SX_DRAG_TARGETS[i];
+    return null;
+  }
+  function sxDragRegister(t) {
+    if (!t || !t.handle || typeof t.el !== 'function' || typeof t.set !== 'function') return false;
+    SX_DRAG_TARGETS.push(t); sxDockHook();
+    if (t.root && t.root.addEventListener) t.root.addEventListener('pointerdown', sxDockDown);
+    return true;
+  }
+  /** A tap on a target's handle after a drag is the drag's end, not a tap (as sxDockClick does for the reader's). */
+  function sxDragTook() { if (!SX_DOCK.dragged) return false; SX_DOCK.dragged = false; return true; }
   function sxDockDown(e) {
-    var handle = e && e.target && e.target.closest ? e.target.closest('#session-handle') : null, dock = $('session-dock');
+    var tg = null, handle = e && e.target && e.target.closest ? e.target.closest('#session-handle') : null, dock = $('session-dock');
+    if (!handle) { tg = sxDragTargetFor(e); if (tg) { handle = true; dock = tg.el(); } }
     if (!handle || !dock || !dock.getBoundingClientRect) return;
     // One drag at a time (Codex 13:4x): another finger pressing the handle mid-drag neither takes it over nor restarts
     // it. The same pointer pressing again (its release was lost) starts afresh.
     if (SX_DOCK.drag && SX_DOCK.drag.id != null && e.pointerId != null && e.pointerId !== SX_DOCK.drag.id) return;
     // The three heights as drawn now; the preview stays between Focus's and Full's (never past the reader less the floor).
-    var rd = $('session-reader'), start = (rd && rd.getAttribute && rd.getAttribute('data-dock')) || sxDockHeight();
-    var h0 = dock.getBoundingClientRect().height, heights = sxDockMeasure() || {};
+    var rd = $('session-reader'), start = tg ? tg.current() : (rd && rd.getAttribute && rd.getAttribute('data-dock')) || sxDockHeight();
+    var h0 = dock.getBoundingClientRect().height, heights = (tg ? tg.measure() : sxDockMeasure()) || {};
     heights[start] = h0;
     SX_DOCK.drag = { y: e.clientY, h0: h0, heights: heights, start: start, min: Math.min(h0, heights.focus || h0),
-      full: Math.max(h0, Math.min(sxDockFullPx(), heights.full || Infinity)), id: e.pointerId, mouse: e.pointerType === 'mouse' };
+      full: Math.max(h0, Math.min(tg ? tg.fullPx() : sxDockFullPx(), heights.full || Infinity)), id: e.pointerId, mouse: e.pointerType === 'mouse', t: tg };
     SX_DOCK.dragged = false;
+    if (tg && tg.begin) tg.begin();
   }
   function sxDockMove(e) {
-    var d = SX_DOCK.drag, dock = $('session-dock'); if (!d || !dock || !dock.style) return;
+    var d = SX_DOCK.drag, dock = d && d.t ? d.t.el() : $('session-dock'); if (!d || !dock || !dock.style) return;
     // One pointer drags: a second finger moves nothing. A mouse moving with no button down missed its release: done.
     if (d.id != null && e.pointerId != null && e.pointerId !== d.id) return;
     if (d.mouse && e.buttons === 0) return sxDockCancel();
@@ -6368,19 +6601,23 @@
     if (SX_DOCK.dragged) dock.style.height = Math.round(Math.max(d.min, Math.min(d.full, d.h0 + dy))) + 'px';
   }
   function sxDockUp(e) {
-    var d = SX_DOCK.drag, dock = $('session-dock'); if (!d) return;
+    var d = SX_DOCK.drag; if (!d) return;
+    var dock = d.t ? d.t.el() : $('session-dock');
     if (d.id != null && e && e.pointerId != null && e.pointerId !== d.id) return;   // another finger lifting
     SX_DOCK.drag = null;
     if (dock && dock.style) dock.style.height = '';
-    if (SX_DOCK.dragged) sxDockSet(sxDockSnap(Math.max(d.min, Math.min(d.full, d.h0 + (d.y - e.clientY))), d.h0, d.heights, d.start));
+    if (d.t && d.t.end) d.t.end();
+    var to = SX_DOCK.dragged ? sxDockSnap(Math.max(d.min, Math.min(d.full, d.h0 + (d.y - e.clientY))), d.h0, d.heights, d.start) : null;
+    if (to) { if (d.t) d.t.set(to); else sxDockSet(to); }
   }
   /** A drag that cannot finish (pointercancel, the window losing focus): the dock goes back to his stored height. A
    *  pointercancel from another finger anywhere in the window is not this drag's (Codex 13:4x). */
   function sxDockCancel(e) {
     var dd = SX_DOCK.drag;
     if (e && e.type === 'pointercancel' && dd && dd.id != null && e.pointerId != null && e.pointerId !== dd.id) return;
-    var dock = $('session-dock'); SX_DOCK.drag = null; SX_DOCK.dragged = false;
+    var dock = dd && dd.t ? dd.t.el() : $('session-dock'); SX_DOCK.drag = null; SX_DOCK.dragged = false;
     if (dock && dock.style) dock.style.height = '';
+    if (dd && dd.t && dd.t.end) dd.t.end();
   }
   function sxDockHook() {
     if (SX_DOCK.hooked) return;
@@ -6489,7 +6726,9 @@
       html += '<div class="sx-act-state"><span class="sx-dot ' + word.toLowerCase() + '" aria-hidden="true"></span><strong>' + word + '</strong>' +
         '<span class="sx-act-detail">' + esc(sxPlainLine(detail)) + '</span>' +
         '<span class="sx-act-clock" id="session-elapsed">' + esc(sxElapsed(f, r)) + '</span>' +
-        (live.working ? '<button type="button" class="cx-btn quiet sx-act-stop" data-action="stop-session">Stop</button>' : '') + '</div>' +
+        // 7.0.110 audit A3: no Stop on this line at all. Hidden only by CSS before, so a late or failed sessions.css
+        // left a one-tap Stop; the dock's two-step Stop (sxStopPaint) is the one way to stop from the reader.
+        '</div>' +
         '<p class="sx-act-prompt">' + esc(f.prompt) + '</p>' +
         '<div class="sx-act-tail">' + f.tools.map(function (t) { return '<div class="sx-act-tool">' + esc(sxToolLine(t)) + '</div>'; }).join('') +
           (live.working && live.prose ? '<div class="sx-act-prose">' + esc(sxPlainLine(String(live.prose).slice(-600))) + '</div>' : '') + '</div>';
@@ -7115,6 +7354,7 @@
   }
   function paintReaderFiles() {
     var kit = readerKit(), r = state.reading, slot = $('session-clip'), list = $('session-files');
+    if (typeof railActsSync === 'function') railActsSync();   // 7.0.110 1B: the rail's Attach follows the reader's files
     if (!slot || !list) return;
     if (!readerFilesOn()) { slot.innerHTML = ''; list.innerHTML = ''; list.classList.add('hidden'); return; }
     var box = readerBox(r), full = box.atts.length >= kit.max, mode = String(box.anyBytes || 0);
@@ -10244,6 +10484,7 @@
       var d = uSheetDates(p, ctx), words = p === 'All history' ? (ctx.first ? 'Since ' + uDateRangeTitle([ctx.first.slice(0, 10), ctx.first.slice(0, 10)]) : '') : uDateRangeTitle(d);
       return '<button type="button" class="u-preset" role="radio" aria-checked="' + (S.period === p) + '" data-us="pick" data-period="' + esc(p) + '"><span>' + esc(p) + '</span><span class="u-preset-dates">' + esc(words) + '</span></button>';
     }).join('');
+    clearTimeout(SX.uLeaveT); if (back.removeAttribute) back.removeAttribute('inert');
     back.className = 'u-range-back' + (wide ? ' pop' : ' bottom');
     back.innerHTML = '<div class="u-range" role="dialog" aria-modal="true" aria-labelledby="u-range-title">' +
       '<h2 class="u-range-title" id="u-range-title">Dates</h2>' +
@@ -10335,7 +10576,13 @@
   function uCloseRange(applied) {
     var S = SX.uSheet, back = $('u-range-back');
     SX.uSheet = null;
-    if (back) { back.className = 'u-range-back hidden'; back.innerHTML = ''; }
+    // 7.0.110 audit A1: the Dates sheet fades out over 150 ms (u-leaving), its content kept until the fade is done, and
+    // takes no taps meanwhile. Opening again first (uOpenRange sets the class) cancels the clean-up.
+    if (back) {
+      back.classList.add('u-leaving'); back.setAttribute('inert', '');
+      clearTimeout(SX.uLeaveT);
+      SX.uLeaveT = setTimeout(function () { if (SX.uSheet || !back.classList.contains('u-leaving')) return; back.className = 'u-range-back hidden'; back.innerHTML = ''; back.removeAttribute('inert'); }, 160);
+    }
     shellFree('dates');
     if (applied) return;
     // A narrow Period menu left on Custom dates goes back to the range in force.
@@ -10899,11 +11146,12 @@
   document.addEventListener('click', function (e) {
     // Opening details is a reading action. Let the disclosure grow in place instead of pinning the reader to the new end.
     if (e.target.closest('#session-turns .reply-sources > summary, #session-turns .reply-result > summary')) sxUnpin();
-    var t = e.target.closest('[data-today-next],[data-next-prep],[data-next-prep-cancel],[data-next-prep-remove],[data-today-needs],[data-today],[data-goto],[data-pane],[data-session],[data-meeting],[data-speakers],[data-action],[data-open-ask],[data-theme-choice],[data-look-choice],[data-trail-back],#topbar-back,#rail-back,#section-btn,[data-open-message-composer],#sign-out,#copy-link,#ask-close,#auth-switch,#auth-token-show,#auth-retry,#device-code-btn');
+    var t = e.target.closest('[data-today-next],[data-next-prep],[data-next-prep-cancel],[data-next-prep-remove],[data-today-needs],[data-today],[data-goto],[data-pane],[data-session],[data-meeting],[data-speakers],[data-action],[data-open-ask],[data-theme-choice],[data-look-choice],[data-trail-back],[data-rail-act],#topbar-back,#rail-back,#section-btn,[data-open-message-composer],#sign-out,#copy-link,#ask-close,#auth-switch,#auth-token-show,#auth-retry,#device-code-btn');
     if (!t) { if (e.target.id === 'ask-sheet') closeAsk('restore'); if (e.target.id === 'section-menu') closeMenu('restore'); return; }
     var inSheet = !!t.closest('#ask-sheet');
     if (t.id === 'topbar-back') return goBack();
     if (t.id === 'rail-back') return goBack();
+    if (t.hasAttribute('data-rail-act')) return railAct(t.getAttribute('data-rail-act'));
     if (t.hasAttribute('data-open-message-composer')) {
       var field = document.querySelector('#pane-messages:not(.hidden) .chat-divider-dock[data-chat-size="focus"] textarea');
       if (field) { revealChatDivider(field); field.focus({ preventScroll: true }); }
@@ -10911,7 +11159,7 @@
     }
     // 7.0.30 (pick B): a trail step is the browser's own Back, that many steps.
     if (t.hasAttribute('data-trail-back')) { e.preventDefault(); history.go(-Number(t.getAttribute('data-trail-back'))); return; }
-    if (t.id === 'section-btn') return openMenu();
+    if (t.id === 'section-btn') return t.classList.contains('is-switch') ? sxViewMenu() : openMenu();
     if (t.id === 'auth-retry') { t.disabled = true; t.textContent = 'Checking'; bootStatus().then(function () { t.disabled = false; t.textContent = 'Try again'; }); return; }
     if (t.id === 'auth-switch') {
       var toToken = $('auth-token-block').classList.contains('hidden');
@@ -10969,7 +11217,14 @@
       var dest = String(t.getAttribute('data-goto') || t.getAttribute('data-pane')).split('/');
       return go(dest[0], dest.slice(1));
     }
-    if (t.hasAttribute('data-session')) { if (inSheet) closeAsk(); var p = t.getAttribute('data-session').split('|'); return go('sessions', [p[0], p.slice(1).join('|')]); }
+    if (t.hasAttribute('data-session')) {
+      if (inSheet) closeAsk();
+      var p = t.getAttribute('data-session').split('|'), sargs = [p[0], p.slice(1).join('|')];
+      // 7.0.110 (Miles 10:05 and 10:15, "I agree on the shared transition"): his tap on a Sessions row carries the row into
+      // the reader (sxOpenTransition). Only this tap: a poll, a fold, a restore and every other way in swap as before.
+      if (t.closest && t.closest('#sessions-list') && typeof sxOpenTransition === 'function') return sxOpenTransition(t.closest('.sx-r') || t, t.getAttribute('data-session'), sargs);
+      return go('sessions', sargs);
+    }
     if (t.hasAttribute('data-meeting')) { var m = t.getAttribute('data-meeting').split('|'); return go('meetings', m); }
     if (t.hasAttribute('data-speakers')) return go('speakers', [t.getAttribute('data-speakers')]);
     var action = t.getAttribute('data-action');
@@ -11579,7 +11834,7 @@
     sessionState: function (s) { return sxState(s); },
     isKeepWarm: function (s) { return sxKeepWarm(s); },
     // 6.99.30: the visible viewport read one way, layout breadcrumbs, the one unreachable sentence, Return-sends.
-    viewportFit: viewportFit, layoutCrumb: layoutCrumb, uaClass: uaClass, unreachableCopy: UNREACHABLE_COPY, keyboardFirst: keyboardFirst,
+    viewportFit: viewportFit, backdropClose: backdropClose, dockDrag: { register: sxDragRegister, took: sxDragTook, snap: sxDockSnap, heights: SX_DOCK_HEIGHTS }, layoutCrumb: layoutCrumb, uaClass: uaClass, unreachableCopy: UNREACHABLE_COPY, keyboardFirst: keyboardFirst, enterHint: enterHint,
     serverUp: function () { return SERVER.up; },
     // Panes with their own fetch (the questions poll) say whether the Mac answered, so a "down" mark never outlives it.
     noteServer: function (up) { noteServer(up); },

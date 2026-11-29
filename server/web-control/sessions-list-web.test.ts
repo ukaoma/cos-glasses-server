@@ -215,15 +215,18 @@ describe('a row: its words, and names as text only', () => {
   it('line two is the product’s state words then the project, with commas, never middle dots', () => {
     const h = kit()
     const html = h.k.row(row('ns', H, { agent_state: 'waiting', waiting_kind: 'question', queued_turns: 2, project: 'MU-Chief-Staff' }), null, {})
-    expect(html).toContain('<span class="t">Waiting for your reply, 2 queued, Not sent, MU-Chief-Staff</span>')
+    // 7.0.110 items 4 and 5A: the state leads line two in its own tone, and the time joins the line before the project.
+    expect(html).toContain('<span class="t"><b class="sx-st-w need">Waiting for your reply</b>, 2 queued, Not sent, ')
+    expect(html).toMatch(/Not sent, [^,<]+, MU-Chief-Staff<\/span>/)
+    expect(html).toContain('<span class="sx-st need" aria-hidden="true"></span>')
     expect(html).not.toMatch(/·/)
     const failed = h.k.row(row('f', H, { agent_state: 'failed', failure: 'rate_limit', project: 'X' }), null, {})
-    expect(failed).toContain('<b class="failed">Failed, rate limit</b>, X')
+    expect(failed).toContain('<b class="sx-st-w fail">Failed, rate limit</b>, ')
     expect(h.k.row(row('p', H, { pinned: true, provider: 'codex' }), null, {})).toContain('Pinned in Codex')
   })
   it('the root and its open button both carry data-session (live updates replace the root)', () => {
     const html = kit().k.row(row('a', H, { agent_state: 'running' }), null, {})
-    expect(html.startsWith('<div class="sx-r full running" data-session="claude|a">')).toBe(true)
+    expect(html.startsWith('<div class="sx-r full running" data-session="claude|a" data-tone="run">')).toBe(true)
     expect(html).toContain('<button type="button" class="sx-r-open" data-session="claude|a">')
   })
   it('two rows with one title say when each opened', () => {
@@ -245,8 +248,8 @@ describe('a row: its words, and names as text only', () => {
     const running = { agent_state: 'running', running_active: true, state_since: iso(start) }
     const fresh = { ...running, last_activity_at: iso(start + 1), last_tool: 'apply_patch' }
     expect(k.row(row('r', H, fresh), null, {})).toContain('Requested a file change')
-    expect(k.row(row('r', H, { ...fresh, last_tool: 'mcp__/Users/a/private' }), null, {})).toContain('<span class="t">Working</span>')
-    expect(k.row(row('r', H, { ...fresh, _liveTurnAt: start + 2 }), null, {})).toContain('<span class="t">Working</span>')
+    expect(k.row(row('r', H, { ...fresh, last_tool: 'mcp__/Users/a/private' }), null, {})).toContain('<span class="t"><b class="sx-st-w run">Working</b>, ')
+    expect(k.row(row('r', H, { ...fresh, _liveTurnAt: start + 2 }), null, {})).toContain('<span class="t"><b class="sx-st-w run">Working</b>, ')
     expect(k.row(row('c', H, { ...running, compaction: { state: 'compacting', started_at: start + 1 } }), null, {})).toContain('Compacting context')
     expect(k.row(row('c', H, { ...running, compaction: { state: 'unknown', started_at: start + 1 } }), null, {})).not.toContain('Compacting context')
     expect(k.row(row('i', H, { agent_state: 'idle' }), null, {})).not.toContain('Last turn ended')

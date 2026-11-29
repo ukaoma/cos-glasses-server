@@ -4250,6 +4250,9 @@ describe('6.99.30: the sheet is the visible part of the page, in any browser (Co
     ;(L.listeners.touchmove || []).forEach(fn => fn({ target: L, preventDefault() { held = true } }))
     expect(held, 'a drag on the band does not scroll Today').toBe(true)
     h.tap('close')
+    // 7.0.110 audit A1: his close fades out first (150 ms, CLOSE_FADE_MS), then the layer is hidden.
+    expect(L.cls.has('ta-closing'), 'it fades').toBe(true)
+    h.runTimers()
     expect(L.hidden, 'the dim inside the screen still closes').toBe(true)
   })
 
@@ -4454,7 +4457,10 @@ describe('QA 6.99.29 final: the Sessions reader', () => {
     const say = (seq: number, e: Record<string, unknown>) => pg.streams[0].onmessage({ data: JSON.stringify({ seq, kind: 'status', state_source: 'hook', ...e }) })
     const startedAt = pg.now() - 20_000
     say(1, { state: 'working', agent_state: 'running', state_since: new Date(startedAt).toISOString() })
-    expect(pg.live()).toContain('data-action="stop-session"')
+    // 7.0.110 audit A3: the activity line no longer draws a one-tap Stop (the dock's two-step Stop is the one way), so
+    // "with Stop" is read here as the working line saying Working.
+    expect(pg.live()).toContain('<strong>Working</strong>')
+    expect(pg.live()).not.toContain('data-action="stop-session"')
     // A follow-up typed while COS answers is held on the page.
     r.held.push({ text: 'and add the test', key: 'ctHeld00001', since: pg.now(), ids: [] })
     // COS's own turn finishes: the watch says completed (a resume child, not live), which is the end of the work.
@@ -4464,7 +4470,7 @@ describe('QA 6.99.29 final: the Sessions reader', () => {
     expect(turnPolls).toBe(1)
     const endedAt = pg.now()
     say(2, { state: 'idle', agent_state: 'idle', state_since: new Date(endedAt).toISOString() })
-    expect(pg.live()).not.toContain('data-action="stop-session"')
+    expect(pg.live()).not.toContain('<strong>Working</strong>')
     // 800 ms later the held message goes.
     pg.later(800)
     await flushAll(pg)
@@ -4474,12 +4480,12 @@ describe('QA 6.99.29 final: the Sessions reader', () => {
     say(3, { state: 'working', agent_state: 'running', state_since: new Date(endedAt + 1_000).toISOString() })
     for (const [i, ms] of [[4, 2_000], [5, 4_000], [6, 9_000], [7, 30_000]] as const) {
       expect(pg.live(), 'Working at ' + (pg.now() - endedAt) + ' ms').toContain('<strong>Working</strong>')
-      expect(pg.live(), 'Stop at ' + (pg.now() - endedAt) + ' ms').toContain('data-action="stop-session"')
+      expect(pg.live(), 'no one-tap Stop at ' + (pg.now() - endedAt) + ' ms').not.toContain('data-action="stop-session"')
       pg.later(ms)
       pg.streams[0].onmessage({ data: JSON.stringify({ seq: i, kind: 'tool', verb: 'read', target: 'app.js' }) })
     }
     expect(pg.live()).toContain('<strong>Working</strong>')
-    expect(pg.live()).toContain('data-action="stop-session"')
+    expect(pg.live()).not.toContain('data-action="stop-session"')
   })
 
   it('the probe that re-asks a busy gate stamps every attempt and backs off after a failure; an answer resets it', async () => {
@@ -5826,5 +5832,125 @@ describe('7.0.38: Today’s panel never queues or holds an answer', () => {
     await flush()
     expect(turns(h)[0]!.body.prompt).toBe('Also check the Duo')
     expect(queued(h)).toHaveLength(1)
+  })
+})
+
+// ── 7.0.110: the Today sheet's grip drags with the Sessions dock's drag; Full is a Sessions surface ─────────────────
+// (Miles 10:05 "Yes, add all three"; 10:15 "maybe full swipe up also gives us the response bar ... so user can interact
+// and work from the today view"). Also audit A1 (his close fades out) and A4 (the Return key's name).
+describe('7.0.110: the Today sheet at Focus, Middle and Full', () => {
+  const CID = '019a0000-1111-2222-3333-777755556666'
+  const CP = (tail: string) => `/api/agent-sessions/codex/${encodeURIComponent(CID)}${tail}`
+  const ROW = { session_id: CID, provider: 'codex', display_label: 'Gong personas team update', running: true, running_active: true, agent_state: 'running', state_source: 'hook' }
+  const ROUTES: Routes = {
+    ['GET ' + CP('?turns=6&cards=1')]: { status: 200, body: { recent_turns: [] } },
+    ['GET ' + CP('/attachability')]: { status: 200, body: { attachable: false, reason: 'native_thread_working', reasonCopy: 'Working right now.', ownerCount: 0 } },
+    ['POST ' + CP('/attach')]: { status: 409, body: { attached: false, reason: 'native_thread_working', reasonCopy: 'Working right now.' } },
+    ['POST ' + CP('/queued-turns')]: { status: 200, body: { queued: true, position: 1 } },
+  }
+  function withDrag() {
+    const h = load({ data: { sessions: [ROW], working: [ROW] }, routes: ROUTES })
+    const registered: any[] = []
+    ;(h.ctx as any).window.COSWeb.dockDrag = { register: (t: any) => { registered.push(t); return true }, took: () => false }
+    return { h, registered }
+  }
+  it('the grip registers with the Sessions dock\'s one drag; the sheet has no pointer drag of its own', () => {
+    const { h, registered } = withDrag()
+    h.ta.open('run', 'codex|' + CID, h.opener())
+    expect(registered).toHaveLength(1)
+    expect(registered[0].handle).toBe('#ta-grip')
+    expect(registered[0].set).toBe(h.ta._dock.set)
+    // The drag itself is app.js's (sxDockDown, Move, Up): this file never reads a pointer's movement.
+    expect(TA).not.toMatch(/addEventListener\('pointermove'|addEventListener\('pointerup'|clientY/)
+    expect(TA).toContain("W.dockDrag.register({ handle: '#ta-grip', root: layer,")
+  })
+  it('the stored height is drawn on the layer; dockSet is the only writer, and it never repaints the thread or the reply box', async () => {
+    const { h } = withDrag()
+    h.ta.open('run', 'codex|' + CID, h.opener())
+    await flush()
+    const L = h.document.appended as El
+    expect(L.getAttribute('data-dock')).toBe('middle')
+    h.els['ta-input']!.value = 'half a thought'
+    const body = h.els['ta-body']!.innerHTML, foot = h.els['ta-foot']!.innerHTML
+    h.ta._dock.set('focus')
+    expect(L.getAttribute('data-dock')).toBe('focus')
+    expect(h.els['ta-input']!.value, 'the draft survives a collapse').toBe('half a thought')
+    expect([h.els['ta-body']!.innerHTML, h.els['ta-foot']!.innerHTML]).toEqual([body, foot])
+    // Polls and repaints never change it.
+    h.ta._paintLive(); h.ta._paintMeta(); h.ta.needsChanged()
+    expect(L.getAttribute('data-dock')).toBe('focus')
+    expect(TA.match(/O\.dock = /g), 'one writer').toHaveLength(2)   // dockSet, and dockShown's first read
+    expect(TA.match(/dockSet\(/g)!.length - 1, 'callers: the tap and the keys').toBe(2)
+    expect(TA, 'and the drag, through the shared drag target').toContain('current: dockShown, measure: dockMeasure, fullPx: dockFullPx, set: dockSet,')
+  })
+  it('a tap on the grip steps Focus, Middle, Full and round; the end of a drag is not a tap; the arrow keys step one', () => {
+    const { h } = withDrag()
+    h.ta.open('run', 'codex|' + CID, h.opener())
+    const L = h.document.appended as El
+    h.tap('grip'); expect(L.getAttribute('data-dock')).toBe('full')
+    h.tap('grip'); expect(L.getAttribute('data-dock')).toBe('focus')
+    ;(h.ctx as any).window.COSWeb.dockDrag.took = () => true
+    h.tap('grip'); expect(L.getAttribute('data-dock'), 'a drag that just ended').toBe('focus')
+    h.ta._dock.key({ target: { id: 'ta-grip' }, key: 'ArrowUp', preventDefault() {} }); expect(L.getAttribute('data-dock')).toBe('middle')
+    h.ta._dock.key({ target: { id: 'ta-grip' }, key: 'ArrowDown', preventDefault() {} })
+    h.ta._dock.key({ target: { id: 'ta-grip' }, key: 'ArrowDown', preventDefault() {} }); expect(L.getAttribute('data-dock'), 'stops at the end').toBe('focus')
+    h.ta._dock.key({ target: { id: 'ta-x' }, key: 'ArrowUp', preventDefault() {} }); expect(L.getAttribute('data-dock'), 'only the grip').toBe('focus')
+  })
+  it('Full: a session opened from a Today row gains the list behind it, two history entries, so Back returns to the list in the sheet', async () => {
+    const { h } = withDrag()
+    h.ta.open('run', 'codex|' + CID, h.opener())
+    await flush()
+    expect(h.els['ta-back']!.hidden).toBe(true)
+    const pushes = h.history.pushes
+    h.ta._dock.set('full')
+    expect(h.els['ta-back']!.hidden).toBe(false)
+    expect(h.history.pushes - pushes).toBe(1)
+    expect(h.history.state).toMatchObject({ cosTodayOverlay: 1, kind: 'run', from: 'pet' })
+    expect(h.ta._state.depth).toBe(2)
+    h.ta._dock.set('full')
+    expect(h.history.pushes - pushes, 'once').toBe(1)
+    h.pop()
+    await flush()
+    expect(h.ta._state.open, 'the phone’s Back lands on the list, Today stays under it').toMatchObject({ kind: 'pet' })
+    expect(h.els['ta-title']!.textContent).toBe('Sessions')
+  })
+  it('Full: meeting suggestions give way to the Sessions list', async () => {
+    const h = load({ data: { intake: [ITEM(ID1, 'One')] } })
+    h.ta.open('meeting', 'Surcharging Push', h.opener())
+    h.ta._dock.set('full')
+    await flush()
+    expect(h.ta._state.open).toMatchObject({ kind: 'pet' })
+  })
+  it('the reply from the sheet goes through the Sessions reader’s send (sessionKit.send, app.js continueSession), at every height', async () => {
+    const { h } = withDrag()
+    h.ta.open('run', 'codex|' + CID, h.opener())
+    await flush()
+    h.ta._dock.set('full')
+    h.els['ta-input']!.value = 'from the full sheet'
+    h.tap('send')
+    await flush()
+    expect(h.calls.filter(c => c.path === CP('/queued-turns') && c.method === 'POST').map(c => c.body.prompt)).toEqual(['from the full sheet'])
+    expect(TA).toContain('return K.send(r, text, opts).then(')
+  })
+  it('audit A1: his close fades (ta-closing, inert) and then hides; opening again during the fade cancels it', () => {
+    const h = load()
+    h.ta.open('meeting', 'Surcharging Push', h.opener())
+    const L = h.document.appended as El
+    h.tap('close')
+    expect([L.cls.has('ta-closing'), L.hasAttribute('inert'), L.hidden]).toEqual([true, true, false])
+    h.ta.open('meeting', 'Surcharging Push', h.opener())
+    expect([L.cls.has('ta-closing'), L.hasAttribute('inert'), L.hidden]).toEqual([false, false, false])
+    h.runTimers()
+    expect(L.hidden, 'the cancelled fade does not hide the reopened sheet').toBe(false)
+    h.ta.close('pop')
+    expect([L.hidden, L.cls.has('ta-closing')], 'Back takes it down at once').toEqual([true, false])
+  })
+  it('audit A4: the reply box’s Return key is named by what Return does (app.js enterHint)', async () => {
+    const { h } = withDrag()
+    ;(h.ctx as any).window.COSWeb.enterHint = () => 'enter'
+    h.ta.open('run', 'codex|' + CID, h.opener())
+    await flush()
+    expect(h.els['ta-foot']!.innerHTML).toContain('enterkeyhint="enter" data-enter-send')
+    expect(TA).not.toContain('enterkeyhint="send"')
   })
 })

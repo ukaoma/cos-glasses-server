@@ -32,6 +32,8 @@ describe('7.0.17: double-tap zoom is off, and the stricter touch rules are untou
     expect(noneSelectors.sort()).toEqual([
       '.split-handle', '.sx-handle', '.sx-docked .sx-dock-handle', '.chat-divider-dock > [data-chat-divider]',
       '.ta-scrim', '.ta-layer::before',
+      // 7.0.110: the Today sheet's grip is a drag handle like the dock's (today-actions.css).
+      'button.ta-grip',
     ].sort())
     expect(all.match(/touch-action: pan-y;/g)?.length).toBe(2)
     const galleries = Array.from(rules.matchAll(/([^{}]+)\{[^{}]*?\btouch-action:\s*pan-y pinch-zoom\s*[;}]/g), match => match[1].trim())

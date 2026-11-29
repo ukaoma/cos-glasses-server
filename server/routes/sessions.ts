@@ -9,6 +9,7 @@ import { clearCodexEngineSession } from '../lib/codex-engine-sessions.js'
 import { mergeMediaAttachmentRefs, type MediaAttachmentRef } from '../../shared/media-attachment.js'
 import { currentMessageEraState, exchangeBelongsToEra, type MessageEraState } from '../lib/message-era.js'
 import { getMediaStore } from '../lib/media-store.js'
+import { messageSessionNames } from '../lib/message-session-names.js'
 
 export const sessionsRouter = Router()
 let mediaAssociationLookupWarned = false
@@ -290,20 +291,31 @@ sessionsRouter.get('/sessions/today/all-messages', async (req, res) => {
   const activeEra = currentMessageEraState()
   const era = activeEra.era
 
-  const archivedDay = (date: string) => getArchiveDayMessages(date)
-    .filter(m => exchangeBelongsToEra(m, era))
-    .map(m => {
-      const globalMsgNum = m.globalMsgNum ?? m.no
-      const attachments = turnAttachments(m.sessionId, globalMsgNum, m.messageEra, activeEra, m.attachments)
-      // Never pass an unvalidated archive attachment array through the object
-      // spread when the merge rejects it.
-      const { attachments: _rawAttachments, ...message } = m
-      return {
-        ...message,
-        source: 'archive' as const,
-        ...(attachments.length > 0 ? { attachments } : {}),
-      }
-    })
+  // 7.0.110 (pick 9A): each turn's job, kept beside the message (never in it), to name the session it ran in.
+  const jobOf = new WeakMap<object, { clientJobId: string; generation: number }>()
+  const archivedDay = (date: string) => {
+    const dayJobs = new WeakMap<object, { clientJobId: string; generation: number }>()
+    const rows = getArchiveDayMessages(date, (m, job) => dayJobs.set(m, job))
+      .filter(m => exchangeBelongsToEra(m, era))
+    return rows
+      .map(m => {
+        const globalMsgNum = m.globalMsgNum ?? m.no
+        const attachments = turnAttachments(m.sessionId, globalMsgNum, m.messageEra, activeEra, m.attachments)
+        // Never pass an unvalidated archive attachment array through the object
+        // spread when the merge rejects it.
+        const { attachments: _rawAttachments, ...message } = m
+        return {
+          ...message,
+          source: 'archive' as const,
+          ...(attachments.length > 0 ? { attachments } : {}),
+        }
+      })
+      .map((out, i) => {
+        const job = dayJobs.get(rows[i])
+        if (job) jobOf.set(out, job)
+        return out
+      })
+  }
 
   const liveMessages: Array<{
     query: string
@@ -338,7 +350,7 @@ sessionsRouter.get('/sessions/today/all-messages', async (req, res) => {
           // projection; pick BOTH fields from ONE half so a mid-run insert
           // (stamped later) can never pair one half's kind with the other's id.
           const stamped = ex.origin ? ex : next
-          liveMessages.push({
+          const live: (typeof liveMessages)[number] = {
             query: ex.content,
             text: next.content,
             timestamp: next.timestamp,
@@ -352,7 +364,12 @@ sessionsRouter.get('/sessions/today/all-messages', async (req, res) => {
             ...(modelPreference ? { modelPreference } : {}),
             ...(stamped.origin ? { origin: stamped.origin, ...(stamped.originId ? { originId: stamped.originId } : {}) } : {}),
             ...(attachments.length > 0 ? { attachments } : {}),
-          })
+          }
+          liveMessages.push(live)
+          const jobHalf = typeof ex.clientJobId === 'string' ? ex : next
+          if (typeof jobHalf.clientJobId === 'string' && Number.isInteger(jobHalf.generation)) {
+            jobOf.set(live, { clientJobId: jobHalf.clientJobId, generation: jobHalf.generation as number })
+          }
           i++
         }
       }
@@ -367,5 +384,10 @@ sessionsRouter.get('/sessions/today/all-messages', async (req, res) => {
     limit,
   )
 
-  res.json({ messages: merged, date: todayDate, window: { kind: 'recent', limit } })
+  // 7.0.110 (pick 9A): `sessionName` on a turn whose session has a name (lib/message-session-names.ts). Additive: a
+  // turn with no job, no name, or a lookup past the time budget goes out exactly as before.
+  const names = await messageSessionNames(merged.map(m => ({ query: m.query, ...jobOf.get(m) })))
+  const messages = merged.map((m, i) => (names[i] ? { ...m, sessionName: names[i] } : m))
+
+  res.json({ messages, date: todayDate, window: { kind: 'recent', limit } })
 })

@@ -1743,6 +1743,8 @@
       if (Math.abs(dx) >= 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) show(index + (dx < 0 ? 1 : -1));
     }, { passive: true });
     $('attachment-image-close').onclick = function () { dialog.close(); };
+    // 7.0.110 audit A6: a tap on the dark area around the image closes it (app.js backdropClose; a swipe never does).
+    if (window.COSWeb && window.COSWeb.backdropClose) window.COSWeb.backdropClose(dialog);
     dialog.addEventListener('close', function () {
       stopVideo();
       img.onload = img.onerror = null; img.removeAttribute('src');

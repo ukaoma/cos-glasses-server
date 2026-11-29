@@ -145,7 +145,8 @@ body:has(#nav-trail:not([hidden])) .mm-trail { display: none; }
 .mm-group-note { margin: -2px 4px 8px; font-size: 12.5px; line-height: 1.45; color: var(--sub); }
 .mm-row { display: grid; grid-template-columns: minmax(0, 1fr) 12px; gap: 10px; align-items: center; width: 100%; padding: 12px 14px; text-align: left; color: inherit; position: relative; }
 .mm-row + .mm-row::before { content: ''; position: absolute; top: 0; left: 14px; right: 0; height: 1px; background: var(--hairline); }
-.mm-row:hover { background: var(--qopen); }
+/* 7.0.110 audit A2: hover tints only where a pointer hovers; on touch they stuck to the row last tapped. */
+@media (hover: hover) and (pointer: fine) { .mm-row:hover { background: var(--qopen); } }
 .mm-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .mm-row[aria-selected='true'] { background: var(--qopen); box-shadow: inset 3px 0 0 var(--gold); }
 .mm-row-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
@@ -327,6 +328,9 @@ body.mm-modal-open .cgx-rail, body.mm-modal-open .cgx-railtoggle, body.mm-modal-
 body.mm-modal-open { overflow: hidden; }
 .mm-backdrop { position: fixed; inset: 0; z-index: 70; background: rgba(23, 18, 14, 0.5); display: flex; align-items: stretch; justify-content: center; }
 .mm-backdrop.mm-enter { animation: fade 160ms ease; }
+/* 7.0.110 audit A1: the closing copy (memories.js closeModal) fades out, then goes. */
+.mm-backdrop.mm-leaving { pointer-events: none; animation: mm-leave var(--cos-duration-quick, 150ms) ease-out forwards; }
+@keyframes mm-leave { to { opacity: 0; } }
 .mm-modal { position: relative; width: 100%; display: flex; flex-direction: column; background: var(--page); color: var(--ink); min-height: 0; }
 .mm-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: calc(var(--safe-top) + 10px) calc(var(--gutter) + var(--safe-right)) 10px calc(var(--gutter) + var(--safe-left)); border-bottom: 1px solid var(--hairline); flex: none; }
 .mm-modal-head h2 { margin: 0; font: 500 21px/1.2 var(--display); min-width: 0; overflow-wrap: anywhere; }

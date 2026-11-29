@@ -173,7 +173,7 @@ describe('flag off: the composer is exactly as before', () => {
   it('the base composer contains a keyboard dismissal button and no static approval action', () => {
     const PINNED = `'<form class="composer att-composer" id="session-form" data-provider="' + esc(provider) + '" data-id="' + esc(id) + '">' +
             '<div class="cc-chips att-files hidden" id="session-files"></div>' +
-            '<textarea id="session-input" rows="1" placeholder="Continue this session…" enterkeyhint="send" aria-label="Continue this session"></textarea>' +
+            '<textarea id="session-input" rows="1" placeholder="Continue this session…" enterkeyhint="' + (typeof enterHint === 'function' ? enterHint() : 'enter') + '" data-enter-send aria-label="Continue this session"></textarea>' +
             '<div class="composer-actions"><span id="session-clip" class="att-clip"></span><button type="button" class="btn small sx-fork-small" data-action="fork-session" title="Copy this session and send the message to the copy">Fork</button>' +
             '<button type="submit" class="btn primary small" id="session-send">Send</button></div>' +
             // 7.0.56: full only (.sx-docked): one Fork (the same fork-session), Copy session with its note, and Stop.

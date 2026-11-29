@@ -472,6 +472,8 @@
 /* The date range sheet: a popover beside its button when wide, a bottom sheet on a phone. */
 .u-range-back { position: fixed; inset: 0; z-index: 55; }
 .u-range-back.hidden { display: none; }
+/* 7.0.110 audit A1: closing fades the backdrop and the sheet out together (app.js uCloseRange). */
+.u-range-back.u-leaving { opacity: 0; pointer-events: none; transition: opacity var(--cos-duration-quick, 150ms) ease-out; }
 .u-range-back.bottom { background: rgba(23, 18, 14, 0.45); display: flex; align-items: flex-end; justify-content: center; }
 .u-range {
   width: 100%; max-height: 88dvh; overflow: auto; overscroll-behavior: contain; background: var(--page); color: var(--ink);
@@ -839,7 +841,8 @@ button.sx-gh[aria-expanded='false'] .chev { transform: rotate(-45deg); }
 .sx-rows { display: grid; }
 .sx-r { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); border-radius: 10px; }
 .sx-rows > .sx-r + .sx-r::before { content: ''; position: absolute; top: 0; left: 12px; right: 0; height: 1px; background: var(--hairline); }
-.sx-r:hover { background: color-mix(in srgb, var(--panel) 55%, transparent); }
+/* 7.0.110 audit A2: hover tints only where a pointer hovers; on touch they stuck to the row last tapped. */
+@media (hover: hover) and (pointer: fine) { .sx-r:hover { background: color-mix(in srgb, var(--panel) 55%, transparent); } }
 .sx-r[aria-selected='true'] { background: var(--panel); box-shadow: inset 0 0 0 1px var(--btn-border); }
 .sx-r[aria-selected='true']::before, .sx-r[aria-selected='true'] + .sx-r::before { background: transparent !important; }
 .sx-r-edge { position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; }
@@ -1169,3 +1172,70 @@ html.sx-frame.kb-up .sx-dock #session-files:has(#session-file-timing:not([hidden
   background: var(--panel); color: var(--ink); text-align: start; overflow-wrap: anywhere; }
 .session-start-skill-list small { display: block; color: var(--sub); }
 .session-start-picks button { background: var(--page); max-width: 100%; }
+
+/* ── 7.0.110 item 6A (Miles 11/29: "this more rounded feel where everything is properly kind of laid out looks really
+   good"): Send is a round button inside the rounded reply field, so the placeholder keeps one line beside the clip at
+   382 (it wrapped to three beside a 140 px Send). Only where the field and Send share the reply row: not with files on
+   the message (its label grows to "Queue with files"), not with a request card (Approve and send keeps its place), and
+   not while the phone's two sends sit under a typed draft. The word stays the button's name: it is drawn at size 0 and
+   the arrow is a mask in the accent's ink, so every writer of its textContent and its tests are unchanged. The keyboard-
+   up layout keeps its own row of worded buttons. */
+.sx-docked #session-form { --send-round: 44px; }
+html:not(.kb-up) .sx-docked #session-form:not(.has-turn-files):not(.pa-req):is(:not(.pa-on), :has(#session-input:placeholder-shown)) { grid-template-columns: auto auto minmax(0, 1fr) var(--send-round); }
+html:not(.kb-up) .sx-docked #session-form:not(.has-turn-files):not(.pa-req):is(:not(.pa-on), :has(#session-input:placeholder-shown)) #session-send {
+  position: relative; width: var(--send-round); height: var(--send-round); min-height: var(--send-round); min-width: 0; padding: 0;
+  border-radius: 50%; font-size: 0; line-height: 0; color: transparent; align-self: end; justify-self: end;
+}
+html:not(.kb-up) .sx-docked #session-form:not(.has-turn-files):not(.pa-req):is(:not(.pa-on), :has(#session-input:placeholder-shown)) #session-send::before {
+  content: ''; position: absolute; inset: 0; margin: auto; width: 22px; height: 22px; background: var(--on-accent);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V6M6.5 11.5 12 6l5.5 5.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V6M6.5 11.5 12 6l5.5 5.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+html:not(.kb-up) .sx-docked #session-form:not(.has-turn-files):not(.pa-req):is(:not(.pa-on), :has(#session-input:placeholder-shown)) #session-send:disabled { opacity: 0.5; }
+
+/* ── 7.0.110 items 2B and 3A: the Sessions header on a phone ─────────────────────────────────────────────────────────
+   Under 600 px the bar's title is the Sessions menu (app.js sectionSwitchSync), so the list's own "Sessions" button is
+   not drawn there and its menu opens under the bar. The sort lives inside the search field at every width; the reach
+   note and New folder sit at the list's foot. On the folded Duo, Start a session is in the rail. */
+@media (max-width: 599px) {
+  #sessions-view-btn { display: none; }
+  #sessions-views:has(#sessions-view-picker) { margin: 0; min-height: 0; }
+  #sessions-view-menu.from-bar { position: fixed; top: calc(var(--safe-top) + 52px); left: calc(var(--safe-left) + var(--gutter)); z-index: 60; }
+  html.short-screen #sessions-view-menu.from-bar { left: var(--gutter); }
+}
+#section-btn.is-switch .caret { display: inline-block !important; }
+html.short-screen #section-btn.is-switch { cursor: pointer; }
+html.short-screen .sx-start-session { display: none; }
+.sx-search.sx-sort-in { position: relative; display: flex; align-items: center; }
+.sx-search.sx-sort-in #sessions-q { padding-right: 118px; }
+.sx-search.sx-sort-in #sessions-sort {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%); height: 36px; min-height: 36px; max-width: 112px;
+  border: 0; background-color: transparent; box-shadow: none; color: var(--sub); font-weight: 600; padding-left: 8px;
+}
+.sx-search.sx-sort-in .cx-clear:not(.hidden) { position: absolute; right: 118px; top: 50%; transform: translateY(-50%); }
+.sx-search.sx-sort-in:has(.cx-clear:not(.hidden)) #sessions-q { padding-right: 176px; }
+.sx-lfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 12px 4px; }
+.sx-lfoot .sx-quiet { flex: 1 1 12rem; margin: 0; }
+.sx-lfoot:not(:has(> :not([hidden]):not(.hidden))) { display: none; }
+@media (any-pointer: coarse) { .sx-search.sx-sort-in #sessions-sort { height: 44px; min-height: 44px; } }
+
+/* ── 7.0.110 items 4 and 5A: rows say their state at the start of line two; titles take two lines ───────────────────
+   The stripe is gone (sx-r-edge is not drawn). The state is a shape and a word at the line's start, in the rail's own
+   colours: run, a filled green dot that breathes (still under Reduce Motion); need, a filled accent dot in a ring;
+   fail, a filled red dot in a ring; idle, a hollow ring in grey. The word is bold in the same colour, except idle. */
+.sx-r-edge { display: none; }
+.sx-r.full .sx-r-title { grid-column: 1 / -1; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-wrap: pretty; }
+.sx-st { flex: none; width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; }
+.sx-st.run { background: var(--run-green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--run-green) 22%, transparent); }
+.sx-st.need { background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent); }
+.sx-st.fail { background: var(--hot); box-shadow: 0 0 0 3px color-mix(in srgb, var(--hot) 24%, transparent); }
+.sx-st.idle { border: 1.5px solid var(--tertiary); }
+.sx-st-w { font-weight: 600; }
+.sx-st-w.run { color: var(--run-green); }
+.sx-st-w.need { color: var(--accent); }
+.sx-st-w.fail { color: var(--hot); }
+.sx-st-w.idle { font-weight: 500; color: var(--sub); }
+@media (prefers-reduced-motion: no-preference) {
+  .sx-st.run { animation: sx-st-breathe 2s ease-in-out infinite; }
+}
+@keyframes sx-st-breathe { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--run-green) 10%, transparent); } }

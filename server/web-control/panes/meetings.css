@@ -25,7 +25,10 @@
 /* 6.99.30 (design QA): a day with nothing to open read at 2.35:1 at 38% ink; the secondary colour keeps it quiet and
    readable. */
 .mt-day:disabled .mt-dnum { color: var(--sub); }
-.mt-day:not(:disabled):hover { background: var(--qopen); }
+/* 7.0.110 audit A2: hover only where a pointer hovers. */
+@media (hover: hover) and (pointer: fine) {
+  .mt-day:not(:disabled):hover { background: var(--qopen); }
+}
 /* F1 (Miles 2026-11-14 08:20, "a better indicator of when a certain date is selected ... more of a dark accent"): the
    picked day is filled with the primary button's colours (.btn.primary: --accent, --on-accent), in both themes and at
    every width. Before it was an 18 % tint, hard to tell from today's ring. Number on the fill: 5.25:1 light, 9.18:1

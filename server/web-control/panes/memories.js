@@ -1714,6 +1714,18 @@
     var m = S.modal; if (!m) return;
     if (m.kind === 'merge' && S.merge && (S.merge.phase === 'preview' || S.merge.phase === 'loading')) { var pend = S.merge; S.merge = null; if (pend.resolve) pend.resolve(false); W.toast('Nothing was changed.'); }
     if (m.kind === 'steward') S.steward.serial++;   // supersedes the read in flight; the next open starts its own (stewardLoad)
+    // 7.0.110 audit A1: the sheet fades out over 150 ms instead of a cut. A copy of what was on screen fades while the
+    // real one is gone at once: it has no ids, takes no taps or focus, and is removed when the fade ends.
+    try {
+      var bd = document.querySelector && document.querySelector('.mm-backdrop');
+      if (bd && bd.cloneNode && document.body && document.body.appendChild) {
+        var ghost = bd.cloneNode(true);
+        ghost.classList.remove('mm-enter'); ghost.classList.add('mm-leaving'); ghost.setAttribute('inert', ''); ghost.setAttribute('aria-hidden', 'true');
+        Array.prototype.forEach.call(ghost.querySelectorAll('[id]'), function (n) { n.removeAttribute('id'); });
+        document.body.appendChild(ghost);
+        setTimeout(function () { if (ghost.remove) ghost.remove(); }, 160);
+      }
+    } catch (_e) { /* the plain cut */ }
     S.modal = null; paintModal(); if (m.opener && m.opener.focus) { try { m.opener.focus({ preventScroll: true }); } catch (_e) {} }
   }
   function modalHtml() {
