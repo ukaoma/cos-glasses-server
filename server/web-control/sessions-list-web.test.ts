@@ -64,7 +64,7 @@ function kit(o: { rows?: Row[]; older?: Row[]; held?: Array<{ provider: string; 
     localStorage: o.store ? { getItem: (k: string) => (k in o.store! ? o.store![k] : null), setItem: (k: string, v: string) => { o.store![k] = String(v) }, removeItem: (k: string) => { delete o.store![k] } } : null,
   }
   // eslint-disable-next-line no-new-func
-  const k = new Function('deps', `with (deps) {\n${SRC}\nreturn { pinSet: sxPinnedSet, pinOpen: sxPinnedOpen, row: sxRow, group: sxGroupFor, all: sxAllRows, html: sxListHtml, rest: sxListAtRest, SXL, quiet: sxQuietLine, older: sxLoadOlder, held: sxHeldKeys, words: sxRowWords, GROUPS: SX_GROUPS, live: sxLiveRow, anchor: sxAnchor, restore: sxRestoreAnchor };\n}`)(deps)
+  const k = new Function('deps', `with (deps) {\n${SRC}\nreturn { pinSet: sxPinnedSet, pinOpen: sxPinnedOpen, row: sxRow, group: sxGroupFor, all: sxAllRows, html: sxListHtml, rest: sxListAtRest, SXL, quiet: sxQuietLine, older: sxLoadOlder, held: sxHeldKeys, words: sxRowWords, GROUPS: SX_GROUPS, live: sxLiveRow, anchor: sxAnchor, restore: sxRestoreAnchor, drawStart: sxDrawStart, drawSeed: sxDrawSeed };\n}`)(deps)
   if (o.older) k.SXL.older = o.older.map(r => ({ ...r, form: 'short' }))
   return { k, SX, timers, later: (ms: number) => { now += ms }, setActive: (a: any) => { active = a }, renders: () => renders, apiCalls }
 }
@@ -241,6 +241,33 @@ describe('a row: its words, and names as text only', () => {
     const html = kit().k.row(row('a', H), { match: 'semantic', snippet: 'found words' }, {})
     expect(html).toContain('<span class="sx-tag">Meaning</span>')
     expect(html).toContain('<span class="sx-r-snip">found words</span>')
+  })
+  it('7.0.112 (Codex re-review): a full render stamps each row with the HTML it was drawn from, the same HTML the next unchanged live update makes', () => {
+    const rows = [row('r', 2 * H, { agent_state: 'running', running_active: true }), row('t', 1 * H), row('y', 22 * H), row('w', 5 * D, { agent_state: 'waiting', waiting_kind: 'question' })]
+    const { k } = kit({ rows })
+    expect(k.drawStart()).toBe(true)
+    const html = k.html()
+    // The rows as the browser makes them from that HTML: each top-level row, then the button inside it, by data-session.
+    const els = [...html.matchAll(/data-session="([^"]+)"/g)].map(m => ({ key: m[1]!.replace(/&amp;/g, '&'), getAttribute() { return this.key } } as any))
+    k.drawSeed({ querySelectorAll: () => els })
+    const firstOf = (key: string) => els.find(e => e.key === key)
+    for (const s of rows) {
+      const key = 'claude|' + s.session_id
+      expect(firstOf(key)!.__liveHtml, key + ': stamped with what it was drawn from').toBe(k.live(s, {}).html)
+      expect(els.filter(e => e.key === key)[1]?.__liveHtml, key + ': the button inside is not').toBeUndefined()
+    }
+    // A compact row (an unfolded older group) is stamped the same way.
+    const c = kit({ rows: [row('t', H)], older: [row('o2', 20 * D)] })
+    c.k.SXL.open.month = true
+    c.k.drawStart()
+    const ch = c.k.html()
+    const cels = [...ch.matchAll(/data-session="([^"]+)"/g)].map(m => ({ key: m[1]!, getAttribute() { return this.key } } as any))
+    c.k.drawSeed({ querySelectorAll: () => cels })
+    expect(String(cels.find(e => e.key === 'claude|o2')!.__liveHtml)).toMatch(/^<div class="sx-r compact" data-session="claude\|o2">.*<\/div>$/)
+    // Outside a render nothing is recorded: a later seed stamps nothing.
+    k.html(); const later = [{ key: 'claude|t', getAttribute() { return this.key } } as any]
+    k.drawSeed({ querySelectorAll: () => later })
+    expect(later[0].__liveHtml).toBeUndefined()
   })
   it('7.0.111 (Codex #6): a Working row draws the same HTML at any moment, so a live update with nothing new keeps its node', () => {
     const { k, later } = kit()

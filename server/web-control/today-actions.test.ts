@@ -149,6 +149,8 @@ interface Opts {
   // 7.0.111: the page's localStorage (the sheet's stored height) and the 600 px media query (true: the side sheet)
   local?: Map<string, string>
   wide?: boolean
+  // 7.0.112: a 600 px query he can fold and unfold: set .wide, then call each of .fns (the 'change' listeners)
+  media?: { wide: boolean; fns: Array<() => void> }
 }
 function load(o: Opts = {}) {
   const els: Record<string, El> = {}
@@ -239,6 +241,7 @@ function load(o: Opts = {}) {
   const win: any = { COSWeb: W, addEventListener: (t: string, fn: () => void) => { winListeners[t] = fn }, removeEventListener: (t: string, fn: () => void) => { if (winListeners[t] === fn) delete winListeners[t] }, visualViewport,
     ...(o.local ? { localStorage: { getItem: (k: string) => o.local!.get(k) ?? null, setItem: (k: string, v: string) => { o.local!.set(k, String(v)) } } } : {}),
     ...(o.wide !== undefined ? { matchMedia: (q: string) => ({ matches: q === '(min-width: 600px)' ? !!o.wide : false, addEventListener() {} }) } : {}),
+    ...(o.media ? { matchMedia: (q: string) => ({ get matches() { return q === '(min-width: 600px)' ? o.media!.wide : false }, addEventListener: (t: string, fn: () => void) => { if (t === 'change' && q === '(min-width: 600px)') o.media!.fns.push(fn) } }) } : {}),
     ...(o.vv ? { innerHeight: o.innerHeight ?? 1000, requestAnimationFrame: (fn: () => void) => { frames.push(fn); return frames.length }, cancelAnimationFrame: (n: number) => { frames[n - 1] = () => {} } } : {}) }
   // app.js's own viewport reading and a breadcrumb recorder (6.99.30).
   const vf = realViewportFit(win, document)
@@ -6055,7 +6058,8 @@ describe('7.0.111: the sheet at Full is a Sessions surface on open and on restor
     const h = at({ wide: true })
     h.ta.open('run', KEY, h.opener())
     await flush()
-    expect(h.els['ta-grip']!.hidden, 'no grip on the side sheet').toBe(true)
+    // 7.0.112: the stylesheet hides it (the 600 px rule); this file never caches a hidden grip.
+    expect(h.els['ta-grip']!.hidden, 'never hidden by script').toBe(false)
     expect([h.els['ta-back']!.hidden, h.history.pushes]).toEqual([true, 1])
     h.ta._dock.set('full')
     expect([h.els['ta-back']!.hidden, h.history.pushes], 'nothing lifts where the heights do not exist').toEqual([true, 1])
@@ -6075,9 +6079,47 @@ describe('7.0.111: the sheet at Full is a Sessions surface on open and on restor
     expect(CSS).toContain(".ta-layer[data-dock='full'] .ta-sheet { height: calc(100% - var(--safe-top) - 8px); max-height: none; }")
     expect(CSS, 'the drag preview is the finger’s').toContain('.ta-layer.ta-dragging .ta-sheet { max-height: none; min-height: 0; animation: none; transition: none; }')
     expect(CSS).toContain("@media (min-width: 600px) { .ta-layer[data-dock] .ta-sheet { height: auto; min-height: 0; } button.ta-grip { display: none; } }")
-    expect(CSS).toContain('.ta-layer.ta-kb button.ta-grip, button.ta-grip[hidden] { display: none; }')
+    expect(CSS).toContain('.ta-layer.ta-kb button.ta-grip { display: none; }')
+    // 7.0.112: those two (600 px and the keyboard) are the only rules that hide the grip, so a fold shows it at once.
+    expect(CSS.match(/[^{};\n]*ta-grip[^{]*\{[^}]*display: none/g)!.map(r => r.trim())).toEqual(['.ta-grip { display: none', '.ta-layer.ta-kb .ta-grip { display: none',
+      'button.ta-grip { display: none', '.ta-layer.ta-kb button.ta-grip { display: none'])   // the 600 px block twice, the keyboard twice
+    expect(TA, 'no script writes the grip\'s visibility').not.toMatch(/g\.hidden\s*=|ta-grip'\)\.hidden\s*=/)
   })
 
+  it('7.0.112 (re-review blocker): built on the open Duo, then folded (and back): the grip is not hidden, and a stored Full becomes the Sessions surface on the fold', async () => {
+    const media = { wide: true, fns: [] as Array<() => void> }
+    const fold = (wide: boolean) => { media.wide = wide; media.fns.forEach(fn => fn()) }
+    const h = at({ media })
+    h.ta.open('run', KEY, h.opener())
+    await flush()
+    const L = h.document.appended as El
+    expect([h.els['ta-grip']!.hidden, h.els['ta-back']!.hidden, h.history.pushes], 'open Duo: one height, no lift').toEqual([false, true, 1])
+    expect(media.fns, 'the sheet listens for the fold once').toHaveLength(1)
+    fold(false)
+    expect([h.els['ta-grip']!.hidden, L.getAttribute('data-dock')], 'folded: the grip shows, at the stored Full').toEqual([false, 'full'])
+    expect([h.els['ta-back']!.hidden, h.history.pushes, h.ta._state.depth], 'and Full is the Sessions surface').toEqual([false, 2, 2])
+    fold(true)
+    expect([h.els['ta-back']!.hidden, h.history.pushes], 'unfolding changes nothing under him').toEqual([false, 2])
+    fold(false)
+    expect(h.history.pushes, 'folding again adds no entry').toBe(2)
+    // Built wide, closed, folded, opened again: still not hidden.
+    h.tap('close'); h.runTimers()
+    fold(true)
+    h.ta.open('meeting', 'Surcharging Push', h.opener())
+    expect(h.ta._state.open, 'open Duo at a stored Full: the suggestions show').toMatchObject({ kind: 'meeting' })
+    fold(false)
+    expect([h.els['ta-grip']!.hidden, h.ta._state.open?.kind, (h.history.state as any).kind], 'folded: the list, in the same entry').toEqual([false, 'pet', 'pet'])
+  })
+  it('7.0.112: at a stored Middle a fold or unfold changes nothing but the drawing', async () => {
+    const media = { wide: false, fns: [] as Array<() => void> }
+    const h = at({ media, local: new Map([['cos.taDock', 'middle']]) })
+    h.ta.open('run', KEY, h.opener())
+    await flush()
+    const before = [h.history.pushes, h.history.replaces, h.els['ta-back']!.hidden]
+    media.wide = true; media.fns.forEach(fn => fn()); media.wide = false; media.fns.forEach(fn => fn())
+    expect([h.history.pushes, h.history.replaces, h.els['ta-back']!.hidden]).toEqual(before)
+    expect((h.document.appended as El).getAttribute('data-dock')).toBe('middle')
+  })
   it('#7 closing with the keyboard up keeps the keyboard layout until the fade ends; the viewport listeners stop at once', async () => {
     const h = load({ data: { sessions: [ROW], working: [ROW] }, routes: ROUTES, vv: { height: 1000 }, innerHeight: 1000 })
     h.ta.open('run', KEY, h.opener())

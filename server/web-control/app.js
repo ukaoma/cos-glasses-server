@@ -94,26 +94,46 @@
   // cut at the start, such as 'reminder>') loses everything up to that block's close, or all of it; stray tags and a tag
   // cut at the very end go. Never the person's own words in a user_query.
   var HARNESS_TAGS = 'system-reminder|relevant-memories|task-notification|cache-health|daily-bulletin|cos-alarms|device-handoff|memory-stored|local-command-stdout|local-command-stderr|command-name|command-message|command-args';
-  // 7.0.111 (Codex 7.0.110 #4): blocks are matched by their own tag, nested or not. One pass over the tags keeps a stack:
-  // words show only outside every block; a close ends the innermost open block of ITS tag (and any opened inside it); a
-  // close of a tag that is not open is a stray and goes; a block still open at the end takes the rest with it. A line cut
-  // inside a block ('reminder>') starts with that block open, so its words go up to ITS close, never an inner one's.
+  // 7.0.111 (Codex 7.0.110 #4) and 7.0.112 (Codex re-review): blocks are matched by their own tag, nested or not, and a
+  // note clipped anywhere never shows words from inside a block. Two rules, both on the side of hiding:
+  // - A close that matches no opening tag in the line means the line began inside that block (it was clipped there), so
+  //   everything before the LAST such close goes. So does a line that starts with the end of a tag's name ('eminder>',
+  //   'on>', '</command-name>'): it began inside a block; with no unmatched close after it, all of it goes.
+  // - After that, one pass with a stack of open tags: words show only outside every block, a close ends the innermost
+  //   open block of its own tag, and a block still open at the end (its close clipped off) takes the rest with it.
+  // A line clipped inside a block that shows no tag at all cannot be told from ordinary words, and is shown.
   var HARNESS_TAG = new RegExp('<(\\/?)(' + HARNESS_TAGS + ')\\b[^>]*>', 'gi');
-  var HARNESS_TAIL_WORDS = HARNESS_TAGS.split('|').map(function (tag) { return tag.replace(/^(?:[a-z_]+-)+/, ''); });
-  var HARNESS_CUT_START = new RegExp('^\\s*(?:<\\/?)?[a-z_-]*(' + HARNESS_TAIL_WORDS.filter(function (w, i, a) { return a.indexOf(w) === i; }).join('|') + ')>', 'i');
+  var HARNESS_TAG_LIST = HARNESS_TAGS.split('|');
+  var HARNESS_LEAD = /^\s*(<\/?)?([a-z_-]*)>/i;
+  /** The length of a leading tag fragment (the end of a harness tag's name and its '>'), or 0. A whole opening tag is not one. */
+  function harnessLead(t) {
+    var m = HARNESS_LEAD.exec(t);
+    if (!m) return 0;
+    var name = m[2].toLowerCase();
+    if (m[1] === '<') return 0;   // a whole opening tag ('<system-reminder>'), or not a harness tag at all
+    if (m[1] === '</') return HARNESS_TAG_LIST.indexOf(name) >= 0 ? m[0].length : 0;
+    return name && HARNESS_TAG_LIST.some(function (tag) { return tag.slice(-name.length) === name; }) ? m[0].length : 0;
+  }
   function harnessStrip(text) {
     var t = String(text == null ? '' : text);
     if (t.indexOf('>') < 0 && t.indexOf('<') < 0) return t;
-    var open = [], out = '', at = 0, m;
-    var cut = HARNESS_CUT_START.exec(t);
-    if (cut) {
-      // The tag this cut belongs to: the one whose last word it ends with (each tag's last word is its own).
-      // A whole closing tag there ('</system-reminder> ...') ends the block at once: what follows it shows.
-      var word = cut[1].toLowerCase(), tag = HARNESS_TAGS.split('|')[HARNESS_TAIL_WORDS.indexOf(word)];
-      if (!/<\//.test(cut[0])) open.push(tag);
-      at = cut[0].length;
+    var lead = harnessLead(t), from = lead, stack = [], m;
+    // Rule one: the clipped prefix, through the last close that matches nothing opened in the line.
+    HARNESS_TAG.lastIndex = lead;
+    while ((m = HARNESS_TAG.exec(t))) {
+      var tag = m[2].toLowerCase();
+      if (!m[1]) { stack.push(tag); continue; }
+      var j = stack.lastIndexOf(tag);
+      if (j >= 0) stack.length = j; else { from = m.index + m[0].length; stack.length = 0; }
     }
-    HARNESS_TAG.lastIndex = at;
+    if (lead && from === lead) return '';   // began inside a block that never closes in the line
+    // A close cut off at the very end ('... words </system-re…') with nothing open before it closes a block that began
+    // before the line: it is the last unmatched close, so all of it goes.
+    var cutClose = /<\/([a-z][a-z_-]*)?…?\s*$/i.exec(t);
+    if (cutClose && cutClose.index >= from && !stack.length && (!cutClose[1] || HARNESS_TAG_LIST.some(function (tg) { return tg.indexOf(cutClose[1].toLowerCase()) === 0; }))) return '';
+    // Rule two: the rest, block by block.
+    var open = [], out = '', at = from;
+    HARNESS_TAG.lastIndex = from;
     while ((m = HARNESS_TAG.exec(t))) {
       if (!open.length) out += t.slice(at, m.index);
       at = m.index + m[0].length;
@@ -125,9 +145,9 @@
     }
     if (!open.length) out += t.slice(at);
     t = out;
-    // A tag cut at the very end ('... <system-remi…'): only when what is left is the start of one of these tags.
-    var tail = /<\/?([a-z][a-z_-]*)…?\s*$/i.exec(t);
-    if (tail && HARNESS_TAGS.split('|').some(function (tg) { return tg.indexOf(tail[1].toLowerCase()) === 0; })) t = t.slice(0, tail.index);
+    // A tag cut at the very end ('... <system-remi…', '... <…'): only when what is left starts one of these tags.
+    var tail = /<\/?([a-z][a-z_-]*)?…?\s*$/i.exec(t);
+    if (tail && (!tail[1] || HARNESS_TAG_LIST.some(function (tg) { return tg.indexOf(tail[1].toLowerCase()) === 0; }))) t = t.slice(0, tail.index);
     return t.replace(/\s+/g, ' ').trim();
   }
   // ── END harness text strip ──
@@ -916,13 +936,16 @@
     sxVtCancel();
     if (!can || !row || !row.style) return go('sessions', args);
     var from = location.hash;
-    var own = { key: key, vt: null, done: false, timer: 0, landed: null };
-    // The one cleanup, run once: whichever comes first of the end, a newer tap, or a failure.
+    var own = { key: key, vt: null, done: false, timer: 0, landed: null, resolve: null };
+    // The one cleanup, run once: whichever comes first of the end, a newer tap, or a failure. 7.0.112 (Codex re-review):
+    // an update already running is resolved here too, without naming the reader, so a superseded transition never
+    // leaves the browser waiting on it.
     own.end = function () {
       if (own.done) return;
       own.done = true;
       if (own.landed) window.removeEventListener('hashchange', own.landed);
       if (own.timer) clearTimeout(own.timer);
+      if (own.resolve) { var done = own.resolve; own.resolve = null; done(); }
       if (row.style) row.style.viewTransitionName = '';
       // The first end() always runs while this is the owner (a newer tap ends it before taking over), so the reader's
       // name, if it was set, is this transition's.
@@ -935,17 +958,22 @@
         return new Promise(function (resolve) {
           // Superseded, or the page went elsewhere before the browser ran this: nothing to open.
           if (own.done || location.hash !== from) { own.end(); resolve(); return; }
-          var settled = false;
-          own.landed = function () {
-            if (settled) return; settled = true;
+          own.resolve = resolve;
+          // end() removes the listener and the timer, so neither runs for a transition already ended. The reader takes
+          // the name only when its own address is the one now showing; a hashchange to any other address is not it
+          // landing, and the 400 ms timer then ends the update unnamed.
+          var settle = function (timedOut) {
+            var here = location.hash === hash;
+            if (!here && !timedOut) return;
             window.removeEventListener('hashchange', own.landed); if (own.timer) { clearTimeout(own.timer); own.timer = 0; }
-            // end() removes this listener and its timer, so this never runs for a transition already ended.
-            row.style.viewTransitionName = ''; var rd = $('session-reader'); if (rd && rd.style) rd.style.viewTransitionName = 'sx-open';
-            resolve();
+            row.style.viewTransitionName = '';
+            var rd = $('session-reader'); if (here && rd && rd.style) rd.style.viewTransitionName = 'sx-open';
+            resolve();   // end() may call it again later: a settled promise ignores that
           };
+          own.landed = function () { settle(false); };
           // route() listens to hashchange first (registered at boot), so by the time this runs the reader is drawn.
           window.addEventListener('hashchange', own.landed);
-          own.timer = setTimeout(own.landed, 400);
+          own.timer = setTimeout(function () { settle(true); }, 400);
           go('sessions', args);
         });
       });
@@ -4584,6 +4612,23 @@
   }
   /** Item 4: a row's tone, from its observed state only: run (a turn is live), need (it waits on you), fail, idle. */
   function sxRowTone(st) { return st === 'running' ? 'run' : st === 'waiting' ? 'need' : st === 'error' ? 'fail' : 'idle'; }
+  // 7.0.112 (Codex re-review): a full render records the HTML each row was drawn from (sxDrawn while sxDrawStart is
+  // on), and sxDrawSeed stamps it on the row as __liveHtml, the same mark liveSessionRows compares. So the first live
+  // update after a render that changes nothing (a reconnect poll) keeps the row node, and his press or focus on it.
+  var SXD = null;
+  function sxDrawn(key, html) { if (SXD) SXD[key] = html; return html; }
+  function sxDrawStart() { SXD = {}; return true; }
+  function sxDrawSeed(list) {
+    var drawn = SXD; SXD = null;
+    if (!drawn || !list || !list.querySelectorAll) return;
+    var els = list.querySelectorAll('[data-session]'), seen = {};
+    for (var i = 0; i < els.length; i++) {
+      var k = els[i].getAttribute('data-session');
+      if (seen[k]) continue;   // the row, not the button inside it (liveSessionRows takes the first too)
+      seen[k] = true;
+      if (Object.prototype.hasOwnProperty.call(drawn, k)) els[i].__liveHtml = drawn[k];
+    }
+  }
   function sxRow(s, hit, ambiguous, compact) {
     var key = splitSessionId(s.provider, s.session_id || s.id);
     var r = parseRoute();
@@ -4608,8 +4653,8 @@
       (agent ? '<span class="sx-r-orig">' + esc(agent) + '</span>' : '');
     var more = org && !short && !compact ? '<button type="button" class="sx-r-more" data-sx="row-menu" data-key="' + id + '" aria-haspopup="menu" aria-expanded="false" aria-label="' + esc('More for ' + title) + '"><span aria-hidden="true">\u2026</span></button>' : '';
     if (compact || short) {
-      return '<div class="sx-r compact' + edge + '" data-session="' + id + '"' + (selected ? ' aria-selected="true"' : '') + '>' +
-        '<button type="button" class="sx-r-open" data-session="' + id + '"' + (selected ? ' aria-selected="true"' : '') + '>' + head + '</button></div>';
+      return sxDrawn(rowKey, '<div class="sx-r compact' + edge + '" data-session="' + id + '"' + (selected ? ' aria-selected="true"' : '') + '>' +
+        '<button type="button" class="sx-r-open" data-session="' + id + '"' + (selected ? ' aria-selected="true"' : '') + '>' + head + '</button></div>');
     }
     var words = sxRowWords(s, st, key);
     var opened = toDate(s.created);
@@ -4629,11 +4674,11 @@
     var match = hit ? (hit.match === 'both' ? 'Keyword and meaning' : hit.match === 'semantic' ? 'Meaning' : 'Keyword') : '';
     // An instant title hit's snippet is the title itself; it says nothing twice.
     var snippet = hit && hit.snippet ? plain(hit.snippet).replace(/\s+/g, ' ').trim() : '';
-    return '<div class="sx-r full' + edge + '" data-session="' + id + '" data-tone="' + tone + '"' + (selected ? ' aria-selected="true"' : '') + '>' +
+    return sxDrawn(rowKey, '<div class="sx-r full' + edge + '" data-session="' + id + '" data-tone="' + tone + '"' + (selected ? ' aria-selected="true"' : '') + '>' +
       '<button type="button" class="sx-r-open" data-session="' + id + '"' + (selected ? ' aria-selected="true"' : '') + '>' + head +
         '<span class="sx-r-sub"><span class="sx-st ' + tone + '" aria-hidden="true"></span>' + sxGlyph(key.provider) + (line ? '<span class="t">' + lineHtml + '</span>' : '') + (match ? '<span class="sx-tag">' + match + '</span>' : '') + '</span>' +
         (snippet && snippet !== title ? '<span class="sx-r-snip">' + esc(snippet) + '</span>' : '') +
-      '</button>' + more + '</div>';
+      '</button>' + more + '</div>');
   }
 
   // Groups, top to bottom; a session shows once. Needs you is what Today's needsModel counts for a session: waiting, or
@@ -5126,7 +5171,9 @@
     // A field in the list being typed in (New folder, a rename) is never drawn over; the list waits for it.
     if (!sxQueryActive() && typeof sxEditing === 'function' && sxEditing()) { sxRegroupLater(); return; }
     var col = $('sessions-list-col'), at = sxQueryActive() ? null : sxAnchor(col);
+    var seed = typeof sxDrawStart === 'function' && sxDrawStart();
     list.innerHTML = sxQueryActive() ? sxSearchHtml() : sxListHtml();
+    if (seed) sxDrawSeed(list);
     if (typeof sxStPhase === 'function') sxStPhase(list);
     sxRestoreAnchor(col, at);
   }

@@ -260,4 +260,4 @@ button.ta-grip:focus-visible { outline: 2px solid var(--accent); outline-offset:
    button.ta-grip above outranks the plain .ta-grip rule in the 600 px block, so this one names the button). */
 @media (min-width: 600px) { .ta-layer[data-dock] .ta-sheet { height: auto; min-height: 0; } button.ta-grip { display: none; } }
 .ta-layer.ta-kb[data-dock] .ta-sheet { height: auto; min-height: 0; }
-.ta-layer.ta-kb button.ta-grip, button.ta-grip[hidden] { display: none; }
+.ta-layer.ta-kb button.ta-grip { display: none; }

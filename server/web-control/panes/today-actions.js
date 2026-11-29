@@ -149,6 +149,7 @@
       current: dockShown, measure: dockMeasure, fullPx: dockFullPx, set: dockSet,
       begin: function () { layer.classList.add('ta-dragging'); }, end: function () { layer.classList.remove('ta-dragging'); } });
     dockPaint();
+    dockWatch();
     layer.addEventListener('focusin', onFocusIn);
     // Focus leaving a field (the keyboard's Hide key, a tap outside) refits on the next frame, once it has moved.
     layer.addEventListener('focusout', function () { fit(); });
@@ -602,15 +603,28 @@
   // 7.0.111 (Codex 7.0.110 #2): the three heights exist only on the bottom sheet (under 600 px wide). From 600 px the
   // sheet is the full-height side sheet (the open Duo, tablets, desktop): Focus, Middle and Full would all draw the same,
   // so there the grip is hidden, the stored height is kept for the folded phone, and the sheet acts as Middle.
-  function dockable() { return !(window.matchMedia && window.matchMedia('(min-width: 600px)').matches); }
+  // 7.0.112 (Codex re-review, blocker): the grip's visibility is the stylesheet's alone (the 600 px rule), never a
+  // property this file caches, so a sheet built on the open Duo shows its grip the moment the Duo folds. dockable() is
+  // read live each time; dockBreakpoint brings the stored height's behaviour along on a fold or an unfold.
+  var DOCK_MQ = '(min-width: 600px)';
+  function dockable() { return !(window.matchMedia && window.matchMedia(DOCK_MQ).matches); }
   function dockFullOn() { return dockShown() === 'full' && dockable(); }
   function dockPaint() {
     if (!layer || !layer.setAttribute) return;
     var h = dockShown();
     if (layer.getAttribute('data-dock') !== h) layer.setAttribute('data-dock', h);
     var g = $('ta-grip');
-    if (g) { var off = !dockable(); if (g.hidden !== off) g.hidden = off; }
     if (g && g.setAttribute) { g.setAttribute('aria-valuetext', h); g.setAttribute('aria-label', 'Showing ' + DOCK_WORDS[h] + '. Drag, tap or use the arrow keys to change how much of Today the sheet covers'); }
+  }
+  /** A fold or an unfold with the sheet open: the stored height is drawn by the stylesheet at once (data-dock is always
+   *  on the layer, so nothing needs painting), and folding to a stored Full makes the sheet the Sessions surface it is
+   *  at Full (dockFull: a no-op with the sheet closed, on the side sheet, or when it already is). */
+  function dockBreakpoint() {
+    if (dockShown() === 'full') dockFull();
+  }
+  function dockWatch() {
+    var mq = window.matchMedia ? window.matchMedia(DOCK_MQ) : null;
+    if (mq && typeof mq.addEventListener === 'function') mq.addEventListener('change', dockBreakpoint);
   }
   function dockSet(h) {
     if (DOCK_H.indexOf(h) < 0) return;

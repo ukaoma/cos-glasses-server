@@ -1,3 +1,17 @@
+## 7.0.112
+
+Fixes from the second review, before it goes on the Mac.
+
+The Today sheet's handle shows as soon as you fold the Duo. Before, a sheet first opened with the Duo open kept its handle hidden after folding, until the page was reloaded. If you left the sheet at full screen, folding the Duo with it open now makes it the Sessions list, as dragging it up does.
+
+Tapping a second session row while the first is still opening no longer leaves the first one's motion hanging, and the motion ends on the session you opened, not on another page shown in between.
+
+COS notes in Messages hide more of the agent's hidden status text when a note was cut off partway through it. Words from inside that text no longer show when the cut falls in the middle of a tag or of nested blocks.
+
+The plan use line in Sessions now reads again when Claude's or Codex's reading is old, even if the line is showing a fresh Cursor reading. Read now also shows when a read has just failed and COS is waiting before it tries again. Opening Usage or pressing Refresh while the line is reading in the background now runs as soon as that read ends, instead of being skipped.
+
+A working session row is kept in place on the first update after the list is drawn, so a press or focus on it holds.
+
 ## 7.0.111
 
 Fixes from the final review of 7.0.110, before it goes on the Mac.

@@ -198,6 +198,59 @@ describe('7.0.110 item 10: the Sessions plan-use line keeps itself current', () 
     expect(t.calls).toEqual([CACHED, BG, BG, REFRESH])
     expect(t.calls.filter(c => c === PLAIN), 'the line itself never asks the route that reads Cursor').toEqual([])
   })
+  it('7.0.112 (Codex re-review): the line is due by Claude\'s and Codex\'s own reading times, never by a fresh Cursor line shown', async () => {
+    const withCursor = (codexAt: number, cursorAt: number) => {
+      const p: any = pane(codexAt, { cursor: 'fresh' })
+      p.lines = p.lines.map((l: any) => l.provider === 'cursor' ? { ...l, state: 'fresh', usedPct: 95, readAt: new Date(cursorAt).toISOString(), resetsAt: RESETS, shortLong: '95% used' } : l)
+      p.closest = 'cursor'
+      return p
+    }
+    const t = load()
+    await t.open(withCursor(T0 - 15 * MIN, T0 - MIN))
+    expect(t.button.textContent, 'Cursor is the line shown').toContain('Cursor 95% used')
+    expect(t.calls, 'Codex is 15 minutes old: read').toEqual([CACHED, BG])
+    const f = load()
+    await f.open(withCursor(T0 - 3 * MIN, T0 - 40 * MIN))
+    expect(f.calls, 'Codex is fresh: nothing, however old Cursor is').toEqual([CACHED])
+    await f.advance(7 * MIN + 1)
+    expect(f.calls, 'and due once Codex passes the floor').toEqual([CACHED, BG])
+    // A provider held after failures waits out its hold: not a reason to read.
+    const held: any = pane(T0 - 3 * MIN)
+    held.lines.push({ ...held.lines[0], provider: 'claude', name: 'Claude', state: 'paused', usedPct: null, readAt: new Date(T0 - 60 * MIN).toISOString(), reason: 'error' })
+    const h = load()
+    await h.open(held)
+    expect(h.calls).toEqual([CACHED])
+  })
+  it('7.0.112 (Codex re-review): a failed probe holds its provider (paused with a reason): Read now shows; a hold with no failure, or Cursor sign-in he declined, does not', async () => {
+    const only = (state: string, reason: string | null) => ({ ...pane(null, { used: null }), closest: null, lines: pane(null, { used: null }).lines.map((l: any) => l.provider === 'codex' ? { ...l, state, reason, readAt: null } : l) })
+    for (const [state, reason, want] of [['paused', 'error', true], ['paused', 'no_limits', true], ['paused', null, false], ['paused', 'keychain_refused', false], ['failed', 'error', true]] as const) {
+      const t = load()
+      await t.open(only(state, reason))
+      if (t.pending()) await t.reply(only(state, reason))   // its own read answers the same
+      expect(t.shownReadNow(), state + ' ' + reason).toBe(want)
+    }
+  })
+  it('7.0.112 (Codex re-review): opening Usage or Refresh while the line\'s own read is out waits for it and then goes, never dropped', async () => {
+    const t = load()
+    await t.open(pane(T0 - 15 * MIN))
+    expect(t.calls).toEqual([CACHED, BG])
+    let opened = false
+    void t.p.open(true); await flush()
+    void t.p.open(false).then(() => { opened = true }); await flush()
+    expect(t.calls, 'nothing beside the read in flight').toEqual([CACHED, BG])
+    await t.reply(pane(T0))
+    expect(t.calls, 'then one explicit read, Refresh winning').toEqual([CACHED, BG, REFRESH])
+    expect(opened, 'its callers wait for that read').toBe(false)
+    await t.reply(pane(T0))
+    expect(opened).toBe(true)
+    // An explicit read in flight is not queued behind: a second explicit one is dropped, as before.
+    const u = load()
+    await u.open(pane(T0 - 3 * MIN))
+    void u.p.open(false); await flush()
+    void u.p.open(true); await flush()
+    await u.reply(pane(T0))
+    expect(u.calls).toEqual([CACHED, PLAIN])
+  })
   it('7.0.111 (Codex #5): a first answer with failed providers and no numbers at all still offers Read now', async () => {
     const failed = (p: any) => ({ ...p, closest: null, lines: p.lines.map((l: any) => l.provider === 'cursor' ? l : { ...l, state: 'failed', usedPct: null, readAt: null, resetsAt: null, shortLong: 'Could not read' }) })
     const t = load()

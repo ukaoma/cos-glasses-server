@@ -161,6 +161,36 @@ describe('B1: the tapped Sessions row grows into its reader (approved 10:05, 10:
     ;(p as any).api.sxOpenTransition(null as any, 'claude|z', ['claude', 'z'])
     expect([r.style.viewTransitionName, p.vts[0]!.skipped, p.gos]).toEqual(['', 1, [['sessions', ['claude', 'z']]]])
   })
+  it('7.0.112 (Codex re-review): a transition superseded after its update started is resolved at once, without naming the reader', async () => {
+    const k = kit(), a = new El('a'), b = new El('b')
+    k.api.sxOpenTransition(a, 'claude|a', ['claude', 'a'])
+    let done = false
+    k.vts[0]!.cb().then(() => { done = true })     // navigated to a; its route has not landed
+    k.api.sxOpenTransition(b, 'claude|b', ['claude', 'b'])
+    await Promise.resolve(); await Promise.resolve()
+    expect(done, 'the browser is not left waiting on it').toBe(true)
+    expect([a.style.viewTransitionName, b.style.viewTransitionName, k.reader.style.viewTransitionName ?? '']).toEqual(['', 'sx-open', ''])
+  })
+  it('7.0.112 (Codex re-review): only the intended reader landing names it; another address is not it, and the timer ends the update unnamed', async () => {
+    const k = kit(), row = new El('row')
+    k.api.sxOpenTransition(row, 'claude|a', ['claude', 'a'])
+    let done = false
+    k.vts[0]!.cb().then(() => { done = true })
+    k.location.hash = '#/today'; k.hashchange()     // some other address showed first
+    await Promise.resolve()
+    expect([done, k.reader.style.viewTransitionName ?? '', k.listeners.hashchange!.length], 'still waiting for its own').toEqual([false, '', 1])
+    k.location.hash = '#/sessions/claude/a'; k.hashchange()
+    await Promise.resolve()
+    expect([done, k.reader.style.viewTransitionName, row.style.viewTransitionName], 'its reader landed').toEqual([true, 'sx-open', ''])
+    const t = kit(), r2 = new El('r2')
+    t.api.sxOpenTransition(r2, 'claude|a', ['claude', 'a'])
+    let d2 = false
+    t.vts[0]!.cb().then(() => { d2 = true })
+    t.location.hash = '#/today'; t.hashchange()
+    t.timers.forEach(f => f())                        // 400 ms and its reader never showed
+    await Promise.resolve()
+    expect([d2, t.reader.style.viewTransitionName ?? '', r2.style.viewTransitionName]).toEqual([true, '', ''])
+  })
   it('only his tap on a row in the list uses it; the snapshot layer lets taps through; nothing plays under Reduce Motion', () => {
     expect(APP).toContain("if (t.closest && t.closest('#sessions-list') && typeof sxOpenTransition === 'function') return sxOpenTransition(")
     expect(APP.match(/sxOpenTransition\(/g), 'the definition and the one caller').toHaveLength(2)
@@ -332,7 +362,7 @@ describe('7.0.111: the Working dot\'s phase lives on the node, so an unchanged r
     expect(next.dots[0]!.style.animationDelay, 'a phase once set is kept').toBe('-950ms')
   })
   it('renderSessionGroups phases the dots of the list it draws', () => {
-    expect(fn('renderSessionGroups')).toContain("list.innerHTML = sxQueryActive() ? sxSearchHtml() : sxListHtml();\n    if (typeof sxStPhase === 'function') sxStPhase(list);")
+    expect(fn('renderSessionGroups')).toContain("list.innerHTML = sxQueryActive() ? sxSearchHtml() : sxListHtml();\n    if (seed) sxDrawSeed(list);\n    if (typeof sxStPhase === 'function') sxStPhase(list);")
   })
 })
 

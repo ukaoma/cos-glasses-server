@@ -26,6 +26,9 @@
   // every 2.
   var AUTO_MS = 10 * 60000, REFRESH_MS = 2 * 60000;
   var askedAt = 0, refreshedAt = 0, kept = null, lineEl = null, readNowEl = null, watching = false;
+  // 7.0.112 (Codex re-review): the read in flight is the line's own background one (inflightBg); an explicit read asked
+  // meanwhile (opening Usage, Refresh) waits for it and then goes, never dropped (queued: refresh wins, and its callers).
+  var inflightBg = false, queued = null;
   function scheduleExpiry() {
     if (!window.setTimeout) return;
     window.clearTimeout(expiryTimer);
@@ -269,9 +272,30 @@
   // (cursor-plan.ts), so with Cursor's plan read on, Claude and Codex still keep themselves current and Cursor shows its
   // last reading.
   var BACKGROUND = '?background=1';
-  // A provider whose read failed is a reason to offer Read now, even before any reading has numbers.
+  // A provider whose read failed is a reason to offer Read now, even before any reading has numbers. 7.0.112 (Codex
+  // re-review): a failed probe holds its provider at once (plan-pane.ts: state 'paused' with the failure in `reason`), so
+  // that counts as failed too; a hold with no failure (the breaker's own wait) and Cursor's sign-in he declined do not.
+  function failedLine(l) {
+    if (!l) return false;
+    if (l.state === 'failed') return true;
+    return l.state === 'paused' && !!l.reason && l.reason !== 'keychain_refused';
+  }
   function providerFailed(p) {
-    return !!(p && Array.isArray(p.lines) && p.lines.some(function (l) { return l && l.state === 'failed'; }));
+    return !!(p && Array.isArray(p.lines) && p.lines.some(failedLine));
+  }
+  // 7.0.112 (Codex re-review): the line's own read refreshes Claude and Codex, so it is due by THEIR reading times, the
+  // oldest of them, never by the line shown (a fresh Cursor reading there must not hold back a stale Codex one). A
+  // provider held (paused) or off (no_plan) waits out its hold. Null: nothing it could read is due; 0: one was never read.
+  var BG_PROVIDERS = ['claude', 'codex'];
+  function bgOldest() {
+    if (!passive || !Array.isArray(passive.lines)) return 0;
+    var at = null;
+    passive.lines.forEach(function (l) {
+      if (!l || BG_PROVIDERS.indexOf(l.provider) < 0 || l.state === 'paused' || l.state === 'no_plan') return;
+      var t = Date.parse(l.readAt); t = t > 0 ? t : 0;
+      if (at === null || t < at) at = t;
+    });
+    return at;
   }
   function numeric(l) { return !!l && (l.state === 'fresh' || l.state === 'older') && Number.isFinite(l.usedPct); }
   // The line it shows: the closest to its limit. When no row has numbers (a failed read holds the provider and its row
@@ -292,19 +316,21 @@
   function readNowWanted(s, nowMs) {
     var l = s.line;
     if (!l) return failedRead(s, nowMs) || providerFailed(passive);
-    if (l.state === 'paused' || l.state === 'limit' || l.state === 'no_plan') return false;   // a hold or a limit is current
+    if (l.state === 'paused') return failedLine(l);   // a hold is current, unless a failed read put it there
+    if (l.state === 'limit' || l.state === 'no_plan') return false;   // a limit is current
     return failedRead(s, nowMs) || l.state === 'not_read' || l.state === 'failed' || (numeric(l) && ageOf(l, nowMs) > FRESH_MS);
   }
   function readNowLocked(nowMs) { return S.loading || pendingPassive || nowMs - refreshedAt < REFRESH_MS; }
   // Never beside another read: read() returns while one is in flight, and the cache-only read is waited for here.
   function autoDue(nowMs) {
     if (!onScreen() || pendingPassive || nowMs - askedAt < AUTO_MS) return false;
-    return ageOf(shown(nowMs).line, nowMs) > AUTO_MS;
+    var oldest = bgOldest();
+    return oldest !== null && nowMs - oldest > AUTO_MS;
   }
   function autoTimes(nowMs) {
     if (!onScreen()) return [];
-    var s = shown(nowMs), at = Date.parse(s.line && s.line.readAt), out = [refreshedAt + REFRESH_MS];
-    out.push(Math.max(askedAt + AUTO_MS, at > 0 ? at + AUTO_MS + 1 : 0));
+    var s = shown(nowMs), at = Date.parse(s.line && s.line.readAt), out = [refreshedAt + REFRESH_MS], oldest = bgOldest();
+    if (oldest !== null) out.push(Math.max(askedAt + AUTO_MS, oldest > 0 ? oldest + AUTO_MS + 1 : 0));
     if (at > 0) out.push(at + FRESH_MS + 1);
     return out;
   }
@@ -385,7 +411,13 @@
   // Opening Usage reads only a reading over 10 minutes old (the server's rule); Refresh one over 2.
   // background: the line's own read (never Cursor); the Usage view's open and Refresh read every provider.
   function read(refresh, background) {
-    if (S.loading) return Promise.resolve();
+    if (S.loading) {
+      if (!inflightBg || background) return Promise.resolve();
+      if (!queued) queued = { refresh: false, waiters: [] };
+      queued.refresh = queued.refresh || !!refresh;
+      return new Promise(function (done) { queued.waiters.push(done); });
+    }
+    inflightBg = !!background;
     var el = element();
     if (S.open && el.isConnected) el.style.minHeight = el.getBoundingClientRect().height + 'px';
     askedAt = Date.now(); if (refresh) refreshedAt = askedAt;
@@ -406,6 +438,7 @@
         passive = S.pane; passiveAt = S.error ? 0 : Date.now();
         if (el.style) el.style.minHeight = '';
         paint(); showCompanion(); scheduleExpiry();
+        if (queued) { var q = queued; queued = null; read(q.refresh, false).then(function () { q.waiters.forEach(function (done) { done(); }); }); }
       });
   }
   // The Usage view's box repaints its own content; the ruler is kept as one element and put back at its top.
