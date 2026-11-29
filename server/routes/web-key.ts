@@ -46,6 +46,14 @@ export interface WebKeyRouterDeps {
   enrollments: WebKeyEnrollments
   /** The web path in full: cookie, no token, a socket that is not this Mac (G2TurnProvenance.originOf). */
   isWebRequest: (req: Request) => boolean
+  /**
+   * 7.0.108: a valid Control Web cookie and no X-Cos-Token header, from ANY socket (G2TurnProvenance.originOf's
+   * `origin.webSession`). Used ONLY to choose how a refusal reads: a signed-in browser the route refuses (one on this
+   * Mac, such as Safari or the iOS Simulator; or a phone on a token-only route) gets 403 `approvals_unavailable_here`
+   * (status: 200 `available: false`), never 401. It opens no gate: every check that admits a request still reads
+   * `isWebRequest` or the token. Absent: as 7.0.107.
+   */
+  hasWebSession?: (req: Request) => boolean
   apiToken: () => string
   selfDnsName: () => string | null
   /**
@@ -87,6 +95,9 @@ export interface WebKeyRouterDeps {
 }
 
 export const SIGNER_ORIGIN_REQUIRED = 'signer_origin_required'
+/** 7.0.108: the refusal a signed-in browser on this Mac gets from a phone-approval route (never 401). */
+export const APPROVALS_UNAVAILABLE_HERE = 'approvals_unavailable_here'
+export const APPROVALS_UNAVAILABLE_HERE_COPY = 'Phone approvals are not available in a browser on this Mac. Use your phone.'
 
 export function createWebKeyRouter(deps: WebKeyRouterDeps): Router {
   const router = Router()
@@ -108,6 +119,17 @@ export function createWebKeyRouter(deps: WebKeyRouterDeps): Router {
     res.status(status).json({ ok: false, error, ...extra })
   }
   const by = (req: Request): string => (hasToken(req) ? 'token' : 'web')
+  /**
+   * 7.0.108: asked only where a request was already refused (no token, and not the web path, or a token-only route):
+   * is it a signed-in browser anyway, such as one on this Mac? Then it is told "approvals are not available on this
+   * device", never 401, so Control Web does not read it as signed out. Admits nothing. A check that throws: 401.
+   */
+  const signedInHere = (req: Request): boolean => {
+    if (!deps.hasWebSession) return false
+    try { return deps.hasWebSession(req) === true } catch { return false }
+  }
+  const unavailableHere = (res: Response): void => refuse(res, 403, APPROVALS_UNAVAILABLE_HERE, { reasonCopy: APPROVALS_UNAVAILABLE_HERE_COPY })
+  const statusUnavailableHere = (res: Response): void => void res.json({ ok: true, available: false, reason: APPROVALS_UNAVAILABLE_HERE, reasonCopy: APPROVALS_UNAVAILABLE_HERE_COPY })
   const body = (req: Request): Record<string, unknown> => (req.body && typeof req.body === 'object' ? req.body as Record<string, unknown> : {})
   /** On the 3144 listener, when the deployment can tell (Phase 3). Never throws. */
   const onSigner = (req: Request): boolean => {
@@ -162,7 +184,7 @@ export function createWebKeyRouter(deps: WebKeyRouterDeps): Router {
     if (deps.authority.mode() !== 'authority') {
       // Bootstrap only: COS Control's anchor state, nothing that suggests approvals. Token only:
       // no web page needs it while no phone can enroll. `enabled: false` keeps older Controls hidden.
-      if (!hasToken(req)) return refuse(res, 401, 'unauthorized')
+      if (!hasToken(req)) return signedInHere(req) ? statusUnavailableHere(res) : refuse(res, 401, 'unauthorized')
       await learnSelfName()
       const selfDns = deps.selfDnsName()
       const anchor = registry.anchor()
@@ -180,7 +202,7 @@ export function createWebKeyRouter(deps: WebKeyRouterDeps): Router {
         ...signerFactsField(),
       })
     }
-    if (!hasToken(req) && !web(req)) return refuse(res, 401, 'unauthorized')
+    if (!hasToken(req) && !web(req)) return signedInHere(req) ? statusUnavailableHere(res) : refuse(res, 401, 'unauthorized')
     await learnSelfName()
     const selfDns = deps.selfDnsName()
     res.json({
@@ -206,7 +228,7 @@ export function createWebKeyRouter(deps: WebKeyRouterDeps): Router {
     // Loopback socket, no forwarding headers (a local proxy makes every caller loopback), and the token.
     const addr = normalizeRemoteIp(req.socket?.remoteAddress ?? '')
     if (!addr || !isLoopbackAddress(addr) || hasProxyForwardedHeaders(req.headers)) return refuse(res, 403, 'loopback_required', { reasonCopy: ANCHOR_REGISTRATION_LOOPBACK_COPY })
-    if (!hasToken(req)) return refuse(res, 401, 'token_required')
+    if (!hasToken(req)) return signedInHere(req) ? unavailableHere(res) : refuse(res, 401, 'token_required')
     const b = body(req)
     const result = deps.authority.registry.registerAnchor({ anchorPub: b.anchorPub, statement: b.statement, signature: b.signature }, 'control')
     if (!result.ok) return refuse(res, result.reason === 'registry_write_failed' || result.reason === 'registry_unreadable' ? 503 : result.reason === 'anchor_signature_invalid' ? 403 : 400, result.reason)
@@ -218,7 +240,7 @@ export function createWebKeyRouter(deps: WebKeyRouterDeps): Router {
     if (!deps.activation) { next('router'); return }
     res.set('Cache-Control', 'private, no-store')
     if (!isLoopbackAddress(normalizeRemoteIp(req.socket?.remoteAddress ?? '') ?? '') || hasProxyForwardedHeaders(req.headers)) return refuse(res, 403, 'loopback_required')
-    if (!hasToken(req)) return refuse(res, 401, 'token_required')
+    if (!hasToken(req)) return signedInHere(req) ? unavailableHere(res) : refuse(res, 401, 'token_required')
     next()
   }
   const exactBody = (req: Request, keys: string): boolean => !!req.body && !Array.isArray(req.body) && typeof req.body === 'object' && Object.keys(req.body).sort().join(',') === keys
@@ -269,17 +291,17 @@ export function createWebKeyRouter(deps: WebKeyRouterDeps): Router {
   })
 
   router.get('/web-key/enroll/status', (req, res) => {
-    if (!web(req) && !hasToken(req)) return refuse(res, 401, 'unauthorized')
+    if (!web(req) && !hasToken(req)) return signedInHere(req) ? unavailableHere(res) : refuse(res, 401, 'unauthorized')
     res.json({ ok: true, status: deps.enrollments.status(req.query.enrollId) })
   })
 
   router.get('/web-key/enroll/pending', (req, res) => {
-    if (!hasToken(req)) return refuse(res, 401, 'token_required')
+    if (!hasToken(req)) return signedInHere(req) ? unavailableHere(res) : refuse(res, 401, 'token_required')
     res.json({ ok: true, pending: deps.enrollments.pendingView() })
   })
 
   router.post('/web-key/enroll/approve', (req, res) => {
-    if (!hasToken(req)) return refuse(res, 401, 'token_required')
+    if (!hasToken(req)) return signedInHere(req) ? unavailableHere(res) : refuse(res, 401, 'token_required')
     const b = body(req)
     const result = deps.enrollments.approve(b.enrollId, b.anchorSig, deps.selfDnsName())
     if (!result.ok) return refuse(res, result.reason === 'enroll_unknown' ? 404 : result.reason === 'anchor_signature_invalid' ? 403 : 409, result.reason)
@@ -287,12 +309,12 @@ export function createWebKeyRouter(deps: WebKeyRouterDeps): Router {
   })
 
   router.get('/web-key/keys', (req, res) => {
-    if (!hasToken(req) && !web(req)) return refuse(res, 401, 'unauthorized')
+    if (!hasToken(req) && !web(req)) return signedInHere(req) ? unavailableHere(res) : refuse(res, 401, 'unauthorized')
     res.json({ ok: true, epoch: deps.authority.registry.epoch(), keys: deps.authority.registry.list(deps.selfDnsName()) })
   })
 
   router.post('/web-key/revoke', (req, res) => {
-    if (!hasToken(req) && !web(req)) return refuse(res, 401, 'unauthorized')
+    if (!hasToken(req) && !web(req)) return signedInHere(req) ? unavailableHere(res) : refuse(res, 401, 'unauthorized')
     const b = body(req)
     if (typeof b.kid !== 'string') return refuse(res, 400, 'invalid_request')
     const reason = typeof b.reason === 'string' && b.reason.trim() ? b.reason.trim() : 'revoked'
@@ -301,7 +323,7 @@ export function createWebKeyRouter(deps: WebKeyRouterDeps): Router {
   })
 
   router.post('/web-key/revoke-all', (req, res) => {
-    if (!hasToken(req) && !web(req)) return refuse(res, 401, 'unauthorized')
+    if (!hasToken(req) && !web(req)) return signedInHere(req) ? unavailableHere(res) : refuse(res, 401, 'unauthorized')
     res.json({ ok: true, epoch: deps.authority.registry.revokeAll(by(req)) })
   })
 
@@ -315,7 +337,7 @@ export function createWebKeyRouter(deps: WebKeyRouterDeps): Router {
 
   router.post('/web-key/packets', (req, res) => {
     // A packet is only a request (a receiving session asks Miles to approve one exact action).
-    if (!hasToken(req)) return refuse(res, 401, 'token_required')
+    if (!hasToken(req)) return signedInHere(req) ? unavailableHere(res) : refuse(res, 401, 'token_required')
     // The creating session comes from the request context, never the body (review B4).
     const header = (name: string): string | null => { const v = req.headers[name]; return typeof v === 'string' && v.trim() ? v.trim() : null }
     const created = deps.authority.packets.create(body(req), { provider: header('x-cos-provider'), sessionId: header('x-cos-session-id') })
@@ -324,7 +346,7 @@ export function createWebKeyRouter(deps: WebKeyRouterDeps): Router {
   })
 
   router.get('/web-key/packets', (req, res) => {
-    if (!hasToken(req) && !web(req)) return refuse(res, 401, 'unauthorized')
+    if (!hasToken(req) && !web(req)) return signedInHere(req) ? unavailableHere(res) : refuse(res, 401, 'unauthorized')
     const provider = req.query.provider, sessionId = req.query.sessionId
     if ((provider !== undefined || sessionId !== undefined) && (typeof provider !== 'string' || !['claude', 'codex', 'cursor'].includes(provider) || typeof sessionId !== 'string' || !sessionId || sessionId.length > 128)) return refuse(res, 400, 'invalid_target')
     const packets = deps.authority.packets.list().filter(row => WEB_KEY_ENABLED_APPROVE_ACTIONS.has(row.packet.action)

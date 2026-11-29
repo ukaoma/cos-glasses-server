@@ -1,3 +1,9 @@
+## 7.0.108
+
+A browser on your Mac, such as Safari or the iOS Simulator, stays signed in when you open a session. Phone approvals are not offered there; use your phone to approve. Control Web now checks your sign-in before showing the sign-in screen, so only a real sign-out or an expired sign-in brings it back.
+
+The sign-in code box formats the code as you type, with the hyphen added for you. Lowercase, spaces and a typed or pasted hyphen all work.
+
 ## 7.0.107
 
 Copy session now confirms the clipboard write on the button you tapped. If the browser blocks the copy, the same button offers a retry.

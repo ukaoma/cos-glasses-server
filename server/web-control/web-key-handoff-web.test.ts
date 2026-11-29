@@ -308,6 +308,9 @@ describe('first phone setup, using the real Sessions and Today offer block', () 
     { status: 503, body: { ok: false } }, { status: 401, body: { ok: false } },
     { status: 200, body: { ok: true } }, { status: 200, body: { ok: true, activeKeys: '0' } },
     { status: 200, body: { ok: true, activeKeys: -1 } }, { status: 200, body: { ok: true, activeKeys: 0.5 } },
+    // 7.0.108: a signed-in browser on this Mac. The server's answer, and apiAnswer's for a 401 while still signed in.
+    { status: 200, body: { ok: true, available: false, reason: 'approvals_unavailable_here' } },
+    { status: 403, httpStatus: 401, signedIn: true, body: { ok: false, error: 'unauthorized' } },
   ]) {
     it(`unknown status ${JSON.stringify(response)} does not claim no key and can retry`, async () => {
       let reads = 0

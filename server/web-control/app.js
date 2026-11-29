@@ -395,7 +395,13 @@
       // A request that renewed this browser's sign-in says so (lib/api-auth.ts): `<new expiry> <30-day cap>`.
       var renewedTo = res.headers && typeof res.headers.get === 'function' ? res.headers.get('X-COS-Web-Session') : null;
       if (renewedTo && typeof signinRemember === 'function') { var rt = String(renewedTo).split(' '); signinRemember({ expiresAt: rt[0], renewUntil: rt[1] }); }
-      if (res.status === 401 && path.indexOf('/api/web-session/') !== 0) { showAuth(typeof signinLapsedCopy === 'function' && signedInOnce() ? signinLapsedCopy() : undefined); var gone = new Error('Signed out. Connect this browser again.'); gone.status = 401; throw gone; }
+      if (res.status === 401 && path.indexOf('/api/web-session/') !== 0) {
+        // 7.0.108: a 401 is not a sign-out until the sign-in itself says so (webSignedOut, below).
+        return (typeof webSignedOut === 'function' ? webSignedOut() : Promise.resolve(true)).then(function (out) {
+          if (!out) throw stillSignedInError(path);
+          showAuth(typeof signinLapsedCopy === 'function' && signedInOnce() ? signinLapsedCopy() : undefined); var gone = new Error('Signed out. Connect this browser again.'); gone.status = 401; throw gone;
+        });
+      }
       if (o.responseType === 'blob' && res.ok) return res.blob();
       return res.text().then(function (text) {
         var data = {};
@@ -434,6 +440,30 @@
     });
   }
   var API_READ_TIMEOUT_MS = 20000;
+  // ── BEGIN sign-in recheck (7.0.108) ──
+  // One check for every 401 from a route other than the sign-in's own (api() and apiAnswer()). A refusal is not always a
+  // sign-out: a browser on this Mac (Safari, the iOS Simulator) is signed in, yet the phone-approval routes refuse it.
+  // So ask the sign-in itself. Only "not signed in", a status read that fails, or one that does not parse signs the page
+  // out, exactly as before. 401s that arrive together share one read.
+  var SIGNIN_RECHECK = { p: null, at: 0, ms: 2000 };
+  function webSignedOut() {
+    var now = Date.now();
+    if (SIGNIN_RECHECK.p && now - SIGNIN_RECHECK.at >= 0 && now - SIGNIN_RECHECK.at < SIGNIN_RECHECK.ms) return SIGNIN_RECHECK.p;
+    SIGNIN_RECHECK.at = now;
+    SIGNIN_RECHECK.p = fetch('/api/web-session/status', { method: 'GET', headers: { 'X-COS-Web': '1' }, credentials: 'same-origin', cache: 'no-store' })
+      .then(function (res) { return res && res.ok ? res.json() : null; })
+      .then(function (st) { return !(st && st.authenticated === true); }, function () { return true; });
+    return SIGNIN_RECHECK.p;
+  }
+  var STILL_SIGNED_IN_COPY = 'COS on your Mac did not allow that from this browser. You are still signed in.';
+  var APPROVALS_HERE_COPY = 'Phone approvals are not available in a browser on this Mac. Use your phone.';
+  // The one call fails, quietly and honestly; the page stays. Status 403 so panes that stop on 401 keep going.
+  function stillSignedInError(path) {
+    var err = new Error(String(path || '').indexOf('/api/web-key/') === 0 ? APPROVALS_HERE_COPY : STILL_SIGNED_IN_COPY);
+    err.status = 403; err.code = 'refused_signed_in'; err.signedIn = true;
+    return err;
+  }
+  // ── END sign-in recheck ──
 
   // ── what every request learns about the Mac (6.99.30) ──
   // api() above and apiAnswer() (the Sessions reader's transport) share these; they sit here, between api() and the
@@ -5727,8 +5757,16 @@
       .then(function (res) {
         sxNoteClock(res, sentAt);
         noteServer(true);
-        if (res.status === 401) { showAuth(); throw new Error('Signed out. Connect this browser again.'); }
-        return res.text().then(function (t) { var b = {}; try { b = t ? JSON.parse(t) : {}; } catch (_e) { b = {}; } return { status: res.status, body: b || {} }; });
+        var read = function () { return res.text().then(function (t) { var b = {}; try { b = t ? JSON.parse(t) : {}; } catch (_e) { b = {}; } return b || {}; }); };
+        if (res.status === 401) {
+          // 7.0.108: signed out only when the sign-in says so. Still signed in: a 403 refusal the caller reads (a phone
+          // approval route hides its offer), and the page stays.
+          return (typeof webSignedOut === 'function' && path.indexOf('/api/web-session/') !== 0 ? webSignedOut() : Promise.resolve(true)).then(function (out) {
+            if (out) { showAuth(); throw new Error('Signed out. Connect this browser again.'); }
+            return read().then(function (b) { return { status: 403, httpStatus: 401, signedIn: true, body: b }; });
+          });
+        }
+        return read().then(function (b) { return { status: res.status, body: b }; });
       }, function (err) {
         // A timeout this call asked for stays an abort (its callers say "may have saved"); the rest never reached the Mac.
         if (err && err.name === 'AbortError') throw err;
@@ -10980,7 +11018,29 @@
       var files = kit.dragged(e, zone); if (files) addAskFiles(files);
     });
   });
+  // ── BEGIN sign-in code field (7.0.108) ──
+  // The code box shapes what is typed or pasted into the code as shown, XXXX-XXXX: capitals, a hyphen after every four
+  // characters, nothing else. With or without the hyphen, any case, with spaces: the same code (the server also reads it
+  // that way, normalizeDeviceCode). Never a trailing hyphen, so Backspace always deletes. 14 characters at most, so the
+  // glasses code still reaches the server whole and gets its own answer. The caret stays after the same character.
+  var SIGNIN_CODE_MAX = 14;
+  function signInCodeFormat(raw) {
+    var clean = String(raw == null ? '' : raw).toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, SIGNIN_CODE_MAX);
+    return clean.replace(/(.{4})(?=.)/g, '$1-');
+  }
+  function signInCodeInput(box) {
+    if (!box || typeof box.value !== 'string') return;
+    var raw = box.value, next = signInCodeFormat(raw);
+    if (next === raw) return;
+    var at = typeof box.selectionStart === 'number' ? box.selectionStart : raw.length;
+    var before = signInCodeFormat(raw.slice(0, at)).replace(/-/g, '').length, pos = 0;
+    if (before > 0) { pos = next.length; for (var i = 0, seen = 0; i < next.length; i++) { if (next.charAt(i) !== '-' && ++seen === before) { pos = i + 1; break; } } }
+    box.value = next;
+    try { if (typeof box.setSelectionRange === 'function' && box === document.activeElement) box.setSelectionRange(pos, pos); } catch (_e) { /* a box that cannot hold a caret */ }
+  }
+  // ── END sign-in code field ──
   document.addEventListener('input', function (e) {
+    if (e.target.id === 'auth-code' && !e.isComposing) signInCodeInput(e.target);
     if (e.target.tagName === 'TEXTAREA') autoGrow(e.target);
     if (e.target.id === 'session-input' && typeof unsentSave === 'function') unsentSave();
     if (e.target.id === 'ask-q') renderAsk();

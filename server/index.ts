@@ -1067,6 +1067,8 @@ app.use('/api', createWebKeyRouter({
   authority: webKeyAuthority,
   enrollments: webKeyEnrollments,
   isWebRequest: req => g2Provenance.originOf(req).origin.client === 'web',
+  // 7.0.108: a signed-in browser on this Mac is told approvals are not available here (403), never 401. Admits nothing.
+  hasWebSession: req => g2Provenance.originOf(req).origin.webSession === true,
   apiToken: () => API_TOKEN,
   selfDnsName: webKeySelfDnsName,
   // 7.0.14: a boot-time miss of the tailnet name is looked up again (bounded) instead of answering `origin: null`.

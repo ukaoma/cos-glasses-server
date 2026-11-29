@@ -708,6 +708,26 @@ describe('Sign-in failures say what went wrong (6.99.3)', () => {
     expect(classifyWebLogin({ code: 'AAAA-AAAA' }, API_TOKEN, handoffs, codes, () => { throw new Error('boom') })).toEqual({ ok: false, reason: 'wrong_code', length: 8 })
   })
 
+  // 7.0.108 (Miles typed the hyphen shown in XXXX-XXXX and got "did not match"): the server ALREADY reads the code with
+  // or without the hyphen, in any case, with spaces. This pins it, so that failure was a stale code, not the hyphen.
+  it('a live code signs in however it is typed: hyphen or not, lowercase, spaces; once only', () => {
+    const handoffs = new WebHandoffStore()
+    for (const shape of [(c: string) => `${c.slice(0, 4)}-${c.slice(4)}`, (c: string) => c, (c: string) => c.toLowerCase(),
+      (c: string) => `${c.slice(0, 4)}-${c.slice(4)}`.toLowerCase(), (c: string) => ` ${c.slice(0, 4)} ${c.slice(4)} `]) {
+      const codes = new WebDeviceCodeStore()
+      const minted = codes.mint()
+      const typed = shape(minted.code)
+      expect(classifyWebLogin({ code: typed }, API_TOKEN, handoffs, codes), typed).toEqual({ ok: true, kind: 'code' })
+      expect(classifyWebLogin({ code: typed }, API_TOKEN, handoffs, codes), typed + ' again').toMatchObject({ ok: false, reason: 'wrong_code', length: 8 })
+    }
+    // An expired code reads as wrong_code with length 8, the same line the server log showed.
+    let at = 1_786_000_000_000
+    const codes = new WebDeviceCodeStore(() => at)
+    const minted = codes.mint()
+    at += 5 * 60_000
+    expect(classifyWebLogin({ code: minted.display }, API_TOKEN, handoffs, codes)).toEqual({ ok: false, reason: 'wrong_code', length: 8 })
+  })
+
   // 7.0.32 (O1 00:13, fix 4 of round 2): the glasses' 14-character code typed into the browser box is named by its
   // SHAPE only: never looked up, nothing consumed. 9 to 13 and 15 or more stay a wrong code; 8 answers as before.
   it('a 14-character glasses code answers glasses_code by shape: any typing, no lookup, nothing consumed', () => {
