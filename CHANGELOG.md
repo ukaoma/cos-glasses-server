@@ -1,3 +1,7 @@
+## 7.0.116
+
+Work inputs stay usable on folded screens. Session queue buttons reflect delivery state, pane shortcuts follow the visible controls, and returning from an attachment preview preserves navigation.
+
 ## 7.0.115
 
 Every box you type into now looks and works like the session reply box: one rounded field with the paperclip at its start, your words, and one round button at the end. This covers Messages, the Answer and Steer boxes, Ask about this on Today, prep on Today and in Messages, the Ask sheet, Start a session, editing a queued message, Ask in Memories, Work's capture, task chat and replies, Ask and follow-ups in Meetings, Dictation's words and corrections, and adding a project folder in Settings. In Messages, Drop is a small icon in the field, and Model and Effort sit behind one small control. The Ask sheet and Start a session close with an x. Hide keyboard is gone everywhere: use the check above the iOS keyboard, or tap outside the field. What each button does is unchanged.

@@ -2152,7 +2152,8 @@
     // The visible height the one way Control Web reads it (COSWeb.viewportFit): a visible height of 0 (the unfolded Duo
     // after a keyboard closed, 11/10) reads as innerHeight, never as a 96 px box.
     var fit = W.viewportFit ? W.viewportFit() : null, h = fit ? fit.height : window.innerHeight || 600;
-    var max = Math.max(96, Math.min(320, Math.round(h * 0.42)));
+    var cap = window.getComputedStyle && parseFloat(window.getComputedStyle(box).maxHeight);
+    var max = Math.min(cap || 140, Math.max(96, Math.round(h * 0.42)));
     box.style.height = 'auto';
     box.style.height = Math.min(box.scrollHeight + 2, max) + 'px';
     box.style.overflowY = box.scrollHeight + 2 > max ? 'auto' : 'hidden';
@@ -2164,7 +2165,7 @@
   // With the on-screen keyboard up, keep the text box and the Plan row inside what is visible: scroll only as much as
   // needed, never past the top of the box. On a folded or unfolded Duo the visual viewport tells us what is visible.
   function chatKeepInView() {
-    var box = $('wk-chat-text'), row = $('wk-cmp-actions'), fit = W.viewportFit ? W.viewportFit() : null;
+    var box = $('wk-chat-text'), row = $('wk-cmp-plan'), fit = W.viewportFit ? W.viewportFit() : null;
     if (!box || !row || document.activeElement !== box) return;
     // Through viewportFit, so a visible height of 0 (11/10) never puts the visible bottom above its top and scrolls the
     // page away; it reads as innerHeight from offset 0.

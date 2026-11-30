@@ -907,6 +907,7 @@
       '<p class="rr-note cmp-wide" data-rr-note role="status" aria-live="polite"></p>' +
       '<div class="rr-answer-actions cmp-row"><button type="button" class="link-btn cmp-icon cmp-i-x" data-cos="rr-answer-close" data-rr="' + esc(g.key) + '" aria-label="Close">Close</button>' +
       '<button type="submit" class="cx-btn cmp-go" id="rr-send" data-rr-send>' + esc(RR_SEND) + '</button></div>';
+    if (W.sendActSync) W.sendActSync(f.querySelector('[data-rr-send]'));
     var box = f.querySelector('[data-cos-rr-input]');
     if (box) box.value = C.ansDraft[g.key] || '';
     return f;
@@ -1687,26 +1688,40 @@
     function popMark(e) { try { if (e) e.__cosImagePop = true; } catch (_e) { /* a frozen event: the counters still say */ } }
     // 7.0.114 (Codex): an entry of the viewer's with no viewer open (Forward after it closed, or Back onto one left behind)
     // is stale: it is skipped, one more step back, and that pop is the viewer's too, so no sheet or route acts on it.
-    function stale(e) { return !dialog.open && !!(e && e.state && e.state.cosImageDialog); }
+    function stale(e) { return !dialog.open && !!(e && e.state && (e.state.cosImageDialog || e.state.cosClosedViewer === 'cosImageDialog')); }
     // 7.0.115 (Codex): skip a stale entry in the direction of travel. The entry the viewer pushed copies the one under it
     // (plus cosImageDialog), so landing on it from that entry is a Forward (go on forward); from anywhere else, a Back.
-    function baseOf(st) { var o = Object.assign({}, st || {}); delete o.cosImageDialog; return JSON.stringify(o); }
+    function baseOf(st) { var o = Object.assign({}, st || {}); delete o.cosImageDialog; delete o.cosClosedViewer; return JSON.stringify(o); }
     hist.prev = (function () { try { return history.state; } catch (_e) { return null; } })();
     function seen() { try { hist.prev = history.state; } catch (_e) { /* keep the last */ } }
+    function duplicateBack(e) {
+      var from = hist.prev;
+      return from && from.cosClosedViewer === 'cosImageDialog' && e && !(e.state && e.state.cosClosedViewer) &&
+          baseOf(from) === baseOf(e.state) && (from.cosNav && from.cosNav.back || from.cosTodayOverlay);
+    }
     window.addEventListener('hashchange', seen);
     window.addEventListener('popstate', function (e) {
       var from = hist.prev;
+      if (duplicateBack(e)) {
+        popMark(e); seen(); history.back(); return;
+      }
       if (hist.own > 0) { hist.own--; popMark(e); seen(); return; }
       if (dialog.open && hist.pushed) { hist.pushed = false; popMark(e); dialog.close(); seen(); return; }
       if (stale(e)) {
         var forward = !!from && !from.cosImageDialog && baseOf(from) === baseOf(e.state);
-        popMark(e); hist.own++; setTimeout(function () { if (hist.own > 0) hist.own--; }, POP_WAIT_MS);
-        try { if (forward) history.forward(); else history.back(); } catch (_e) { hist.own--; }
+        popMark(e);
+        if (forward) {
+          var base = Object.assign({}, e.state, { cosClosedViewer: 'cosImageDialog' });
+          delete base.cosImageDialog; history.replaceState(base, ''); seen();
+          history.forward(); return;
+        }
+        hist.own++; setTimeout(function () { if (hist.own > 0) hist.own--; }, POP_WAIT_MS);
+        try { history.back(); } catch (_e) { hist.own--; }
         return;
       }
       seen();
     });
-    W.imageDialogPop = function (e) { return !!(e && e.__cosImagePop) || hist.own > 0 || (dialog.open && hist.pushed) || stale(e); };
+    W.imageDialogPop = function (e) { return !!(e && e.__cosImagePop) || hist.own > 0 || (dialog.open && hist.pushed) || duplicateBack(e) || stale(e); };
     W.imageDialogOpen = function () { return !!dialog.open; };
     // The thumbnail strip: one small button per image of the group, the one showing marked current.
     function stripPaint() {

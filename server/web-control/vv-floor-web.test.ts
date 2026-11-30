@@ -117,10 +117,11 @@ describe("Work's chat box reads the visible box through viewportFit", () => {
     win.scrollBy = (_x: number, y: number) => { scrolls.push(y) }
     const box: any = { id: 'wk-chat-text', style: {}, scrollHeight: 2000, getBoundingClientRect: () => ({ top: rects.boxTop }) }
     const row: any = { getBoundingClientRect: () => ({ bottom: rects.rowBottom }) }
+    win.getComputedStyle = () => ({ maxHeight: '140px' })
     const doc: any = { activeElement: box, querySelector: () => null }
     const fit = fitKit(win).fit
     const W = { viewportFit: fit }
-    const $ = (id: string) => (id === 'wk-chat-text' ? box : id === 'wk-cmp-actions' ? row : null)
+    const $ = (id: string) => (id === 'wk-chat-text' ? box : id === 'wk-cmp-plan' ? row : null)
     const src = slice(WORK, '  function chatGrow(box) {', '  function chatResetComposer(wid) {') + slice(WORK, '  function chatKeepInView() {', '  function chatComposerFocused() {')
     // eslint-disable-next-line no-new-func
     const k = new Function('window', 'document', 'W', '$', src + '\nreturn { grow: chatGrow, keep: chatKeepInView };')(win, doc, W, $)
@@ -131,7 +132,8 @@ describe("Work's chat box reads the visible box through viewportFit", () => {
     k.keep()
     expect(scrolls, 'no scroll: the visible area is innerHeight from 0').toEqual([])
     k.grow(box)
-    expect(box.style.height, '42 percent of 787, capped at 320').toBe('320px')
+    expect(box.style.height, 'limited by the composer stylesheet').toBe('140px')
+    expect(box.style.overflowY).toBe('auto')
   })
   it('a real keyboard reading still brings the row up above the keyboard', () => {
     const { k, scrolls } = workKit({ height: 380, offsetTop: 0 }, { boxTop: 500, rowBottom: 600 })

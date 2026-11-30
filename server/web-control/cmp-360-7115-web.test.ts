@@ -71,9 +71,9 @@ describe('the open pane\'s actions, one table (folded rail; the open Duo\'s bar)
     const clicked: string[] = [], focused: string[] = []
     const document = { querySelectorAll: (sel: string) => (targets[sel] ||= [{ sel, getClientRects: () => [1], click() { clicked.push(sel) }, focus() { focused.push(sel) }, scrollIntoView() {} }]) }
     // eslint-disable-next-line no-new-func
-    const api = new Function('$', 'esc', 'SX', 'document', TABLE + fn('railPaneKey') + fn('railPaneButton') + fn('railPanePaint') + fn('railPaneGo') + '\nreturn { paint: railPanePaint, go: railPaneGo, key: railPaneKey };')(
+    const api = new Function('$', 'esc', 'SX', 'document', TABLE + fn('focusWhere') + fn('railPaneTarget') + fn('railPaneKey') + fn('railPaneButton') + fn('railPanePaint') + fn('railPaneGo') + '\nreturn { paint: railPanePaint, go: railPaneGo, key: railPaneKey };')(
       (id: string) => ids[id] ?? null, (s: unknown) => String(s), sx, document)
-    return { api, ids, clicked, focused }
+    return { api, ids, clicked, focused, targets }
   }
   const count = (html: string) => (html.match(/<button /g) || []).length
   it('each pane gets its own actions, folded and in the bar; a pane with none shows none', () => {
@@ -90,6 +90,16 @@ describe('the open pane\'s actions, one table (folded rail; the open Duo\'s bar)
       expect([count(k.ids['rail-pane-acts'].innerHTML), k.ids['rail-pane-acts'].hidden], tag + ' rail').toEqual([rail, rail === 0])
       expect([count(k.ids['nav-pane-actions'].innerHTML), k.ids['nav-pane-actions'].hidden], tag + ' bar').toEqual([bar, bar === 0])
     }
+  })
+  it('repaints the same route when a target disappears and preserves action indices', () => {
+    const k = kit(), r = { pane: 'work', args: [] }
+    k.api.paint(r)
+    k.targets['[data-wk="capture-toggle"]'] = []
+    k.api.paint(r)
+    expect(k.ids['rail-pane-acts'].innerHTML).not.toContain('work:0')
+    expect(k.ids['nav-pane-actions'].innerHTML).toContain('work:2')
+    k.api.paint({ pane: 'messages', args: ['cos', 'notification'] })
+    expect(k.ids['rail-pane-acts'].innerHTML).not.toContain('data-focus=')
   })
   it('a table action only activates the pane\'s own control: a click, a focus, or the focus mode\'s own handler', () => {
     const k = kit(); k.api.paint({ pane: 'work', args: [] })
@@ -141,11 +151,13 @@ describe('Codex\'s 7.0.114 leftovers', () => {
     expect(at).toBeGreaterThan(-1)
     expect(at, 'before the first route()').toBeLessThan(APP.indexOf('    route();\n    if (typeof liveStart === \'function\') liveStart();'))
     expect(APP).toContain('    function restoreHeld() {')
-    expect(APP, 'only over a viewer entry').toContain("    if (top && (top.cosImageDialog || top.cosImageViewer)) {\n      var landed = function () { window.removeEventListener('popstate', landed); afterLand(); };")
+    expect(APP).toContain('timer = setTimeout(landed, 700)')
+    expect(APP).toContain("complete = true; clearTimeout(timer); window.removeEventListener('popstate', landed);")
+    expect(APP).toContain("delete base.cosImageDialog; delete base.cosImageViewer;")
   })
   it('the conversation viewer skips its stale entry in the direction of travel too', () => {
     expect(RM).toContain('var forward = !!from && !from.cosImageViewer && baseOf(from) === baseOf(e.state);')
-    expect(RM).toContain('try { if (forward) history.forward(); else history.back(); } catch (_e) { ownPops--; }')
+    expect(RM).toContain("delete base.cosImageViewer; history.replaceState(base, ''); seenState();")
     expect(RM).toContain('|| staleEntry(e); }')
   })
 })

@@ -118,24 +118,38 @@
   function mark(e) { try { if (e) e.__cosImagePop = true; } catch (_e) { /* a frozen event: popIsMine still sees the state */ } }
   // 7.0.115 (Codex): an entry this viewer left behind (Forward after it closed, or Back onto one) is skipped in the
   // direction of travel: from the entry it was pushed over (the same state but the mark) it is a Forward, else a Back.
-  function staleEntry(e) { return !viewer && !!(e && e.state && e.state.cosImageViewer); }
-  function baseOf(st) { var o = Object.assign({}, st || {}); delete o.cosImageViewer; return JSON.stringify(o); }
+  function staleEntry(e) { return !viewer && !!(e && e.state && (e.state.cosImageViewer || e.state.cosClosedViewer === 'cosImageViewer')); }
+  function baseOf(st) { var o = Object.assign({}, st || {}); delete o.cosImageViewer; delete o.cosClosedViewer; return JSON.stringify(o); }
   var prevState = (function () { try { return history.state; } catch (_e) { return null; } })();
   function seenState() { try { prevState = history.state; } catch (_e) { /* keep the last */ } }
+  function duplicateBack(e) {
+    var from = prevState;
+    return from && from.cosClosedViewer === 'cosImageViewer' && e && !(e.state && e.state.cosClosedViewer) &&
+        baseOf(from) === baseOf(e.state) && (from.cosNav && from.cosNav.back || from.cosTodayOverlay);
+  }
   window.addEventListener('hashchange', seenState);
   window.addEventListener('popstate', function (e) {
     var from = prevState;
+    if (duplicateBack(e)) {
+      mark(e); seenState(); history.back(); return;
+    }
     if (ownPops > 0) { ownPops--; mark(e); seenState(); return; }
     if (viewer && viewer.pushed) { viewer.pushed = false; mark(e); closeViewer(); seenState(); return; }
     if (staleEntry(e)) {
       var forward = !!from && !from.cosImageViewer && baseOf(from) === baseOf(e.state);
-      mark(e); ownPops++; setTimeout(function () { if (ownPops > 0) ownPops--; }, POP_WAIT_MS);
-      try { if (forward) history.forward(); else history.back(); } catch (_e) { ownPops--; }
+      mark(e);
+      if (forward) {
+        var base = Object.assign({}, e.state, { cosClosedViewer: 'cosImageViewer' });
+        delete base.cosImageViewer; history.replaceState(base, ''); seenState();
+        history.forward(); return;
+      }
+      ownPops++; setTimeout(function () { if (ownPops > 0) ownPops--; }, POP_WAIT_MS);
+      try { history.back(); } catch (_e) { ownPops--; }
       return;
     }
     seenState();
   });
-  function popIsMine(e) { return !!(e && e.__cosImagePop) || ownPops > 0 || !!(viewer && viewer.pushed) || staleEntry(e); }
+  function popIsMine(e) { return !!(e && e.__cosImagePop) || ownPops > 0 || !!(viewer && viewer.pushed) || duplicateBack(e) || staleEntry(e); }
   // The scroll spots under the opener: the page and every scrolled box it sits in (Today's sheet body).
   function scrollSpots(el) {
     var out = { x: window.scrollX || 0, y: window.scrollY || 0, boxes: [] };

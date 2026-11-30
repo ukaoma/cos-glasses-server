@@ -1023,19 +1023,48 @@
         ' aria-label="' + esc(a.label) + '" title="' + esc(a.label) + '"><svg class="icon" aria-hidden="true"><use href="#i-' + a.icon + '"/></svg>' + (words ? '<span>' + esc(a.label) + '</span>' : '') + '</button>';
     };
   }
+  function railPaneTarget(a) {
+    var nodes = document.querySelectorAll(a.go || a.field);
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i], surface = el.closest && el.closest('label.cc-attach') || el;
+      if (!el.disabled && surface.getClientRects().length) return el;
+    }
+    return null;
+  }
   function railPanePaint(r) {
     var key = railPaneKey(r), acts = key ? RAIL_TABLE[key].acts : [];
-    var slot = $('rail-pane-acts'), bar = $('nav-pane-actions');
-    if (slot && slot.getAttribute('data-for') !== key) { slot.setAttribute('data-for', key); slot.innerHTML = acts.map(railPaneButton('rail-act', false, key)).join(''); slot.hidden = !acts.length; }
-    var barActs = acts.filter(function (a) { return a.bar; });
-    if (bar && bar.getAttribute('data-for') !== key) { bar.setAttribute('data-for', key); bar.innerHTML = barActs.map(railPaneButton('nav-btn', true, key)).join(''); bar.hidden = !barActs.length; }
+    function paint(id, bar) {
+      var slot = $(id);
+      if (!slot) return;
+      var buttons = acts.map(function (a, index) {
+        if ((bar && !a.bar) || !(a.focus ? focusWhere(r) : railPaneTarget(a))) return '';
+        return railPaneButton(bar ? 'nav-btn' : 'rail-act', bar, key)(a, index);
+      }).join('');
+      if (slot.__railButtons !== buttons) {
+        slot.__railButtons = buttons; slot.innerHTML = buttons; slot.hidden = !buttons;
+      }
+    }
+    paint('rail-pane-acts', false); paint('nav-pane-actions', true);
+    // Pane content arrives asynchronously. Watch only the active pane, outside the two action bars.
+    var pane = key && $('pane-' + r.pane);
+    if (railPanePaint.pane !== pane && typeof MutationObserver === 'function') {
+      if (railPanePaint.observer) railPanePaint.observer.disconnect();
+      railPanePaint.pane = pane;
+      if (pane) {
+        railPanePaint.observer = new MutationObserver(function () {
+          if (railPanePaint.pending) return;
+          railPanePaint.pending = requestAnimationFrame(function () {
+            railPanePaint.pending = 0; railPanePaint(parseRoute());
+          });
+        });
+        railPanePaint.observer.observe(pane, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class', 'disabled'] });
+      }
+    }
   }
-  /** A tap on a table action: the pane's own control, the first one drawn. */
   function railPaneGo(ref) {
     var at = String(ref || '').lastIndexOf(':'), key = ref.slice(0, at), a = RAIL_TABLE[key] && RAIL_TABLE[key].acts[Number(ref.slice(at + 1))];
-    if (!a) return false;
-    var list = document.querySelectorAll(a.go || a.field), el = null;
-    for (var i = 0; i < list.length && !el; i++) if (list[i].getClientRects && list[i].getClientRects().length || a.go && /data-cos-file/.test(a.go)) el = list[i];
+    if (!a || a.focus) return false;
+    var el = railPaneTarget(a);
     if (!el) return false;
     if (a.field) { if (el.scrollIntoView) el.scrollIntoView({ block: 'center' }); el.focus(); return true; }
     el.click(); return true;
@@ -1634,9 +1663,19 @@
     // read the entry the page really shows (the viewer is never reopened by a reload).
     var top = history.state, afterLand = function () { route(); if (typeof liveStart === 'function') liveStart(); restoreHeld(); setTimeout(prefetchPanes, 1500); };
     if (top && (top.cosImageDialog || top.cosImageViewer)) {
-      var landed = function () { window.removeEventListener('popstate', landed); afterLand(); };
+      var complete = false, timer = setTimeout(landed, 700);
+      function landed() {
+        if (complete) return;
+        complete = true; clearTimeout(timer); window.removeEventListener('popstate', landed);
+        var current = history.state;
+        if (current && (current.cosImageDialog || current.cosImageViewer)) {
+          var base = Object.assign({}, current); delete base.cosImageDialog; delete base.cosImageViewer;
+          history.replaceState(base, '');
+        }
+        afterLand();
+      }
       window.addEventListener('popstate', landed);
-      try { history.back(); } catch (_e) { window.removeEventListener('popstate', landed); afterLand(); }
+      try { history.back(); } catch (_e) { landed(); }
       return;
     }
     route();
@@ -8070,10 +8109,11 @@
   function phoneStandardWords(p) { return 'Approve ' + p.action + ' ' + p.artifact + ' ' + p.version + ' on ' + p.channel + '.'; }
   function phoneEngine(r) { return r.provider === 'codex' ? 'Codex' : r.provider === 'cursor' ? 'Cursor' : 'Claude'; }
   // Freeform words can wait in the server queue. A request card or revision acknowledgment belongs to the current session state.
+  function sessionDeliveryBusy(r) { return !!(r && ((r.live && r.live.working) || (r.gate && r.gate.busy))); }
   function phoneBusyWhy(r, view) {
     var req = !!view.form.__paCard, what = req ? 'Approve' : 'Send with passkey';
     var localWait = r.held && r.held.some(function (h) { return h && !h.cancelled; });
-    var busy = !!((r.live && r.live.working) || (r.gate && r.gate.busy));
+    var busy = sessionDeliveryBusy(r);
     if (localWait) return { copy: 'A message is waiting to go after this reply. ' + what + ' opens once it has gone.', queue: busy };
     if (busy) {
       if (req || r.sendAnyway) return { copy: phoneEngine(r) + ' is working. ' + what + ' opens when it stops, so your passkey is not spent on a refusal.', queue: true };
@@ -12119,6 +12159,7 @@
       };
     },
     phoneOffer: paintWebKeyOffer, approvePhone: approveOnPhone, phoneBusy: function (r) { phoneBusyPaint(r); },
+    deliveryBusy: sessionDeliveryBusy,
     // 7.0.53: on a load back from the approval page for a message sent from the COS thread, which row to put back.
     phoneReturn: function () { var t = PHONE_RETURN_LOAD ? matchingPhoneTrip() : null; return t && t.from === 'thread' ? { provider: t.provider, id: t.id, item: t.item, top: t.top } : null; },
     // A session object for continueSession, with the overlay's own view (READER_VIEW's methods).
@@ -12149,8 +12190,8 @@
   var FOCUS_MQ = '(max-width: 599px)';
   var OPEN_CHAT_MQ = '(min-width: 860px) and (any-pointer: coarse)';
   function openChatFits() { return !!(window.matchMedia && window.matchMedia(OPEN_CHAT_MQ).matches); }
-  function focusWhere() {
-    var r = parseRoute();
+  function focusWhere(r) {
+    r = r || parseRoute();
     return r.pane === 'messages' && ((r.args[0] === 'cos' && !r.args[1]) || (!r.args.length && openChatFits() && !!$('msg-right')));
   }
   function focusFits() { try { return !!(window.matchMedia && window.matchMedia(FOCUS_MQ).matches); } catch (_e) { return false; } }
@@ -12196,6 +12237,7 @@
     var t = e.target && e.target.closest ? e.target.closest('[data-focus]') : null;
     if (!t) return;
     var act = t.getAttribute('data-focus');
+    if (act !== 'leave' && !focusWhere()) return;
     if (act === 'enter') focusSet(true);
     else if (act === 'leave') focusSet(false);
     else if (act === 'toggle') focusSet(!FOCUS.on);

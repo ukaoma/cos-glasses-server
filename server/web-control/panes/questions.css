@@ -93,3 +93,11 @@
 @media (max-width: 480px) {
   .sq-acts .cx-btn { flex: 1; justify-content: center; }
 }
+
+/* The open Duo gives Messages the remaining height in its workspace. A long
+   question must leave room for the conversation even during keyboard resizing. */
+@media (min-width: 860px) {
+  html.messages-reading .workspace.ws-chat > #sq-host {
+    flex: none; max-height: 35%; overflow-y: auto; overscroll-behavior: contain;
+  }
+}

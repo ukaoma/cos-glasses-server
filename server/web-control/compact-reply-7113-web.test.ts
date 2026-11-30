@@ -140,7 +140,7 @@ function viewer(nImages: number) {
     const img = new N('img', doc); img.src = 'blob:thumb' + i; t.children.push(img); triggers.push(t)
   }
   const win: any = { listeners: {} as Record<string, Array<(e: any) => void>>, addEventListener(t: string, f: any) { (this.listeners[t] ??= []).push(f) }, COSWeb: {} }
-  const history: any = { length: 5, state: { cosNav: 1 }, forwards: 0, pushState(s: unknown) { this.length++; this.state = s }, back() { this.length--; this.state = { cosNav: 1 }; queueMicrotask(() => (win.listeners.popstate || []).forEach((f: any) => f({ state: this.state }))) }, forward() { this.forwards++ } }
+  const history: any = { length: 5, state: { cosNav: 1 }, forwards: 0, replaceState(s: unknown) { this.state = s }, pushState(s: unknown) { this.length++; this.state = s }, back() { this.length--; this.state = { cosNav: 1 }; queueMicrotask(() => (win.listeners.popstate || []).forEach((f: any) => f({ state: this.state }))) }, forward() { this.forwards++ } }
   const W: any = win.COSWeb
   const src = fnOf(CHAT, 'wireImagePreview')
   // eslint-disable-next-line no-new-func
@@ -238,6 +238,7 @@ describe('draft photos: thumbnails above the field, the viewer steps through the
     // 7.0.115 (Codex): it came from the entry under it (a Forward), so it goes on forward, never back (no bounce).
     expect([v.history.forwards, v.history.length], 'skipped forward').toEqual([1, len + 1])
     expect(v.W.imageDialogOpen()).toBe(false)
+    expect(v.history.state).toEqual({ cosNav: 1, cosClosedViewer: 'cosImageDialog' })
     // Back onto it from a newer page (anything but the entry under it) skips back.
     const b: any = { state: { cosNav: 1, cosImageDialog: 1 } }
     v.history.state = { cosNav: 2 }; v.hashchange()   // a newer page, reached after the viewer closed

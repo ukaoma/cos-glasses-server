@@ -1164,7 +1164,7 @@
     var send = $('ta-send'); if (!send) return;
     var sending = !!(O.r && O.r.sending), st = filesState(filesBox());
     send.disabled = sending || st === 'waiting';
-    send.textContent = sending ? 'Sending' : st === 'waiting' ? 'Uploading' : 'Send';
+    send.textContent = sending ? 'Sending' : st === 'waiting' ? 'Uploading' : K.deliveryBusy && K.deliveryBusy(O.r) ? 'Queue message' : 'Send';
     // 7.0.114 (Codex): with the phone's passkey path on, the word comes from the same place as the reader's (app.js
     // phoneBusyApply: Queue message while the session works), so a file repaint never says Send when it will queue.
     if (!sending && st !== 'waiting' && O.r && K.phoneBusy) K.phoneBusy(O.r);

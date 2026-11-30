@@ -12,14 +12,14 @@
    Loaded last of the panes' stylesheets, so these rules win over each composer's own older layout. No Hide keyboard
    anywhere: iOS draws its own done check above the keyboard, and a tap outside still dismisses. */
 :is(form, div).cmp-shell {
-  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px; padding: 5px; margin-top: 8px;
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px; flex-direction: row; padding: 5px; margin-top: 8px;
   border: 1px solid var(--btn-border); border-radius: 26px; background: var(--panel); box-shadow: none;
 }
 :is(form, div).cmp-shell:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--btn-border)); }
 :is(form, div).cmp-shell .cmp-row { display: contents; }
 :is(form, div).cmp-shell > :is(.cc-chips, .att-files, .cmp-wide, .cc-foot, .cc-note, .pa-note, .status-line, label.cmp-label) { flex: 1 1 100%; order: 0; min-width: 0; }
 :is(form, div).cmp-shell .cmp-field {
-  order: 2; flex: 1 1 0; width: 0; min-width: 0; min-height: 44px; max-height: 140px; margin: 0; padding: 11px 8px;
+  order: 2; flex: 1 1 0; width: 0; min-width: min(160px, 100%); min-height: 44px; max-height: 140px; margin: 0; padding: 11px 8px;
   border: 0; border-radius: 20px; background: transparent; box-shadow: none; outline: none; resize: none;
   font-size: var(--composer-field-size, 16px); line-height: 1.4;
 }
