@@ -1,3 +1,7 @@
+## 7.0.117
+
+On Today, Send stays beside the input when the Duo folds or unfolds. The composer has an even inset and a gap above Running.
+
 ## 7.0.116
 
 Work inputs stay usable on folded screens. Session queue buttons reflect delivery state, pane shortcuts follow the visible controls, and returning from an attachment preview preserves navigation.

@@ -25,11 +25,17 @@ describe('Duo composers: the placeholder sits on one line', () => {
     expect(base, 'the base rule comes first, so the media rule is not overridden by it').toBeLessThan(narrow)
     expect(CHAT_CSS.match(/\.att-composer > textarea \{/g)?.length, 'no later rule undoes either').toBe(2)
   })
-  it('the COS chat composer (and Today ask, a reply) wraps by its own width: words 19rem, the buttons below when they do not fit', () => {
+  it('the COS chat composer wraps by its own width: words 19rem, the buttons below when they do not fit', () => {
     expect(CHAT_CSS).toContain('display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-end; }')
     expect(CHAT_CSS).toContain('.cc-composer > .cc-input { flex: 1 1 19rem; min-width: 0; }')
     expect(CHAT_CSS).toContain('.cc-composer > .cc-buttons { flex: none; margin-left: auto; }')
     expect(CHAT_CSS, 'no grid row that pins the buttons beside the box').not.toContain('grid-template-columns: minmax(0, 1fr) auto;')
+  })
+  it('keeps the Today send action inline and separates the form from Running', () => {
+    const rule = APP_CSS.match(/form\.today-ask\.cmp-shell\s*\{([^}]+)\}/)?.[1]
+    expect(rule).toContain('flex-wrap: nowrap')
+    expect(rule).toContain('margin-block-end: 14px')
+    expect(APP_CSS).not.toContain('@container today-ask')
   })
   it('the COS chat header: the description keeps 16rem; the links wrap beneath it in a narrow column', () => {
     expect(CHAT_CSS).toContain('.cc-head-text { min-width: 0; flex: 1 1 16rem; }')

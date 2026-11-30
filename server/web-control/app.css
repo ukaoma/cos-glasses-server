@@ -328,16 +328,9 @@ html[data-story-size='small'] { --story-k: 0.72; }
 .story strong { font-weight: 650; }
 /* The Today summary's quiet age line (app.js briefWhen). */
 .story-when { display: block; margin-top: 10px; font: 400 14px/1.35 var(--body); letter-spacing: 0; color: var(--sub); }
-/* Today round 2: "Ask about this" under the summary, the COS chat composer (panes/cos-chat.css) laid flat in the page. */
-/* Size the Today action to its own column, including when the Duo rail is open. */
-.today-ask.cc-composer { position: static; background: transparent; border-top: 0; padding: 0 0 14px; container: today-ask / inline-size; }
-.today-ask.cc-composer > .cc-input { flex: 1 1 0; }
-.today-ask.cc-composer > .cc-buttons { flex: none; margin-left: 0; }
-@container today-ask (max-width: 23rem) {
-  .today-ask.cc-composer > .cc-input, .today-ask.cc-composer > .cc-buttons { flex: 1 1 100%; }
-  .today-ask .cc-buttons > button { flex: 1; background: transparent; color: var(--accent); border: 1.5px solid var(--accent); }
-  .today-ask .cc-buttons > button:active { background: var(--accent); color: var(--on-accent); }
-}
+/* Today has one action. Keep its inset inside the pill and the gap to Running outside. */
+form.today-ask.cmp-shell { position: static; flex-wrap: nowrap; margin-block-end: 14px; }
+form.today-ask.cmp-shell .cmp-field:placeholder-shown { white-space: nowrap; text-overflow: ellipsis; overflow-x: hidden; }
 .story-skel { display: grid; gap: 12px; margin: 30px 0; }
 .story-skel .skeleton { height: 22px; }
 
