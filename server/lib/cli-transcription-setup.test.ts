@@ -20,7 +20,11 @@ afterAll(() => {
 
 let root = ''
 
-describe('public adaptive transcription setup', () => {
+// Each test spawns bin/cli.cjs one or more times and gives every spawn its own 30 s budget, so the default
+// 5 s test cap contradicted those budgets: it failed two 7.0.117 publish runs at load average 30 to 47.
+const SPAWNING_TEST_TIMEOUT_MS = 60_000
+
+describe('public adaptive transcription setup', { timeout: SPAWNING_TEST_TIMEOUT_MS }, () => {
   afterEach(() => {
     if (root) rmSync(root, { recursive: true, force: true })
     root = ''
@@ -187,7 +191,7 @@ truncate -s 487614201 "$output"
   })
 })
 
-describe('managed Whisper voice preparation', () => {
+describe('managed Whisper voice preparation', { timeout: SPAWNING_TEST_TIMEOUT_MS }, () => {
   it('uses explicit binaries without global tools and never changes an existing Max tier', () => {
     const home = trackedTemp(mkdtempSync(join(tmpdir(), 'cos-managed-whisper-')))
     const bin = join(home, 'private tools'); mkdirSync(bin)
