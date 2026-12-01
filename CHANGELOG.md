@@ -1,3 +1,7 @@
+## 7.0.118
+
+In Messages, the box you type into is now one row, as in Sessions: the paperclip, your words, the Model and Effort control, and the round Send. It no longer wraps onto a second line on the folded Duo. The separate camera button is gone; the paperclip offers Photo Library, Take Photo or Video, and Choose File. Drop moved behind the Model and Effort control, as a Drop it instead button with its note; Option-Return still drops. The placeholder is now Message COS.
+
 ## 7.0.117
 
 On Today, Send stays beside the input when the Duo folds or unfolds. The composer has an even inset and a gap above Running.

@@ -822,10 +822,11 @@ describe('6.99.27: a session box takes any file, as it is, and says the limits i
     expect(loadChat(H27).kit.cameraHtml('data-sx-file')).toBe('')
   })
 
-  it('the chat’s own composer has Take photo beside the clip on a phone', () => {
+  it('7.0.118: the chat’s own composer has the clip alone (its iOS sheet offers Take Photo or Video); other boxes keep the camera kit', () => {
     const c = loadChat(H27, {}, { coarse: true })
-    expect(CHAT).toContain("cameraHtml('data-cos-file') + clipHtml('data-cos-file')")
-    expect(c.kit.cameraHtml('data-cos-file')).toContain('capture="environment"')
+    expect(CHAT).not.toContain("cameraHtml('data-cos-file')")
+    expect(CHAT).toContain("clipHtml('data-cos-file', { label: 'Attach photos, videos or files' })")
+    expect(c.kit.cameraHtml('data-sx-file')).toContain('capture="environment"')
   })
 })
 
