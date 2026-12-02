@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import {
   EXAMPLE_MEETING_DOMAINS,
   discoverMeetingDomains,
+  extractMeetingDateTime,
   domainAbbreviation,
   getCosOperationsMeetingDetail,
   getDirectLibraryMeetingDetail,
@@ -26,6 +27,21 @@ afterEach(() => {
     if (value == null) delete process.env[key]
     else process.env[key] = value
   }
+})
+
+describe('saved meeting timestamps', () => {
+  const filename = '2026-12-02_G2_Recording_2026-12-02_1241_demo.md'
+  const date = '| **Date** | 2026-12-02 |'
+  it('uses a standalone Time row and preserves inline dates with a time', () => {
+    expect(extractMeetingDateTime('## Meeting information\n' + date + '\n| **Time** | 1:07 PM |', filename)).toEqual({ date: '2026-12-02', time: '13:07' })
+    expect(extractMeetingDateTime('| **Date** | 2026-12-02 00:08 |\n| **Time** | 1:07 PM |', filename).time).toBe('00:08')
+  })
+  it('takes a matching dated filename as fallback and ignores quoted transcript times', () => {
+    expect(extractMeetingDateTime(date + '\n## Transcript\n| **Time** | 6:00 PM |', filename).time).toBe('12:41')
+    expect(extractMeetingDateTime(date + '\n## Summary\n| **Time** | 6:00 PM |', filename).time).toBe('12:41')
+    expect(extractMeetingDateTime(date, filename.replace('_1241', '_2761')).time).toBeUndefined()
+    expect(extractMeetingDateTime(date, filename.replace('_2026-12-02_', '_2026-12-01_')).time).toBeUndefined()
+  })
 })
 
 describe('cos operations meetings path resolution', () => {

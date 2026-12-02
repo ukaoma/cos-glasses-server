@@ -298,15 +298,20 @@ function normalizeMeetingTime(hourText: string, minuteText: string, meridiemText
 }
 
 export function extractMeetingDateTime(content: string, filename: string): { date: string; time?: string } {
-  const metadata = content.match(/\*\*Date(?::)?\*\*\s*(?:\|\s*)?((?:19|20)\d{2}-\d{2}-\d{2})(?:[ T]+(\d{1,2}):(\d{2})(?:\s*([AP]M))?)?/i)
+  const header = content.split(/^##[ \t]+Transcript[ \t]*\r?$/im, 1)[0]
+  const metadata = header.match(/\*\*Date(?::)?\*\*[ \t]*(?:\|[ \t]*)?((?:19|20)\d{2}-\d{2}-\d{2})(?:[ T]+(\d{1,2}):(\d{2})(?:[ \t]*([AP]M))?)?/i)
+  const g2 = filename.match(/_((?:19|20)\d{2}-\d{2}-\d{2})_(\d{2})(\d{2})(?:\D|$)/)
   if (metadata) {
-    const time = metadata[2] && metadata[3]
-      ? normalizeMeetingTime(metadata[2], metadata[3], metadata[4])
-      : undefined
-    return { date: metadata[1], ...(time ? { time } : {}) }
+    // A Date row can itself live under a Metadata heading. Only read a separate
+    // Time from that metadata block, excluding later summary or transcript tables.
+    const dateBlock = header.slice(metadata.index).split(/^#{1,6}[ \t]+/m, 1)[0]
+    const clock = dateBlock.match(/^[ \t]*\|?[ \t]*\*\*Time(?::)?\*\*[ \t]*(?:\|[ \t]*)?(\d{1,2}):(\d{2})(?:[ \t]*([AP]M))?[ \t]*\|?[ \t]*\r?$/im)
+    const time = metadata[2] ? normalizeMeetingTime(metadata[2], metadata[3], metadata[4])
+      : clock ? normalizeMeetingTime(clock[1], clock[2], clock[3]) : undefined
+    if (time) return { date: metadata[1], time }
+    if (g2?.[1] !== metadata[1]) return { date: metadata[1] }
   }
 
-  const g2 = filename.match(/_((?:19|20)\d{2}-\d{2}-\d{2})_(\d{2})(\d{2})(?:\D|$)/)
   if (g2) {
     const time = normalizeMeetingTime(g2[2], g2[3])
     return { date: g2[1], ...(time ? { time } : {}) }
@@ -674,7 +679,8 @@ function scribeClaimsIn(monthDir: string): Array<{ filename: string; sessions: r
         content = readFileSync(path, 'utf-8')
       } catch { continue }
       scribeClaimReads++
-      entry = { stamp, sessions: mergedScribeSessions(content) }
+      // A paired Mac/G2 transcript has two independent word clocks. Source edits must resolve to the original capture.
+      entry = { stamp, sessions: content.includes('<!-- cos-mac-g2-pair:v1 -->') ? [] : mergedScribeSessions(content) }
       scribeClaimCache.set(path, entry)
     }
     if (entry.sessions.length > 0) claims.push({ filename, sessions: entry.sessions })

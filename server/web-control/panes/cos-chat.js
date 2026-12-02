@@ -382,16 +382,19 @@
     return '<form class="cc-composer cmp-shell" data-cos-form="' + esc(k.name) + '" autocomplete="off">' +
       '<div class="cc-chips hidden" data-cos-chips></div>' +
       '<textarea class="field cc-input cmp-field" id="' + esc(k.inputId) + '" rows="1" maxlength="2000" placeholder="' + esc(o.placeholder) + '" aria-label="' + esc(o.label) + '"></textarea>' +
-      // 7.0.115: one pill row (panes/composer.css): camera and clip at its start, Drop and Model and Effort as small icons,
-      // one round Ask; no Hide keyboard.
+      // 7.0.118: the Sessions reply box, element for element. One row: the clip
+      // (its iOS sheet offers Photo Library, Take Photo or Video and Choose File, so no separate camera), the words, the
+      // tune icon and one round Ask. Drop is not in the row: it sits behind the tune icon with Model and Effort (cc-foot),
+      // its line under it; Option-Return still drops from a keyboard. Every drop and ask path is unchanged.
       '<div class="cc-buttons cmp-row">' +
-        cameraHtml('data-cos-file') + clipHtml('data-cos-file') +
+        clipHtml('data-cos-file', { label: 'Attach photos, videos or files' }) +
         // 7.0.53 focus mode: Model and Effort fold into this one line (shown only in focus; app.css). A tap opens them.
-        (drop ? '<button type="button" class="cx-btn cc-drop cmp-icon cmp-i-drop" data-cos="drop" aria-label="Drop">Drop</button>' : '') +
         (k === CHAT ? '<button type="button" class="link-btn cc-me cmp-icon cmp-i-tune" data-cos="menus" aria-expanded="false">' + esc(meLabel()) + '</button>' : '') +
         '<button type="button" class="cx-btn primary cc-ask cmp-go" data-cos="ask">Ask</button>' + '</div>' +
       '<div class="cc-foot"><span class="cc-menus" data-cos-model-slot>' + (C.models ? modelMenuHtml() : '') + '</span>' +
-        (hint || drop ? '<span class="cc-hint">' + esc(hint + (drop ? (hint ? ' ' : '') + 'A drop never sends anything to anyone.' : '')) + '</span>' : '') + '</div>' +
+        (drop ? '<span class="cc-drop-row"><button type="button" class="cx-btn cc-drop" data-cos="drop">Drop it instead</button>' +
+          '<span class="cc-drop-note">A drop never sends anything to anyone.</span></span>' : '') +
+        (hint ? '<span class="cc-hint">' + esc(hint) + '</span>' : '') + '</div>' +
       '<p class="cc-note hidden" data-cos-note role="status"></p>' +
       '</form>';
   }
@@ -417,7 +420,7 @@
         (threadOn() && !only ? '<p class="cc-thread" data-cos-thread role="status">' + esc(threadLine()) + '</p>' : '') + '</header>' +
       '<div class="cc-feed' + (historyOn() ? ' cc-history' : '') + '" data-cos-feed aria-live="polite"></div>' +
       '<div class="cc-reply-dock"><div class="cc-latest-row"><button type="button" class="link-btn cc-latest" data-cos="latest">Jump to latest</button></div>' +
-      composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Ask COS or drop a thought' : 'Ask COS anything', label: 'Message to COS' }) + '</div>' +
+      composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Message COS' : 'Ask COS', label: 'Message to COS' }) + '</div>' +
       '</section>';
   }
   function mount(host, visible) {
@@ -1513,7 +1516,7 @@
       // Drop tappable so the tap can say what is missing.
       var withFiles = k.atts.length > 0 && dropFiles();
       drop.disabled = !!k.busy || (!text && !withFiles) || (withFiles && (waiting || failed));
-      drop.textContent = k.busy === 'drop' ? 'Dropping…' : withFiles && waiting ? 'Uploading…' : 'Drop';
+      drop.textContent = k.busy === 'drop' ? 'Dropping…' : withFiles && waiting ? 'Uploading…' : 'Drop it instead';
     }
     var attach = form.querySelector('.cc-attach'), picker = form.querySelector('[data-cos-file]');
     if (attach) attach.classList.toggle('full', k.atts.length >= MAX_ATTS);
@@ -1582,7 +1585,7 @@
   // opts.any (a session turn): no accept list, so any file, and the label says the limits.
   function clipHtml(fileAttr, opts) {
     var any = !!(opts && opts.any);
-    var label = any ? 'Attach photos or files, up to 5, ' + mb(opts.any) + ' each' : 'Attach photos or files';
+    var label = any ? 'Attach photos or files, up to 5, ' + mb(opts.any) + ' each' : (opts && opts.label) || 'Attach photos or files';
     return '<label class="cx-btn cc-attach" title="' + esc(label) + '"><svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg><span class="sr-only">' + esc(label) + '</span>' +
       // No capture attribute: iOS then offers Photo Library, Take Photo and Choose File.
       '<input type="file" class="cc-file" multiple' + (any ? '' : ' accept="' + ACCEPT + '"') + ' ' + fileAttr + ' aria-label="' + esc(label) + '"></label>';

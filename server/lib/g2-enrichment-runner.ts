@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { hasOpsPipelineMarkers } from './meeting-summary-persistence.js'
 import { isAbsolute } from 'node:path'
 
 export const G2_RESULT_PREFIX = 'COS_G2_RESULT='
@@ -7,6 +8,7 @@ export const G2_RESULT_PREFIX = 'COS_G2_RESULT='
 export interface G2EnrichmentOutcome {
   status: 'claimed' | 'retained' | 'enriched' | 'already-enriched' | 'blended'
   path: string
+  reason?: string
   title: string
 }
 
@@ -74,6 +76,17 @@ export function parseG2EnrichmentOutcome(stdout: string): G2EnrichmentOutcome | 
     }
   }
   return null
+}
+
+/** Older sync bridges use the same retained outcome for short clips and failed enrichment. */
+function stillNeedsG2Filing(outcome: G2EnrichmentOutcome): boolean {
+  if (outcome.status !== 'retained' || outcome.reason !== 'unverifiable') return false
+  const markdown = readFileSync(outcome.path, 'utf8')
+  const heading = /^## Transcript[ \t]*\r?$/m.exec(markdown)
+  if (!heading || !hasOpsPipelineMarkers(markdown.slice(0, heading.index))) return false
+  const transcript = markdown.slice(heading.index + heading[0].length).split(/\n---/, 1)[0].trim()
+  // The operations bridge uses its combined title/summary prompt above 500 characters.
+  return Array.from(transcript.slice(0, 1002)).length > 500
 }
 
 export function buildExactG2SyncArgs(
@@ -191,9 +204,14 @@ export async function runG2EnrichmentWithRetry(
     const attempt = await runAttempt(options)
     const outcome = attempt.code === 0 ? parseG2EnrichmentOutcome(attempt.stdout) : null
     if (outcome && isAbsolute(outcome.path) && fileExists(outcome.path)) {
-      return { ok: true, attempts: index + 1, outcome }
-    }
-    lastError = outcome
+      try {
+        if (options.macImport || options.claimOnly || !stillNeedsG2Filing(outcome))
+          return { ok: true, attempts: index + 1, outcome }
+        lastError = 'Saved G2 transcript still awaits its title and summary'
+      } catch (error) {
+        lastError = 'Could not verify retained G2 meeting: ' + String(error)
+      }
+    } else lastError = outcome
       ? `verified sentinel points to missing or non-absolute path: ${outcome.path}`
       : attemptError(attempt)
     options.onAttempt?.(`attempt ${index + 1} failed: ${lastError.slice(0, 500)}`)

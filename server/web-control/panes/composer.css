@@ -57,7 +57,16 @@
 /* Messages: Model and Effort sit behind the one tune icon (cc-me, data-cos="menus"), with the drop hint. */
 :is(form, div).cmp-shell.cc-composer .cc-me { display: inline-grid; }
 :is(form, div).cmp-shell.cc-composer:not(.menus-open) > .cc-foot { display: none; }
-:is(form, div).cmp-shell.cc-composer > .cc-foot { order: 5; padding: 4px 6px 2px; }
+:is(form, div).cmp-shell.cc-composer > .cc-foot { order: 5; padding: 4px 6px 2px; flex-wrap: wrap; }
+/* 7.0.118: the Messages row is the Sessions reply box, four items: clip, words, tune, Send. Drop is behind
+   the tune icon, a worded button with its line (cos-chat.js composerHtml). The row never wraps: beside three 44 px icons
+   and their gaps the words give way below 160 px rather than push a button onto a line of its own (382 px, no zoom). */
+/* One line of words is the icons' 44 px at any field size (16 px, or 18.8 px under his 0.85 Safari zoom), so the four
+   share one top; more lines grow the field upward with the icons at its foot. */
+:is(form, div).cmp-shell.cc-composer > .cmp-field { min-width: min(160px, calc(100% - 138px)); padding-block: calc((44px - 1.4em) / 2); }
+:is(form, div).cmp-shell.cc-composer .cc-drop-row { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+:is(form, div).cmp-shell.cc-composer .cc-drop { flex: none; min-height: 44px; padding: 0 16px; border-radius: 22px; font-size: 15px; }
+:is(form, div).cmp-shell.cc-composer .cc-drop-note { flex: 1 1 12rem; min-width: 0; font-size: 12px; color: var(--sub); }
 /* A close as an x in a sheet's corner (the Ask sheet's Cancel, Start a session's Cancel): a 44 px icon, its word its name. */
 .cmp-close { position: relative; display: inline-grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: transparent; font-size: 0; line-height: 0; flex: none; }
 .cmp-close::before { content: ''; width: 20px; height: 20px; background: var(--ink); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat; }

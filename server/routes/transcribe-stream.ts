@@ -9,6 +9,8 @@ import { chunkShowsVoiceLabel, macLiveVoicesMode } from '../lib/mac-voice-labels
 import { macWindowDisabledFor, macWindowStateFor, macWindowWithheldReason, noteMacWindowWithheld, startMacWindowDiarize } from '../lib/mac-window-replay.js'
 import { macWindowVoicesEnabled, type MacWindowVoiceState } from '../lib/mac-window-voices.js'
 import { MacParakeetUnavailableError, transcribeMacParakeet, transcribePhoneParakeet } from '../lib/mac-recording-asr.js'
+import { pcm16ToWav } from '../lib/nemotron-segments.js'
+import { MIC_MAX_CHUNKS, UNIDENTIFIED_MIC, isMicState, micChunk, noteG2Coverage, readMicTrack, recordMicChunk, setMicState, type MicTrackChunk } from '../lib/mac-mic-track.js'
 import { getMeetingStore } from '../lib/meeting-store.js'
 import { appendAutonomousSaveLog, getStopIntentStore, savedChunkReplay, type StopIntent } from '../lib/meeting-stop-intents.js'
 import { MAC_AUDIO, MAC_CAPTURE_ID, closeMacRecording, persistMacChunkReceipt, macError, registerMacRecording, requireMacRecording, readMacRecording, validateMacWav } from '../lib/mac-recording.js'
@@ -1651,6 +1653,35 @@ export function getSessionTranscript(sessionId: string, opts: { withGaps?: boole
   return lines.join('\n')
 }
 
+/** 7.0.119: the system-track transcript lines with each one's start (ms from capture start), gap markers included, in
+ *  the order getSessionTranscript({ withGaps: true }) renders them, so the save can merge the microphone track by time.
+ *  Mac chunks carry their START as `elapsed`. */
+export function getSessionTimedTranscriptLines(sessionId: string): Array<{ startMs: number; line: string }> | null {
+  const session = sessions.get(sessionId)
+  if (!session) return null
+  const renderChunk = (c: TranscriptChunk): string => (c.speaker ? `[${c.speaker}]: ${c.text}` : c.text)
+  const report = computeGapReport(session)
+  const missing = new Set(report.missingIndices)
+  const lines: Array<{ startMs: number; line: string }> = []
+  let gapRun = 0
+  let last = 0
+  const flushGap = (): void => {
+    if (gapRun > 0) {
+      lines.push({ startMs: last, line: `[… audio gap — ${gapRun} chunk${gapRun > 1 ? 's' : ''} lost in transit, not received by server …]` })
+      gapRun = 0
+    }
+  }
+  const maxIndex = Math.max(report.maxIndex, session.chunks.length - 1)
+  for (let i = 0; i <= maxIndex; i++) {
+    if (missing.has(i)) { gapRun++; continue }
+    flushGap()
+    const c = session.chunks[i]
+    if (c && c.text) { last = Math.max(last, Number.isFinite(c.elapsed) ? c.elapsed : last); lines.push({ startMs: last, line: renderChunk(c) }) }
+  }
+  flushGap()
+  return lines
+}
+
 /** Get structured chunks with timing + speaker confidence (for blended meeting pipeline) */
 export function getSessionChunks(sessionId: string): TranscriptChunk[] | null {
   const session = sessions.get(sessionId)
@@ -2015,10 +2046,12 @@ export function macDiscardRefusal(input: {
   asrCompletedIndices: number[]
   silentForMs: number
   chunkInProgress: boolean
+  /** 7.0.119: the microphone track heard words (lib/mac-mic-track.ts). A capture only the person at the Mac spoke in is not silent. */
+  micSpeech?: boolean
 }): MacDiscardRefusal | null {
   if (!MAC_CAPTURE_ID.test(input.sessionId)) return 'not_mac_capture'
   if (!input.present) return 'session_not_found'
-  if (input.canonicalCount > 0) return 'has_speech'
+  if (input.canonicalCount > 0 || input.micSpeech) return 'has_speech'
   const completed = new Set(input.asrCompletedIndices)
   if (input.receivedIndices.some(index => !completed.has(index))) return 'asr_in_progress'
   if (input.chunkInProgress) return 'chunk_in_progress'
@@ -2039,7 +2072,8 @@ export async function discardSilentMacCapture(sessionId: string, options: { now?
         receivedIndices: session?.receivedIndices ?? [],
         asrCompletedIndices: session?.asrCompletedIndices ?? [],
         silentForMs: session ? now - session.lastActivityAt : 0,
-        chunkInProgress: macChunkLocks.has(sessionId),
+        chunkInProgress: macChunkLocks.has(sessionId) || macMicLocks.has(sessionId),
+        micSpeech: macMicHasSpeech(sessionId),
       }),
     }
   }
@@ -2577,6 +2611,9 @@ async function processStreamChunk(opts: {
   session.lastActivityAt = Date.now()
   recordReceivedChunk(session, chunkIndex)
   persistSessionRequired(sessionId)
+  // 7.0.119: G2 audio for this moment reached the server, so a Mac recording running now has the wearer's voice from the
+  // glasses and its microphone yields for this stretch (lib/mac-mic-track.ts). Never fails the G2 chunk.
+  if (!phoneCapture && !MAC_CAPTURE_ID.test(sessionId)) noteG2CoverageOnMacCaptures(session, opts.clientElapsed, audioBuffer)
 
   // 6.61.0: Nemotron reads the durable WAV just written, in parallel with
   // Whisper, on the Neural Engine, inside its own budget. It is started before
@@ -2965,8 +3002,8 @@ transcribeStreamRouter.get('/transcribe-stream/provisional', (req, res) => {
 
 /** Unlike the received ledger, only these canonical completions acknowledge ASR.
  * A native stop supplies the total captured chunks, including its last tail. */
-export function assertMacCaptureComplete(sessionId: string, expectedChunkCount: unknown): void {
-  if (!Number.isInteger(expectedChunkCount) || Number(expectedChunkCount) < 1 || Number(expectedChunkCount) > 10000) {
+export function assertMacCaptureComplete(sessionId: string, expectedChunkCount: unknown, allowMicOnly = false): void {
+  if (!Number.isInteger(expectedChunkCount) || Number(expectedChunkCount) < (allowMicOnly ? 0 : 1) || Number(expectedChunkCount) > 10000) {
     throw macError(400, 'mac_chunk_count_required', 'Mac save requires the total captured chunk count')
   }
   const session = sessions.get(sessionId)
@@ -2984,7 +3021,7 @@ export function assertMacCaptureComplete(sessionId: string, expectedChunkCount: 
 transcribeStreamRouter.get('/mac-recording/capabilities', (_req, res) => {
   // 6.83.2: `discard` advertises POST /api/meeting/sessions/:id/discard for a stranded no-sound capture. Older
   // servers omit it, and COS Control then discards only its own local copy and says so.
-  res.set('Cache-Control', 'private, no-store').json({ available: true, ...MAC_AUDIO, serverInstanceId: getServerInstanceId(), discard: true, titleSteer: TITLE_STEER_CAPABILITY })
+  res.set('Cache-Control', 'private, no-store').json({ available: true, ...MAC_AUDIO, serverInstanceId: getServerInstanceId(), discard: true, titleSteer: TITLE_STEER_CAPABILITY, micTrack: true })
 })
 function requireMacPin(req: { get(name: string): string | undefined }): string {
   const pin = req.get('X-COS-Server-Instance')?.trim()
@@ -2999,6 +3036,8 @@ transcribeStreamRouter.post('/mac-recording/start', (req, res) => {
     // 6.86.0: `liveCues: true` asks for live cues on this recording (COS Control's live meeting view). Checked before
     // anything is written, so a bad body admits nothing.
     if (req.body.liveCues !== undefined && typeof req.body.liveCues !== 'boolean') throw macError(400, 'invalid_live_cues', 'liveCues must be true or false')
+    // 7.0.119: what the microphone track is doing at the start (COS Control 0.5.431). Absent: an older Control, no track.
+    if (req.body.micState !== undefined && !isMicState(req.body.micState)) throw macError(400, 'invalid_mic_state', 'micState must be on, denied, off, unavailable or failed')
     if (isSessionDeleted(req.body.captureId) || getMeetingStore().findBySessionId(req.body.captureId)) throw macError(410, 'session_closed', 'Capture is closed')
     // An existing non-Mac session may not acquire new source metadata.
     if (sessions.has(req.body.captureId) && !readMacRecording(req.body.captureId)) throw macError(409, 'mac_capture_conflict', 'Capture ID already exists')
@@ -3007,6 +3046,7 @@ transcribeStreamRouter.post('/mac-recording/start', (req, res) => {
     const session = getSession(recording.sessionId,{newMacRegistry:!replayed})
     if (!session.chunks.some(Boolean)) session.startTime = recording.startTime
     persistSessionRequired(recording.sessionId)
+    if (req.body.micState !== undefined) setMicState(recording.sessionId, req.body.micState, typeof req.body.micReason === 'string' ? req.body.micReason : undefined)
     // Arming happens only after the recording is admitted, and its answer never fails the start (armMacLiveCues returns a
     // reason code instead of throwing). Without `liveCues: true` the answer is what 6.85.0 sent plus the additive `titleSteer` (6.99.0).
     let liveCues: MacLiveCuesAnswer | undefined
@@ -3041,6 +3081,120 @@ transcribeStreamRouter.post('/mac-recording/:captureId/chunks', async (req, res)
     if (prior?.audioSha256 && prior.audioSha256 !== sha256Hex(audio)) throw macError(409, 'mac_chunk_conflict', 'Chunk index already holds different audio')
     res.json(await processStreamChunk({ sessionId: id, chunkIndex, clientSpeaker: 'Ext', audioBuffer: audio, clientElapsed: elapsed - duration, audioDurationMs: duration, startTimeOverride: recording.startTime }))
   } catch (error) { sendStreamError(res, error) } finally { if (locked) {macChunkLocks.delete(id);if(sessions.get(id)?.speakerIdentityPolicy==='mac-native-v1')macSpeakerLiveScheduler.schedule(id)}; lease?.release() }
+})
+
+// 7.0.119: the Mac recording's microphone track (lib/mac-mic-track.ts). Its own chunk sequence, its own WAV names
+// (mic_NNNN.wav beside the system chunk_NNNN.wav) and its own record: never session.chunks, so no HQ, Nemotron, profile
+// or speaker-call pass ever sees a second index space. The microphone receipt retains its own speaker decision.
+const macMicLocks = new Set<string>()
+function macMicHasSpeech(sessionId: string): boolean {
+  try { return (readMicTrack(sessionId)?.chunks ?? []).some(chunk => chunk.text.trim().length > 0) } catch { return true }
+}
+function noteG2CoverageOnMacCaptures(session: TranscriptSession, clientElapsed: number | undefined, audio: Buffer): void {
+  try {
+    const durationMs = Math.max(0, audio.length - 44) / 32
+    if (!(durationMs > 0)) return
+    // A G2 chunk's elapsed is its END (the seal), measured from the session start.
+    const endAbs = session.startTime + (Number.isFinite(clientElapsed) && (clientElapsed as number) >= 0 ? (clientElapsed as number) : Date.now() - session.startTime)
+    for (const [id, mac] of sessions) {
+      if (!MAC_CAPTURE_ID.test(id) || isSessionDeleted(id) || endAbs <= mac.startTime) continue
+      noteG2Coverage(id, endAbs - durationMs, endAbs)
+    }
+  } catch (error) {
+    console.warn(`[mac-mic] G2 coverage not noted: ${errMsg(error)}`)
+  }
+}
+async function transcribeMicChunk(sessionId: string, audio: Buffer): Promise<{ text: string; speechSec: number | null; asrProvider: string; model?: string; fallbackReason?: string }> {
+  const stt = readSttSettings()
+  const quiet = decideQuiet(audio, stt.quietGate)
+  // Most of a call the person at the Mac is listening: a quiet mic chunk is recorded empty without running ASR.
+  if (quiet.isQuiet) return { text: '', speechSec: quiet.speechSec, asrProvider: 'none', fallbackReason: 'quiet' }
+  const front = await asrFrontEnd(audio, stt.frontEnd)
+  let raw = ''
+  let asrProvider = 'server-whisper'
+  let model: string | undefined
+  if (stt.hq === 'parakeet-ultra') {
+    const result = await transcribeMacParakeet(front, quiet.speechSec)
+    raw = result.text; asrProvider = result.asrProvider; model = result.model
+  } else {
+    raw = (await transcribeWithServerWhisper(audio, front, '', false)).text
+  }
+  // The hallucination filters read and keep their own history; the mic track keeps a separate one.
+  const track = readMicTrack(sessionId)
+  const shadow = { chunks: (track?.chunks ?? []).map(c => ({ text: c.text, speaker: 'mic', elapsed: c.startMs, similarity: 0 })), startTime: 0, title: '', lastActivityAt: Date.now() } as TranscriptSession
+  const sanitized = sanitizeStreamTranscript(sessionId, shadow, applyCorrections(raw), silenceDropsAllowed(quiet))
+  return { text: sanitized.text, speechSec: quiet.speechSec, asrProvider, ...(model ? { model } : {}), ...(sanitized.fallbackReason ? { fallbackReason: sanitized.fallbackReason } : {}) }
+}
+/** A desk mic can hear several people. Require the same enrolled voice in both halves before naming the chunk. */
+function recognizeMacMic(audio: Buffer, text: string, speechSec: number | null): string {
+  const pcm = audio.subarray(44)
+  const half = 2 * Math.floor(pcm.length / 4)
+  if (!text.trim() || half < VOICEPRINT_MIN_AUDIO_SEC * 32000 ||
+      (speechSec !== null && speechSec < VOICEPRINT_MIN_AUDIO_SEC) || !isEmbeddingAvailable()) return UNIDENTIFIED_MIC
+  const identify = (wav: Buffer) => {
+    const match = identifySpeaker(wav, undefined, { event: 'mac-microphone', prioritizeOwner: false, minSimilarity: AUTO_ENROLL_THRESHOLD })
+    return match && match.speaker !== 'Ext' && Number.isFinite(match.similarity) &&
+      match.similarity >= AUTO_ENROLL_THRESHOLD && match.similarity <= 1 ? match.speaker : null
+  }
+  const name = identify(audio)
+  if (!name || identify(pcm16ToWav(pcm.subarray(0, half))) !== name ||
+      identify(pcm16ToWav(pcm.subarray(half))) !== name) return UNIDENTIFIED_MIC
+  return name
+}
+function micReceipt(id: string, chunk: MicTrackChunk, serverInstanceId: string, replayed: boolean) {
+  return { sessionId: id, captureId: id, track: 'mic', chunkIndex: chunk.index, serverInstanceId, asrCompleted: true, canonical: chunk.text.trim().length > 0, text: chunk.text, speaker: chunk.speaker ?? getOwnerSpeakerLabel(), elapsed: chunk.startMs, durationMs: chunk.durationMs, replayed }
+}
+transcribeStreamRouter.post('/mac-recording/:captureId/mic-state', (req, res) => {
+  try {
+    requireMacPin(req)
+    const id = String(req.params.captureId ?? '')
+    requireMacRecording(id)
+    if (!isMicState(req.body?.micState)) throw macError(400, 'invalid_mic_state', 'micState must be on, denied, off, unavailable or failed')
+    const track = setMicState(id, req.body.micState, typeof req.body?.micReason === 'string' ? req.body.micReason : undefined)
+    res.json({ sessionId: id, micState: track.micState, micChunks: track.chunks.length })
+  } catch (error) { sendStreamError(res, error) }
+})
+transcribeStreamRouter.post('/mac-recording/:captureId/mic-chunks', async (req, res) => {
+  let lease: MaintenanceWorkLease | undefined
+  let locked = false
+  const id = String(req.params.captureId ?? '')
+  try {
+    const serverInstanceId = requireMacPin(req)
+    requireMacRecording(id)
+    if (isSessionDeleted(id)) throw macError(410, 'session_closed', 'Capture is closed')
+    const chunkIndex = Number(req.query.chunkIndex)
+    if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= MIC_MAX_CHUNKS) throw macError(400, 'invalid_chunk_index', 'Invalid microphone chunk index')
+    const elapsed = Number(req.query.elapsed)
+    if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed > 24 * 60 * 60 * 1000) throw macError(400, 'invalid_elapsed', 'Valid capture elapsed time required')
+    if (macMicLocks.has(id)) throw macError(409, 'mac_chunk_in_progress', 'Another microphone chunk is processing; retry the same chunk after its receipt')
+    macMicLocks.add(id); locked = true
+    lease = acquireRecordingChunkLease({ allowDuringDrain: sessions.has(id) })
+    const audio = await readBoundedRawBody(req, MAC_AUDIO.maxChunkBytes)
+    const duration = validateMacWav(audio)
+    if (elapsed < duration) throw macError(400, 'invalid_elapsed', 'Chunk end precedes its duration')
+    const audioSha256 = sha256Hex(audio)
+    const prior = micChunk(id, chunkIndex)
+    if (prior) {
+      if (prior.audioSha256 !== audioSha256) throw macError(409, 'mac_mic_chunk_conflict', 'Microphone chunk index already holds different audio')
+      res.json(micReceipt(id, prior, serverInstanceId, true)); return
+    }
+    const dir = resolve(SESSION_AUDIO_DIR, id)
+    ensurePrivateDirectory(dir)
+    try {
+      durableAtomicWriteFileSync(resolve(dir, `mic_${String(chunkIndex).padStart(4, '0')}.wav`), audio, { mode: 0o600 })
+    } catch (error) {
+      throw makeHttpError(503, `microphone audio persistence failed: ${errMsg(error)}`, 'session_audio_persistence_failed')
+    }
+    const heard = await transcribeMicChunk(id, audio)
+    if (isSessionDeleted(id)) throw macError(410, 'session_closed', 'Capture is closed')
+    const chunk: MicTrackChunk = { index: chunkIndex, startMs: Math.round(elapsed - duration), durationMs: duration, text: heard.text, speaker: recognizeMacMic(audio, heard.text, heard.speechSec), audioSha256, speechSec: heard.speechSec, asrProvider: heard.asrProvider, ...(heard.model ? { model: heard.model } : {}), ...(heard.fallbackReason ? { fallbackReason: heard.fallbackReason } : {}) }
+    recordMicChunk(id, chunk)
+    const session = sessions.get(id)
+    if (session) { session.lastActivityAt = Date.now(); try { persistSessionRequired(id) } catch { /* the mic record is durable; the idle clock is best effort */ } }
+    // Timing and the character count only: the meeting text never goes to the server log.
+    console.log(`[mac-mic] chunk #${chunkIndex} | ${audio.length}b | ${heard.asrProvider} | chars=${heard.text.length}${heard.fallbackReason ? ` | ${heard.fallbackReason}` : ''}`)
+    res.json(micReceipt(id, chunk, serverInstanceId, false))
+  } catch (error) { sendStreamError(res, error) } finally { if (locked) macMicLocks.delete(id); lease?.release() }
 })
 
 const phoneChunkLocks = new Set<string>()

@@ -146,11 +146,11 @@ describe('saved Mac call producer lifecycle', () => {
     })
     const remove = f.finalizationJobs.remove.bind(f.finalizationJobs)
     vi.spyOn(f.finalizationJobs, 'remove').mockImplementation(id => { order.push('job-remove'); return remove(id) })
-    scheduleFinalizationJob(job, { finalizationJobs: f.finalizationJobs, runBatch: vi.fn(), transcriptCleanup: async () => ({ skipped: true } as any), scheduleBackground: task => { tasks.push(task) } })
+    scheduleFinalizationJob(job, { finalizationJobs: f.finalizationJobs, runBatch: vi.fn(), transcriptCleanup: async () => ({ skipped: true } as any), checkSavedMacVoices: id => { expect(id).toBe(f.sid); order.push('review') }, scheduleBackground: task => { tasks.push(task) } })
     await vi.waitFor(() => expect(order).toContain('freeze-start'))
     expect(f.finalizationJobs.get(f.sid)).not.toBeNull(); expect(order).not.toContain('job-remove')
     release(); await Promise.all(tasks); await Promise.all(tasks)
-    expect(order.slice(0, 3)).toEqual(['freeze-start', 'freeze-return', 'job-remove'])
+    expect(order).toEqual(['freeze-start', 'freeze-return', 'job-remove', 'review'])
     expect(f.finalizationJobs.get(f.sid)).toBeNull()
   })
   it('registers the standalone consumer before the log-only consumer even when filing is unavailable', async () => {

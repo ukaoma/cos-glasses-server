@@ -99,13 +99,17 @@ function finalizedTriggerErrors(text: string): string[] {
   if (!(filing.includes('} finally {') && notify >= 0 && shadow > notify)) errors.push('original producer registration must precede log-only notification in filing finally')
   if ([...source.matchAll(/\(deps\.shadowNotify \?\? notifySpeakerShadowFinalized\)\(/g)].length !== 1 || /\bnotifySpeakerShadowFinalized\(/.test(source)) errors.push('single log-only filing trigger, no direct completion trigger')
   const finalizer = source.slice(source.indexOf('export function scheduleFinalizationJob('))
+  const delegate = finalizer.slice(finalizer.indexOf('const fileMac ='), finalizer.indexOf('const jobStartedAt'))
+  const delegateFiles = delegate.indexOf('runtime.scheduleBackground(fileFinishedMacRecording(current.sessionId, current.meetingPath, label)')
+  const reviews = delegate.indexOf('runtime.checkSavedMacVoices?.(current.sessionId)')
+  if (!(delegateFiles >= 0 && delegate.indexOf('.then(', delegateFiles) > delegateFiles && reviews > delegate.indexOf('.then(', delegateFiles))) errors.push('voice review follows filing')
   const complete = finalizer.indexOf("markCanonicalFinalizationState(current.sidecarPath, 'complete', false)")
   const freeze = finalizer.indexOf('await notifyMacSpeakerCallFinalized({ sessionId: current.sessionId, sidecarPath: current.sidecarPath, freezeOnly: true })', complete)
   const remove = finalizer.indexOf('runtime.finalizationJobs.remove(current.sessionId)', complete)
-  const file = finalizer.indexOf("fileFinishedMacRecording(current.sessionId, current.meetingPath, 'meeting/save')", complete)
+  const file = finalizer.indexOf("fileMac(current, 'meeting/save')", complete)
   if (!(complete >= 0 && freeze > complete && remove > freeze && file > remove)) errors.push('complete -> freeze under finalization guard -> remove -> background filing')
   const recovery = finalizer.slice(finalizer.indexOf('if (canonicalFinalizationIsComplete(current))'), finalizer.indexOf("if (current.phase === 'capture_pending')"))
-  if (!/await notifyMacSpeakerCallFinalized\(\{ sessionId: current\.sessionId, sidecarPath: current\.sidecarPath, freezeOnly: true \}\)[\s\S]*runtime\.finalizationJobs\.remove\(current\.sessionId\)[\s\S]*fileFinishedMacRecording/.test(recovery)) errors.push('complete recovery freezes before releasing job and filing')
+  if (!/await notifyMacSpeakerCallFinalized\(\{ sessionId: current\.sessionId, sidecarPath: current\.sidecarPath, freezeOnly: true \}\)[\s\S]*runtime\.finalizationJobs\.remove\(current\.sessionId\)[\s\S]*fileMac\(current, 'meeting\/resume'\)/.test(recovery)) errors.push('complete recovery freezes before releasing job and filing')
   return errors
 }
 

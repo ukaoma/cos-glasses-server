@@ -1,6 +1,7 @@
 import { PHONE_CAPTURE_ID, PHONE_SOURCE_TYPE, requirePhoneRecording, closePhoneRecording } from './phone-recording.js'
 import { isVoiceLabel } from './mac-voice-labels.js'
 import { MAC_SOURCE_TYPE, readMacRecording, closeMacRecording } from './mac-recording.js'
+import type { SavedMicTrack } from './mac-mic-track.js'
 import {
   chmodSync,
   existsSync,
@@ -197,6 +198,12 @@ export interface SaveMeetingInput {
    * between the canonical commit and creation of the replay job. */
   finalizationRequired?: boolean
   claimPending?: boolean
+  /** 7.0.119: a Mac recording's "Captured voices" row (lib/mac-mic-track.ts capturedVoicesValue). Absent: the old row. */
+  macCapturedVoices?: string
+  /** 7.0.119: the microphone track, kept so its lines can be put back after any transcript rewrite. */
+  micTrack?: SavedMicTrack | null
+  /** 7.0.119: the system-track word count (the HQ quality gate compares against the system track alone). */
+  systemWordCount?: number
 }
 
 export interface SavedMeeting {
@@ -451,7 +458,7 @@ export class MeetingStore {
       `| **Duration** | ${durationMin} minutes |`,
       mac ? '| **Source** | Mac System Audio |' : phone ? '| **Source** | iPhone Microphone |' : '| **Source** | G2 Glasses |',
       ...(phone ? ['| **Capture source** | iphone_microphone |', '| **Speaker policy** | anonymous |'] : []),
-      ...(mac ? ['| **Capture source** | mac_system_audio |', '| **Captured voices** | Other participants only |'] : []),
+      ...(mac ? ['| **Capture source** | mac_system_audio |', `| **Captured voices** | ${escapeTableValue(input.macCapturedVoices ?? 'Other participants only')} |`] : []),
       `| **Domain** | ${escapeTableValue(domain)} |`,
       ...(titleSteer ? [`| **Title steer** | ${escapeTableValue(titleSteer)} |`] : []),
       `| **Transfer integrity** | ${integrityValue} |`,
@@ -492,13 +499,15 @@ export class MeetingStore {
       // 6.61.0: a chunk can hold two named voices; its segments count too.
       // 6.90.0: a Mac `Voice N` placeholder is no more a speaker than `Ext` is.
       speakers: [...new Set(input.chunks.flatMap(chunk => [chunk.speaker, ...(chunk.segments ?? []).map(segment => segment.speaker)])
-        .filter(speaker => speaker && speaker !== 'Ext' && !isVoiceLabel(speaker)))],
+        .filter(speaker => speaker && speaker !== 'Ext' && !isVoiceLabel(speaker))
+        .concat(input.micTrack?.namedSpeakers ?? (input.micTrack && input.macCapturedVoices?.startsWith('You ') ? [input.micTrack.ownerLabel] : [])))],
+      ...(mac && input.micTrack ? { micTrack: input.micTrack } : {}),
       chunks: input.chunks,
       chunkEntries: input.chunkEntries ?? input.chunks.map((chunk, chunkIndex) => ({ chunkIndex, chunk })),
       transferIntegrity: input.transferIntegrity ?? null,
       transcriptionQuality: 'streaming',
       batchApplied: false,
-      streamingWordCount: wordCount(transcript),
+      streamingWordCount: input.systemWordCount ?? wordCount(transcript),
       ...(input.finalizationRequired ? {
         finalizationState: 'capture_pending',
         claimPending: input.claimPending === true,

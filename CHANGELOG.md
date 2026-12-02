@@ -1,3 +1,10 @@
+## 7.0.122
+
+- Mac recordings can capture your microphone separately from system playback. When playback is idle, the microphone can still carry the meeting through save and recovery.
+- When both devices record a call, COS installations with the matching operations update can file one Mac + G2 transcript, recover microphone speech in gaps, and retain confirmed speaker names on repeat saves.
+- Full G2 recordings retry filing after a title or summary failure. Meetings now uses a separately recorded time when sorting by Newest.
+- The Messages composer keeps attachments, text, options, and Send on one row on narrow screens.
+
 ## 7.0.117
 
 On Today, Send stays beside the input when the Duo folds or unfolds. The composer has an even inset and a gap above Running.

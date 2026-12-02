@@ -93,6 +93,23 @@ describe('exact G2 enrichment runner', () => {
     expect(sleep.mock.calls).toEqual([[5], [30]])
   })
 
+  it('retries an older bridge that marked a full transcript with pending summary as retained', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cos-g2-pending-'))
+    try {
+      const path = join(dir, 'saved.md')
+      const pending = '# G2 Recording\n## Summary\n*G2 recording — summary pending pipeline processing.*\n## Transcript\n'
+      writeFileSync(path, pending + 'Meeting words. '.repeat(60))
+      const result = (status: string) => ({ code: 0, stderr: '', stdout: G2_RESULT_PREFIX +
+        JSON.stringify({ path, title: 'Meeting', status, reason: 'unverifiable' }) })
+      const runAttempt = vi.fn().mockResolvedValueOnce(result('retained')).mockResolvedValueOnce(result('enriched'))
+      expect(await runG2EnrichmentWithRetry({ ...options, retryDelaysMs: [0, 0] }, { runAttempt }))
+        .toMatchObject({ ok: true, attempts: 2, outcome: { status: 'enriched' } })
+      writeFileSync(path, pending + 'A short check.')
+      expect(await runG2EnrichmentWithRetry(options, { runAttempt: async () => result('retained') }))
+        .toMatchObject({ ok: true, attempts: 1, outcome: { status: 'retained' } })
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
   it('returns a truthful terminal failure after exhausting the bounded schedule', async () => {
     const runAttempt = vi.fn(async () => ({ code: 0, stdout: '', stderr: '' }))
 

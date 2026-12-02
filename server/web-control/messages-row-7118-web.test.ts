@@ -1,0 +1,106 @@
+/**
+ * 7.0.118: the Messages composer is the Sessions reply box, one row:
+ * clip, the words, the tune icon and the round Ask. No separate camera (the clip's iOS sheet offers Take Photo or Video),
+ * and Drop behind the tune icon with Model and Effort, its line under it; Option-Return still drops. The chat runs for
+ * real against a small fake DOM; the measured row (one line box, field width, placeholder on one line, Drop reachable
+ * and dropping) is the WebKit check test-support/messages-row-browser.mjs.
+ */
+import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const CHAT_SOURCE = readFileSync(join(HERE, 'panes', 'cos-chat.js'), 'utf8')
+const CMP = readFileSync(join(HERE, 'panes', 'composer.css'), 'utf8')
+const flush = () => new Promise(r => setTimeout(r, 0))
+
+function loadChat(coarse: boolean) {
+  const posts: Array<{ path: string; body: any }> = []
+  const inputs: Record<string, { value: string; focus: () => void }> = {}
+  const W: Record<string, unknown> = {
+    $: () => null, esc: (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'),
+    toast: () => {}, autoGrow: () => {}, md: (s: unknown) => String(s), skeletonRows: () => '',
+    toDate: (s: string) => new Date(s), readStore: () => ({}), writeStore: () => {},
+    parseRoute: () => ({ pane: 'messages', args: ['cos'] }), go: () => {}, showAuth: () => {},
+    api: (path: string, o?: { method?: string; body?: unknown }) => {
+      if (o?.method === 'POST') posts.push({ path, body: o.body })
+      return Promise.resolve({})
+    },
+  }
+  // coarse: a phone or the Duo, where 7.0.117 drew the camera beside the clip.
+  const media = (q: string) => ({ matches: coarse && /pointer: coarse/.test(q), addEventListener: () => {} })
+  const document = {
+    addEventListener: () => {}, querySelectorAll: () => [], querySelector: () => null,
+    getElementById: (id: string) => (inputs[id] ??= { value: '', focus() {} }),
+    activeElement: null, hidden: false, body: { scrollHeight: 0 }, scrollingElement: {}, createElement: () => ({ setAttribute() {}, classList: { add() {} } }),
+  }
+  const navigator = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 Version/26.1 Mobile/15E148 Safari/604.1', maxTouchPoints: 5 }
+  const window = { COSWeb: W, matchMedia: media, scrollTo: () => {}, localStorage: { getItem: () => null, setItem: () => {} }, navigator }
+  const ctx = vm.createContext({ window, document, navigator, setTimeout, clearTimeout, console, Date, JSON, Math, Promise, localStorage: window.localStorage, crypto: globalThis.crypto })
+  vm.runInContext(CHAT_SOURCE, ctx)
+  const chat = W.cosChat as any
+  chat._state.caps = { dropIt: true, jobs: true, steer: false }
+  return { chat, posts, inputs }
+}
+/** The chat's composer split into its row (cmp-row) and its foot (cc-foot, the tune icon's sheet). */
+function parts(html: string) {
+  const form = html.slice(html.indexOf('<form class="cc-composer cmp-shell" data-cos-form="chat"'), html.indexOf('</form>') + 7)
+  const row = form.slice(form.indexOf('<div class="cc-buttons cmp-row">'), form.indexOf('<div class="cc-foot">'))
+  const foot = form.slice(form.indexOf('<div class="cc-foot">'), form.indexOf('<p class="cc-note'))
+  return { form, row, foot }
+}
+
+describe('7.0.118: the Messages composer is one row, as Sessions', () => {
+  for (const coarse of [true, false]) {
+    it('the row is clip, words, tune and Ask, with no camera and no Drop in it (' + (coarse ? 'a phone' : 'a desk') + ')', () => {
+      const { chat } = loadChat(coarse)
+      const { form, row } = parts(chat._chatSkeleton())
+      expect(form, 'the composer is drawn').toContain('<textarea class="field cc-input cmp-field" id="cos-input"')
+      expect(form, 'no camera in the Messages composer').not.toContain('cc-camera')
+      expect(form).not.toContain('capture=')
+      expect(row.match(/class="cx-btn cc-attach"/g) || [], 'one clip').toHaveLength(1)
+      expect(row).toContain('aria-label="Attach photos, videos or files"')
+      expect(row, 'the clip takes photos and videos from the iOS sheet').toMatch(/accept="image\/\*,[^"]*video\/quicktime,\.mov"/)
+      expect(row).toContain('data-cos="menus"')
+      expect(row).toContain('data-cos="ask"')
+      expect(row, 'Drop takes no slot in the row').not.toContain('data-cos="drop"')
+      expect(row.match(/<(?:button|label)\b/g) || [], 'three controls beside the words').toHaveLength(3)
+    })
+  }
+  it('Drop sits behind the tune icon, a worded button with its line, and only once', () => {
+    const { chat } = loadChat(true)
+    const { form, foot } = parts(chat._chatSkeleton())
+    expect(foot).toContain('<button type="button" class="cx-btn cc-drop" data-cos="drop">Drop it instead</button>')
+    expect(foot).toContain('A drop never sends anything to anyone.')
+    expect(form.match(/data-cos="drop"/g) || []).toHaveLength(1)
+    // The sheet the tune icon opens is this foot (composer.css hides it until menus-open).
+    expect(CMP).toContain(':is(form, div).cmp-shell.cc-composer:not(.menus-open) > .cc-foot { display: none; }')
+  })
+  it('Drop drops, by its tap and by Option-Return, and Return still asks', async () => {
+    const a = loadChat(true)
+    a.chat._chatSkeleton()
+    a.inputs['cos-input'] = { value: 'Call the framer on Friday', focus() {} }
+    a.chat.onClick({ getAttribute: (n: string) => (n === 'data-cos' ? 'drop' : null), closest: () => ({ getAttribute: () => 'chat' }) })
+    await flush()
+    expect(a.posts.map(p => p.path)).toContain('/api/drops')
+    expect(a.posts.find(p => p.path === '/api/drops')!.body).toMatchObject({ text: 'Call the framer on Friday', source: 'web' })
+    const b = loadChat(true)
+    b.inputs['cos-input'] = { value: 'Option-Return drops this', focus() {} }
+    const field = { classList: { contains: (c: string) => c === 'cc-input' }, closest: () => ({ getAttribute: () => 'chat' }), getAttribute: () => null }
+    b.chat.onKey({ target: field, key: 'Enter', altKey: true, preventDefault() {} })
+    await flush()
+    expect(b.posts.map(p => p.path)).toEqual(['/api/drops'])
+  })
+  it('the placeholder is short enough for one line in the folded row', () => {
+    const { chat } = loadChat(true)
+    const ph = /id="cos-input" rows="1" maxlength="2000" placeholder="([^"]*)"/.exec(chat._chatSkeleton())![1]
+    expect(ph).toBe('Message COS')
+    expect(ph).not.toMatch(/[—→]/)
+  })
+  it('the row cannot wrap: beside three 44 px icons the words give way below 160 px, and one line is the icons\' height', () => {
+    expect(CMP).toContain(':is(form, div).cmp-shell.cc-composer > .cmp-field { min-width: min(160px, calc(100% - 138px)); padding-block: calc((44px - 1.4em) / 2); }')
+    expect(CMP).toContain(':is(form, div).cmp-shell.cc-composer > .cc-foot { order: 5; padding: 4px 6px 2px; flex-wrap: wrap; }')
+  })
+})

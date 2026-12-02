@@ -10,8 +10,7 @@
 // this file does not read or change meeting-speaker-policy.ts, identifySpeaker, SEARCH_THRESHOLD or
 // AUTO_ENROLL_THRESHOLD.
 //
-// ON CLICK ONLY. POST /meeting/:sessionId/voice-suggestions is the one caller of `start`. Nothing here runs
-// from GET /speakers, at save, on a sweep or at startup.
+// A completed Mac save prepares the review. An explicit review can retry if capture or maintenance was active.
 //
 // WRITES NOTHING. No profile, label, sidecar or vector file. Results live in memory, bound to the meeting's
 // sourceRevision, and vectors are dropped as soon as a voice is decided. A restart means clicking again.
@@ -419,7 +418,7 @@ export class VoiceSuggestionRunner {
     return { sourceRevision: job.sourceRevision, suggestions: job.suggestions.map(suggestion => ({ ...suggestion, labels: [...suggestion.labels] })) }
   }
 
-  /** Called by POST and nothing else. Returns the current job when there is one for this revision and profile store. */
+  /** Returns the current job when there is one for this revision and profile store. */
   start(input: VoiceSuggestionStartInput): VoiceSuggestionsBody {
     const storeFingerprint = this.deps.storeFingerprint()
     const existing = this.jobs.get(input.sessionId)
