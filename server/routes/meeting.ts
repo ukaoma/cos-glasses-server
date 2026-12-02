@@ -59,10 +59,21 @@ import { registerMacVoiceNamingBatchRoutes } from '../lib/mac-voice-naming-batch
 import { getVoiceSuggestionRunner, voiceSidecarEntries, voiceSuggestionPauseLease, voiceSuggestionRecordingLease, type VoiceSuggestionBlock, type VoiceSuggestionRunner } from '../lib/mac-voice-suggestions.js'
 import { isMacCaptureSidecar, isVoiceLabel } from '../lib/mac-voice-labels.js'
 
-function requireMacRecordingForSave(sessionId: string, expectedChunkCount: unknown): void {
+function requireMacRecordingForSave(sessionId: string, expectedChunkCount: unknown, body?: Record<string, unknown> | null): void {
   try {
     requireMacRecording(sessionId)
     assertMacCaptureComplete(sessionId, expectedChunkCount)
+    // 7.0.119: the microphone track is complete too, and the save says what the microphone did (COS Control 0.5.431).
+    if (body?.micState !== undefined) {
+      if (!isMicState(body.micState)) throw Object.assign(new Error('micState must be on, denied, off, unavailable or failed'), { status: 400, reason: 'invalid_mic_state' })
+      setMicState(sessionId, body.micState, typeof body.micReason === 'string' ? body.micReason : undefined)
+    }
+    if (body?.expectedMicChunkCount !== undefined) {
+      const expected = Number(body.expectedMicChunkCount)
+      if (!Number.isInteger(expected) || expected < 0 || expected > MIC_MAX_CHUNKS) throw Object.assign(new Error('Invalid expectedMicChunkCount'), { status: 400, reason: 'invalid_expected_mic_chunk_count' })
+      const missing = missingMicChunks(readMicTrack(sessionId), expected)
+      if (missing.length) throw Object.assign(new Error(`${missing.length} microphone chunk${missing.length === 1 ? ' has' : 's have'} not reached COS yet`), { status: 409, reason: 'mac_mic_chunks_missing' })
+    }
   } catch (error) {
     const failure = error as Error & { status?: number; reason?: string }
     throw new MeetingStoreError(failure.message, failure.status ?? 409, failure.reason ?? 'mac_capture_not_started')
@@ -155,6 +166,7 @@ import {
   getSessionStartTime,
   publishLiveTitleSteer,
   getSessionTranscript,
+  getSessionTimedTranscriptLines,
   getMeetingSessionStatus,
   getStrandedCaptures,
   getTranscriptionSessionLiveness,
@@ -178,6 +190,7 @@ import { assertVoiceEvidenceSource } from '../lib/voice-evidence-guard.js'
 import { domainForMeeting, resolveDomains } from '../lib/domains.js'
 import { effectiveSaveTitle, getTitleSteerStore, normalizeTitleSteer, TitleSteerError, type TitleSteerStore } from '../lib/meeting-title-steer.js'
 import { getOwnerSpeakerLabel } from '../lib/profile.js'
+import { MIC_MAX_CHUNKS, capturedVoicesValue, decideMicChunks, isMicState, mergeTimedLines, micEntries, missingMicChunks, readMicTrack, savedMicTrack, setMicState, syncMicLinesInMeeting, type SavedMicTrack } from '../lib/mac-mic-track.js'
 import {
   DEATTRIBUTED_PREFIX,
   attachRawChunkIndices,
@@ -325,6 +338,8 @@ interface MeetingSessionSource {
   publishTitleSteer?(sessionId: string): boolean
   /** 6.81.0: the received/ASR ledger the server's own save of a stopped meeting reads. */
   getLedger?(sessionId: string): SessionLedger
+  /** 7.0.119: the system-track lines with their start times, so a Mac save can merge its microphone track by time. */
+  getTimedLines?(sessionId: string): Array<{ startMs: number; line: string }> | null
 }
 
 const defaultSessionState = (sessionId: string): 'active' | 'closed' | 'missing' => getMeetingSessionStatus(sessionId).state
@@ -499,6 +514,9 @@ export function scheduleFinalizationJob(job: MeetingFinalizationJob, runtime: Fi
     }
 
     if (current.phase === 'batch_pending') {
+      // 7.0.119: the HQ, Nemotron and profile passes read and rewrite the system track alone; the microphone lines go
+      // back in once they are done (below). Both steps are idempotent, so a resumed job is safe.
+      if (MAC_CAPTURE_ID.test(current.sessionId)) syncMicLinesInMeeting(current.meetingPath, current.sidecarPath, 'strip')
       if (current.audioDir && existsSync(current.audioDir)) {
         const rawEntries = readFinalizationChunkEntries(current)
         const entries = rawEntries ? validReplayEntries(rawEntries) : null
@@ -531,11 +549,13 @@ export function scheduleFinalizationJob(job: MeetingFinalizationJob, runtime: Fi
       })
       markCanonicalFinalizationState(current.sidecarPath, 'ops_pending', current.claimPending)
     }
+    if (MAC_CAPTURE_ID.test(current.sessionId)) syncMicLinesInMeeting(current.meetingPath, current.sidecarPath, 'apply')
 
     // 6.77.0: the transcript is final here (HQ text and the Nemotron relabel are written),
     // and nothing downstream has read it yet: COS operations imports, and the standalone
     // summary describes, the cleaned text. Off unless Miles turns it on.
     await runCleanupStage(runtime.transcriptCleanup, { sessionId: current.sessionId, meetingPath: current.meetingPath, sidecarPath: current.sidecarPath }, runtime.sessions)
+    if (MAC_CAPTURE_ID.test(current.sessionId)) syncMicLinesInMeeting(current.meetingPath, current.sidecarPath, 'apply')
 
     if (cosOpsPipelineConfigured() && !MAC_CAPTURE_ID.test(current.sessionId) && !PHONE_CAPTURE_ID.test(current.sessionId)) {
       await handoffMeetingToOperations(current.meetingPath)
@@ -663,6 +683,31 @@ const defaultSessionSource: MeetingSessionSource = {
   delete: deleteSession,
   getState: defaultSessionState,
   publishTitleSteer: publishLiveTitleSteer,
+  getTimedLines: getSessionTimedTranscriptLines,
+}
+
+/** 7.0.119: what a Mac save does with its microphone track: the merged transcript (null when no mic line is used), the
+ * track as the sidecar keeps it (with the exact lines written), and the "Captured voices" row. Never throws: a broken
+ * mic record saves the system track as before and says the microphone was unavailable. */
+function macMicForSave(sessionId: string, sessions: MeetingSessionSource, systemTranscript: string | null): { merged: string | null; track: SavedMicTrack | null; voices: string } {
+  let track: SavedMicTrack | null
+  try { track = savedMicTrack(readMicTrack(sessionId), getOwnerSpeakerLabel()) } catch (error) {
+    console.warn(`[mac-mic] microphone track unreadable at save: ${error instanceof Error ? error.message : String(error)}`)
+    return { merged: null, track: null, voices: 'Other participants only (microphone unavailable)' }
+  }
+  if (!track) return { merged: null, track: null, voices: capturedVoicesValue(null, []) }
+  const startTime = sessions.getStartTime(sessionId) ?? Date.now()
+  const anchors = (sessions.getChunkEntries(sessionId) ?? []).filter(entry => entry.chunk?.text?.trim()).map(entry => ({ startMs: entry.chunk.elapsed, text: entry.chunk.text }))
+  const decisions = decideMicChunks(track, startTime, anchors)
+  const lines = micEntries(track, startTime, anchors, cleanFinalTranscript).map(({ startMs, line }) => ({ startMs, line }))
+  const voices = capturedVoicesValue(track, decisions)
+  const counted = decisions.reduce((acc, d) => { acc[d.used ? 'used' : d.reason ?? 'other'] = (acc[d.used ? 'used' : d.reason ?? 'other'] ?? 0) + 1; return acc }, {} as Record<string, number>)
+  console.log(`[mac-mic] save ${sessionId}: mic=${track.micState} chunks=${track.chunks.length} ${Object.entries(counted).map(([k, v]) => `${k}=${v}`).join(' ')}`)
+  const saved: SavedMicTrack = { ...track, lines }
+  if (!lines.length) return { merged: null, track: saved, voices }
+  const timed = sessions.getTimedLines?.(sessionId) ?? null
+  const merged = timed ? mergeTimedLines(timed, lines) : [systemTranscript ?? '', ...lines.map(l => l.line)].filter(Boolean).join('\n')
+  return { merged, track: saved, voices }
 }
 
 function countWords(text: string): number {
@@ -1343,7 +1388,7 @@ export function createMeetingRouter(deps: MeetingRouteDependencies = {}): Router
       }
       if (PHONE_CAPTURE_ID.test(sessionId) && requirePhoneRecording(sessionId).closedAt) throw new MeetingStoreError('Saved iPhone source metadata is incomplete; audio is retained', 409, 'phone_saved_metadata_unreadable')
       if (MAC_CAPTURE_ID.test(sessionId)) {
-        requireMacRecordingForSave(sessionId, body?.expectedChunkCount)
+        requireMacRecordingForSave(sessionId, body?.expectedChunkCount, body)
       }
       // 6.88.0 (lib/transfer-integrity.ts): how far a phone window said it captured, from its Stop or
       // from this save (glasses 6.10.652). The saved file's integrity counts against it.
@@ -1374,7 +1419,10 @@ export function createMeetingRouter(deps: MeetingRouteDependencies = {}): Router
       savingSessions.add(sessionId)
       lockedSessionId = sessionId
 
-      const transcript = sessions.getTranscript(sessionId)
+      const systemTranscript = sessions.getTranscript(sessionId)
+      // 7.0.119: a Mac recording's microphone track, merged with the system track by time (lib/mac-mic-track.ts).
+      const macMic = MAC_CAPTURE_ID.test(sessionId) ? macMicForSave(sessionId, sessions, systemTranscript) : null
+      const transcript = macMic?.merged ?? systemTranscript
       if (!transcript?.trim()) {
         // 6.53.3 (review D3): a session the server KNOWS (live, or closed within its
         // retention) that holds no transcript is not one it never heard of. Its own reason
@@ -1441,6 +1489,7 @@ export function createMeetingRouter(deps: MeetingRouteDependencies = {}): Router
         transferIntegrity: integrity,
         finalizationRequired,
         claimPending,
+        ...(macMic ? { macCapturedVoices: macMic.voices, micTrack: macMic.track, systemWordCount: countWords(systemTranscript ?? '') } : {}),
       })
       // 6.81.0: who saved. A pinned save is the phone's; an unpinned one (the stranded sweep's
       // own POST, a manual curl) is someone else's. Either closes a waiting Stop. The server's
@@ -1456,7 +1505,7 @@ export function createMeetingRouter(deps: MeetingRouteDependencies = {}): Router
           meetingPath: saved.filepath,
           sidecarPath: saved.sidecarPath,
           audioDir: null,
-          streamingWordCount: countWords(transcript),
+          streamingWordCount: countWords(systemTranscript ?? ''),
           phase: 'capture_pending',
           claimPending,
         })
@@ -1516,7 +1565,7 @@ export function createMeetingRouter(deps: MeetingRouteDependencies = {}): Router
           meetingPath: saved.filepath,
           sidecarPath: saved.sidecarPath,
           audioDir: canBatch ? pendingAudioDir : null,
-          streamingWordCount: countWords(transcript),
+          streamingWordCount: countWords(systemTranscript ?? ''),
           phase: canBatch ? 'batch_pending' : 'ops_pending',
           claimPending,
         })

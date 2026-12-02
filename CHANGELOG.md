@@ -1,3 +1,13 @@
+## 7.0.119
+
+Mac recordings now hear you. Until now a Mac recording captured only what the Mac plays, so on a call without the glasses everything you said was lost (the 1 December Teams call kept no line of yours after the G2 died). COS Control 0.5.431 records the Mac microphone as its own track beside the system audio, never mixed into it. Your lines are labelled with your own label (MU) directly, with no voice guessing, and the other voices are still told apart on the system audio alone.
+
+While your glasses are recording, the G2 already has your voice, so for that stretch the microphone's lines are left out of the Mac recording. When the glasses drop mid-meeting, the microphone covers you again from that moment. A microphone line that only repeats what the speakers played is left out too.
+
+The saved file says what happened in its Captured voices row: "You (Mac microphone) and other participants", or why your voice is not there (microphone not allowed, turned off, unavailable, or in the G2 recording). A recording made by an older COS Control keeps the old row.
+
+The microphone lines survive the high quality pass and the speaker passes after a save: those passes read the system audio alone, and your lines are put back in time order when they finish. A call where only you spoke is no longer offered for discard as silent.
+
 ## 7.0.118
 
 In Messages, the box you type into is now one row, as in Sessions: the paperclip, your words, the Model and Effort control, and the round Send. It no longer wraps onto a second line on the folded Duo. The separate camera button is gone; the paperclip offers Photo Library, Take Photo or Video, and Choose File. Drop moved behind the Model and Effort control, as a Drop it instead button with its note; Option-Return still drops. The placeholder is now Message COS.
