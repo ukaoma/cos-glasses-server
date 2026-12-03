@@ -3193,9 +3193,10 @@ transcribeStreamRouter.post('/mac-recording/:captureId/mic-chunks', async (req, 
     const heard = await transcribeMicChunk(id, audio)
     if (isSessionDeleted(id)) throw macError(410, 'session_closed', 'Capture is closed')
     const startMs = Math.round(elapsed - duration)
-    const playback = sessions.get(id)?.chunks[chunkIndex]
+    // Playback may pause while the desk microphone keeps recording. Their indices then diverge.
+    const playback = sessions.get(id)?.chunks.find(chunk => chunk?.canonical && chunk.elapsed === startMs)
     const timedWords = heard.words && heard.words.length <= 24 && heard.words.slice(1, -4).some(w => /[.!?]$/.test(w.word.trim())) ? heard.words : undefined
-    const local = playback?.canonical && playback.elapsed === startMs
+    const local = playback
       ? localSentenceBeforePlayback(heard.text, timedWords, playback.words) : null
     const text = local?.text ?? heard.text
     const voiceAudio = local ? pcm16ToWav(audio.subarray(44, 44 + 2 * Math.ceil(local.endSec * 16000))) : audio

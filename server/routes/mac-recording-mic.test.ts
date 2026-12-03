@@ -244,6 +244,7 @@ it.each([true, false])('preserves the local sentence when playback arrives first
   }))
   const { transcribeLocal } = await import('../lib/whisper-local.js')
   vi.mocked(transcribeLocal).mockImplementation(async audio => {
+    if (audio.readInt16LE(44) === 0) return { text: '', backend: 'server' } as Awaited<ReturnType<typeof transcribeLocal>>
     const isMic = audio.readInt16LE(44) === 300
     return {
       text: isMic ? local + ' ' + external : external,
@@ -252,11 +253,13 @@ it.each([true, false])('preserves the local sentence when playback arrives first
     } as Awaited<ReturnType<typeof transcribeLocal>>
   })
   await start({ micState: 'on' })
-  if (playbackFirst) await system(0, 6000)
-  const live = await mic(0, 6000)
+  // Playback starts six seconds after the microphone, as it can after a quiet period.
+  expect((await mic(0, 6000, MIC_WAV(0))).status).toBe(200)
+  if (playbackFirst) await system(0, 12000)
+  const live = await mic(1, 12000)
   expect(live.json.text).toBe(playbackFirst ? local : local + ' ' + external)
-  if (!playbackFirst) await system(0, 6000)
-  const { transcript } = await saved({ expectedChunkCount: 1, expectedMicChunkCount: 1, micState: 'on' })
+  if (!playbackFirst) await system(0, 12000)
+  const { transcript } = await saved({ expectedChunkCount: 1, expectedMicChunkCount: 2, micState: 'on' })
   expect(transcript.split(local)).toHaveLength(2)
   expect(transcript.split(external)).toHaveLength(2)
   expect(transcript).toContain('[Ext]: ' + external)

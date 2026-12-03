@@ -722,10 +722,10 @@ function macMicForSave(sessionId: string, sessions: MeetingSessionSource, system
   if (!track) return { merged: null, track: null, voices: capturedVoicesValue(null, []) }
   const startTime = sessions.getStartTime(sessionId) ?? Date.now()
   const playbackEntries = sessions.getChunkEntries(sessionId) ?? []
-  const byIndex = new Map(playbackEntries.map(entry => [entry.chunkIndex, entry.chunk]))
+  const byStart = new Map(playbackEntries.filter(entry => entry.chunk?.canonical).map(({ chunk }) => [chunk.elapsed, chunk]))
   track.chunks = track.chunks.map(chunk => {
-    const playback = byIndex.get(chunk.index)
-    if (!chunk.timedWords || !playback?.canonical || playback.elapsed !== chunk.startMs) return chunk
+    const playback = byStart.get(chunk.startMs)
+    if (!chunk.timedWords || !playback) return chunk
     const local = localSentenceBeforePlayback(chunk.text, chunk.timedWords, playback.words)
     return local ? { ...chunk, text: local.text } : chunk
   })
