@@ -10,6 +10,7 @@ import { macWindowDisabledFor, macWindowStateFor, macWindowWithheldReason, noteM
 import { macWindowVoicesEnabled, type MacWindowVoiceState } from '../lib/mac-window-voices.js'
 import { MacParakeetUnavailableError, transcribeMacParakeet, transcribePhoneParakeet } from '../lib/mac-recording-asr.js'
 import { pcm16ToWav } from '../lib/nemotron-segments.js'
+import { recoverOverlapDigits, type VerifiedDigits } from '../lib/g2-overlap-digits.js'
 import { verifyMacMicOwner } from '../lib/mac-mic-owner.js'
 import { localSentenceBeforePlayback } from '../lib/mac-mic-playback.js'
 import { MIC_MAX_CHUNKS, UNIDENTIFIED_MIC, isMicState, micChunk, noteG2Coverage, readMicTrack, recordMicChunk, setMicState, type MicTrackChunk } from '../lib/mac-mic-track.js'
@@ -297,6 +298,7 @@ export const transcribeStreamRouter = Router()
 
 // Session accumulator: sessionId -> { chunks, startTime, title }
 export interface TranscriptChunk {
+  verifiedDigits?: VerifiedDigits
   text: string
   speaker: string
   elapsed: number    // ms since session start
@@ -2842,6 +2844,10 @@ async function processStreamChunk(opts: {
     evenHubSpeakerRole,
     ...(labels.segments?.length ? { segments: labels.segments } : {}),
     ...(labels.diarizer ? { diarizer: labels.diarizer } : {}),
+  }
+  if (sessionId.startsWith('meeting_')) {
+    const verified = await recoverOverlapDigits(chunk, audioBuffer)
+    if (verified) chunk.verifiedDigits = verified
   }
   const finalExisting = session.chunks[chunkIndex]
   if (finalExisting?.text) {

@@ -1403,6 +1403,11 @@ async function transcribeViaServer(
   return { text: result.text.trim() }
 }
 
+/** Independent local decode for speaker-verified overlapping speech. */
+export async function decodeUnpromptedLocal(audio: Buffer): Promise<string> {
+  return (await transcribeViaServer(audio, undefined, false, 'none', AbortSignal.timeout(2000))).text
+}
+
 /**
  * Transcribe via whisper-cli (spawned per request, ~500-700ms).
  */
