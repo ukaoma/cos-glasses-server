@@ -110,6 +110,23 @@ it('preserves speech with an unverified speaker when the best profile is below t
   expect(sidecar.speakers).toEqual([])
 })
 
+it('keeps an independently verified microphone name in the live receipt, replay, and saved transcript', async () => {
+  const { identifySpeaker } = await import('../lib/speaker-embeddings.js')
+  vi.mocked(identifySpeaker).mockReturnValue(null)
+  const fallback = vi.spyOn(await import('../lib/mac-mic-owner.js'), 'verifyMacMicOwner').mockResolvedValue('COS')
+  try {
+    await start({ micState: 'on' })
+    await system(0, 6000)
+    expect(fallback).not.toHaveBeenCalled()
+    expect((await mic(0, 12000)).json).toMatchObject({ speaker: 'COS', text: MIC_TEXT, replayed: false })
+    expect((await mic(0, 12000)).json).toMatchObject({ speaker: 'COS', replayed: true })
+    expect(fallback).toHaveBeenCalledTimes(1)
+    const { transcript, md } = await saved({ expectedChunkCount: 1, expectedMicChunkCount: 1, micState: 'on' })
+    expect(transcript.split('\n').filter(line => line.includes(MIC_TEXT))).toEqual([`[COS]: ${MIC_TEXT}`])
+    expect(md).toContain('You (Mac microphone) and other participants')
+  } finally { fallback.mockRestore() }
+})
+
 it('opens the saved Mac speaker review at the completed revision without a client request', async () => {
   const { getVoiceSuggestionRunner } = await import('../lib/mac-voice-suggestions.js')
   const startReview = vi.spyOn(getVoiceSuggestionRunner(), 'start')

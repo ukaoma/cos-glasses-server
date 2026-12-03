@@ -1512,3 +1512,16 @@ meeting, with v2 on or off. Retention: each row holds the cue and up to 400 char
 excerpt is blanked after 7 days and the row is removed after 30. Ratings live in `<data>/live-cues-verdicts.json` (0600)
 and go with their cue. Neither file is written to `live-cues-trace.jsonl` or to any diagnostics export. Routes:
 `POST /api/live-cues/feedback` with `verdict`, and `GET /api/live-cues/history` (see the CHANGELOG for shapes).
+
+
+### Optional local speaker verification for a Mac microphone
+
+COS first checks existing voice profiles. You can also enroll your own desk microphone for short live turns. Use two or more clean clips of yourself speaking alone on that microphone, ideally with different words. Each clip must be at least three seconds of mono 16 kHz 16-bit PCM WAV. Configure your display name in COS first.
+
+From the installed server package directory, run the following with the [Sherpa-ONNX TitaNet Large model](https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_large.onnx) and your confirmed clips.
+
+```sh
+node --import tsx/esm server/scripts/enroll-mac-mic.mjs /path/to/nemo_en_titanet_large.onnx first.wav second.wav
+```
+
+Enrollment checks the model checksum and compares the clips. The model and derived voice reference stay under `mac-mic-owner` in the server data directory. Archiving that directory turns off this additional verifier. During recording, the server checks the speech against the enrolled voice before applying the display name. Uncertain turns retain their microphone label.

@@ -10,6 +10,7 @@ import { macWindowDisabledFor, macWindowStateFor, macWindowWithheldReason, noteM
 import { macWindowVoicesEnabled, type MacWindowVoiceState } from '../lib/mac-window-voices.js'
 import { MacParakeetUnavailableError, transcribeMacParakeet, transcribePhoneParakeet } from '../lib/mac-recording-asr.js'
 import { pcm16ToWav } from '../lib/nemotron-segments.js'
+import { verifyMacMicOwner } from '../lib/mac-mic-owner.js'
 import { localSentenceBeforePlayback } from '../lib/mac-mic-playback.js'
 import { MIC_MAX_CHUNKS, UNIDENTIFIED_MIC, isMicState, micChunk, noteG2Coverage, readMicTrack, recordMicChunk, setMicState, type MicTrackChunk } from '../lib/mac-mic-track.js'
 import { getMeetingStore } from '../lib/meeting-store.js'
@@ -3200,7 +3201,11 @@ transcribeStreamRouter.post('/mac-recording/:captureId/mic-chunks', async (req, 
       ? localSentenceBeforePlayback(heard.text, timedWords, playback.words) : null
     const text = local?.text ?? heard.text
     const voiceAudio = local ? pcm16ToWav(audio.subarray(44, 44 + 2 * Math.ceil(local.endSec * 16000))) : audio
-    const speaker = recognizeMacMic(voiceAudio, text, heard.speechSec)
+    const enrolled = recognizeMacMic(voiceAudio, text, heard.speechSec)
+    const ownerMatch = text.trim() && enrolled === UNIDENTIFIED_MIC
+      ? await verifyMacMicOwner(voiceAudio, heard.speechSec) : null
+    if (isSessionDeleted(id)) throw macError(410, 'session_closed', 'Capture is closed')
+    const speaker = ownerMatch ?? enrolled
     const chunk: MicTrackChunk = { index: chunkIndex, startMs, durationMs: duration, text, speaker, audioSha256, speechSec: heard.speechSec, asrProvider: heard.asrProvider, ...(heard.model ? { model: heard.model } : {}), ...(heard.fallbackReason ? { fallbackReason: heard.fallbackReason } : {}),
       // If playback arrives second, save can still remove its proven echo.
       ...(!local && timedWords ? { timedWords } : {}) }

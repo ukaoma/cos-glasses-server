@@ -1,5 +1,7 @@
 ## 7.0.122
 
+- Mac microphone turns can show the configured owner’s name during recording and after save. Optional local microphone enrollment verifies clean speech acoustically, including when playback resumes mid-sentence.
+
 - Mac recordings can capture your microphone separately from system playback. When playback is idle, the microphone can still carry the meeting through save and recovery.
 - When both devices record a call, COS installations with the matching operations update can file one Mac + G2 transcript, recover microphone speech in gaps, and retain confirmed speaker names on repeat saves.
 - Full G2 recordings retry filing after a title or summary failure. Meetings now uses a separately recorded time when sorting by Newest.

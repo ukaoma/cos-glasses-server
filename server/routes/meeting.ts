@@ -192,7 +192,7 @@ import { derivedSourcesFor, findDerivedRecord } from '../lib/imported-library-ro
 import { assertVoiceEvidenceSource } from '../lib/voice-evidence-guard.js'
 import { domainForMeeting, resolveDomains } from '../lib/domains.js'
 import { effectiveSaveTitle, getTitleSteerStore, normalizeTitleSteer, TitleSteerError, type TitleSteerStore } from '../lib/meeting-title-steer.js'
-import { getOwnerSpeakerLabel } from '../lib/profile.js'
+import { getOwnerName, getOwnerSpeakerLabel } from '../lib/profile.js'
 import { MIC_MAX_CHUNKS, UNIDENTIFIED_MIC, capturedVoicesValue, decideMicChunks, isMicState, mergeTimedLines, micEntries, missingMicChunks, readMicTrack, savedMicTrack, setMicState, syncMicLinesInMeeting, type SavedMicTrack } from '../lib/mac-mic-track.js'
 import {
   DEATTRIBUTED_PREFIX,
@@ -735,7 +735,7 @@ function macMicForSave(sessionId: string, sessions: MeetingSessionSource, system
   const kept = new Set(decisions.filter(d => d.used).map(d => d.index))
   const retained = track.chunks.filter(chunk => kept.has(chunk.index))
   const namedSpeakers = [...new Set(retained.map(chunk => chunk.speaker ?? track.ownerLabel))].filter(name => name !== UNIDENTIFIED_MIC)
-  const voices = retained.some(chunk => chunk.speaker !== undefined && chunk.speaker !== track.ownerLabel)
+  const voices = retained.some(chunk => chunk.speaker !== undefined && chunk.speaker !== track.ownerLabel && chunk.speaker !== getOwnerName())
     ? (track.micState === 'failed' ? 'Mac microphone (stopped part way) and playback' : 'Mac microphone and playback')
     : capturedVoicesValue(track, decisions)
   const counted = decisions.reduce((acc, d) => { acc[d.used ? 'used' : d.reason ?? 'other'] = (acc[d.used ? 'used' : d.reason ?? 'other'] ?? 0) + 1; return acc }, {} as Record<string, number>)
