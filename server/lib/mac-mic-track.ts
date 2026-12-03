@@ -43,6 +43,7 @@ export interface MicTrackChunk {
   startMs: number
   durationMs: number
   text: string
+  timedWords?: import('./whisper-local.js').WhisperWord[]
   audioSha256: string
   speechSec?: number | null
   asrProvider?: string

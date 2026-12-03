@@ -1,4 +1,5 @@
 import { runQualifiedMacProfilePass } from '../lib/mac-speaker-profile-finalizer.js'
+import { localSentenceBeforePlayback } from '../lib/mac-mic-playback.js'
 import { readMacSpeakerMachineEvidence } from '../lib/mac-speaker-machine-evidence.js'
 import { isEffectiveMacSpeakerCallView, readMacSpeakerCallView } from '../lib/mac-speaker-call-view.js'
 import { commitMacCallHumanAnnotation, isMacCallHumanName, macCallHumanPaths, macCallHumanScopes, previewMacCallHumanAnnotation, readMacCallHumanFile, recoverMacCallHumanAnnotation, type MacCallHumanFiles, type MacCallHumanScope } from '../lib/mac-speaker-call-human.js'
@@ -720,7 +721,15 @@ function macMicForSave(sessionId: string, sessions: MeetingSessionSource, system
   }
   if (!track) return { merged: null, track: null, voices: capturedVoicesValue(null, []) }
   const startTime = sessions.getStartTime(sessionId) ?? Date.now()
-  const anchors = (sessions.getChunkEntries(sessionId) ?? []).filter(entry => entry.chunk?.text?.trim()).map(entry => ({ startMs: entry.chunk.elapsed, text: entry.chunk.text }))
+  const playbackEntries = sessions.getChunkEntries(sessionId) ?? []
+  const byIndex = new Map(playbackEntries.map(entry => [entry.chunkIndex, entry.chunk]))
+  track.chunks = track.chunks.map(chunk => {
+    const playback = byIndex.get(chunk.index)
+    if (!chunk.timedWords || !playback?.canonical || playback.elapsed !== chunk.startMs) return chunk
+    const local = localSentenceBeforePlayback(chunk.text, chunk.timedWords, playback.words)
+    return local ? { ...chunk, text: local.text } : chunk
+  })
+  const anchors = playbackEntries.filter(entry => entry.chunk?.text?.trim()).map(entry => ({ startMs: entry.chunk.elapsed, text: entry.chunk.text }))
   const decisions = decideMicChunks(track, startTime, anchors)
   const lines = micEntries(track, startTime, anchors, cleanFinalTranscript).map(({ startMs, line }) => ({ startMs, line }))
   const kept = new Set(decisions.filter(d => d.used).map(d => d.index))

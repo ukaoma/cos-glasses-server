@@ -235,3 +235,29 @@ it('rejects a mic-only save that omits delivered playback', async () => {
   await mic(0, 6000); await system(0, 6000)
   expect((await call('/meeting/save', { sessionId: id, expectedChunkCount: 0, expectedMicChunkCount: 1 })).json.reason).toBe('mac_capture_incomplete')
 })
+
+it.each([true, false])('preserves the local sentence when playback arrives first=%s', async playbackFirst => {
+  const local = 'I can hear you.'
+  const external = 'This is our station identification.'
+  const wordClocks = (text: string, offset: number) => text.split(' ').map((word, index) => ({
+    word, start: offset + 0.2 * index, end: offset + 0.2 * (index + 1), probability: 1,
+  }))
+  const { transcribeLocal } = await import('../lib/whisper-local.js')
+  vi.mocked(transcribeLocal).mockImplementation(async audio => {
+    const isMic = audio.readInt16LE(44) === 300
+    return {
+      text: isMic ? local + ' ' + external : external,
+      words: isMic ? [...wordClocks(local, 0.2), ...wordClocks(external, 4.2)] : wordClocks(external, 4),
+      backend: 'server',
+    } as Awaited<ReturnType<typeof transcribeLocal>>
+  })
+  await start({ micState: 'on' })
+  if (playbackFirst) await system(0, 6000)
+  const live = await mic(0, 6000)
+  expect(live.json.text).toBe(playbackFirst ? local : local + ' ' + external)
+  if (!playbackFirst) await system(0, 6000)
+  const { transcript } = await saved({ expectedChunkCount: 1, expectedMicChunkCount: 1, micState: 'on' })
+  expect(transcript.split(local)).toHaveLength(2)
+  expect(transcript.split(external)).toHaveLength(2)
+  expect(transcript).toContain('[Ext]: ' + external)
+})

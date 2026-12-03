@@ -10,6 +10,7 @@ import { macWindowDisabledFor, macWindowStateFor, macWindowWithheldReason, noteM
 import { macWindowVoicesEnabled, type MacWindowVoiceState } from '../lib/mac-window-voices.js'
 import { MacParakeetUnavailableError, transcribeMacParakeet, transcribePhoneParakeet } from '../lib/mac-recording-asr.js'
 import { pcm16ToWav } from '../lib/nemotron-segments.js'
+import { localSentenceBeforePlayback } from '../lib/mac-mic-playback.js'
 import { MIC_MAX_CHUNKS, UNIDENTIFIED_MIC, isMicState, micChunk, noteG2Coverage, readMicTrack, recordMicChunk, setMicState, type MicTrackChunk } from '../lib/mac-mic-track.js'
 import { getMeetingStore } from '../lib/meeting-store.js'
 import { appendAutonomousSaveLog, getStopIntentStore, savedChunkReplay, type StopIntent } from '../lib/meeting-stop-intents.js'
@@ -3104,26 +3105,30 @@ function noteG2CoverageOnMacCaptures(session: TranscriptSession, clientElapsed: 
     console.warn(`[mac-mic] G2 coverage not noted: ${errMsg(error)}`)
   }
 }
-async function transcribeMicChunk(sessionId: string, audio: Buffer): Promise<{ text: string; speechSec: number | null; asrProvider: string; model?: string; fallbackReason?: string }> {
+async function transcribeMicChunk(sessionId: string, audio: Buffer): Promise<{ text: string; words?: WhisperWord[]; speechSec: number | null; asrProvider: string; model?: string; fallbackReason?: string }> {
   const stt = readSttSettings()
   const quiet = decideQuiet(audio, stt.quietGate)
   // Most of a call the person at the Mac is listening: a quiet mic chunk is recorded empty without running ASR.
   if (quiet.isQuiet) return { text: '', speechSec: quiet.speechSec, asrProvider: 'none', fallbackReason: 'quiet' }
   const front = await asrFrontEnd(audio, stt.frontEnd)
   let raw = ''
+  let words: WhisperWord[] | undefined
   let asrProvider = 'server-whisper'
   let model: string | undefined
   if (stt.hq === 'parakeet-ultra') {
     const result = await transcribeMacParakeet(front, quiet.speechSec)
+    words = result.words
     raw = result.text; asrProvider = result.asrProvider; model = result.model
   } else {
-    raw = (await transcribeWithServerWhisper(audio, front, '', false)).text
+    const result = await transcribeWithServerWhisper(audio, front, '', false)
+    raw = result.text
+    words = result.words
   }
   // The hallucination filters read and keep their own history; the mic track keeps a separate one.
   const track = readMicTrack(sessionId)
   const shadow = { chunks: (track?.chunks ?? []).map(c => ({ text: c.text, speaker: 'mic', elapsed: c.startMs, similarity: 0 })), startTime: 0, title: '', lastActivityAt: Date.now() } as TranscriptSession
   const sanitized = sanitizeStreamTranscript(sessionId, shadow, applyCorrections(raw), silenceDropsAllowed(quiet))
-  return { text: sanitized.text, speechSec: quiet.speechSec, asrProvider, ...(model ? { model } : {}), ...(sanitized.fallbackReason ? { fallbackReason: sanitized.fallbackReason } : {}) }
+  return { text: sanitized.text, words, speechSec: quiet.speechSec, asrProvider, ...(model ? { model } : {}), ...(sanitized.fallbackReason ? { fallbackReason: sanitized.fallbackReason } : {}) }
 }
 /** A desk mic can hear several people. Require the same enrolled voice in both halves before naming the chunk. */
 function recognizeMacMic(audio: Buffer, text: string, speechSec: number | null): string {
@@ -3187,7 +3192,17 @@ transcribeStreamRouter.post('/mac-recording/:captureId/mic-chunks', async (req, 
     }
     const heard = await transcribeMicChunk(id, audio)
     if (isSessionDeleted(id)) throw macError(410, 'session_closed', 'Capture is closed')
-    const chunk: MicTrackChunk = { index: chunkIndex, startMs: Math.round(elapsed - duration), durationMs: duration, text: heard.text, speaker: recognizeMacMic(audio, heard.text, heard.speechSec), audioSha256, speechSec: heard.speechSec, asrProvider: heard.asrProvider, ...(heard.model ? { model: heard.model } : {}), ...(heard.fallbackReason ? { fallbackReason: heard.fallbackReason } : {}) }
+    const startMs = Math.round(elapsed - duration)
+    const playback = sessions.get(id)?.chunks[chunkIndex]
+    const timedWords = heard.words && heard.words.length <= 24 && heard.words.slice(1, -4).some(w => /[.!?]$/.test(w.word.trim())) ? heard.words : undefined
+    const local = playback?.canonical && playback.elapsed === startMs
+      ? localSentenceBeforePlayback(heard.text, timedWords, playback.words) : null
+    const text = local?.text ?? heard.text
+    const voiceAudio = local ? pcm16ToWav(audio.subarray(44, 44 + 2 * Math.ceil(local.endSec * 16000))) : audio
+    const speaker = recognizeMacMic(voiceAudio, text, heard.speechSec)
+    const chunk: MicTrackChunk = { index: chunkIndex, startMs, durationMs: duration, text, speaker, audioSha256, speechSec: heard.speechSec, asrProvider: heard.asrProvider, ...(heard.model ? { model: heard.model } : {}), ...(heard.fallbackReason ? { fallbackReason: heard.fallbackReason } : {}),
+      // If playback arrives second, save can still remove its proven echo.
+      ...(!local && timedWords ? { timedWords } : {}) }
     recordMicChunk(id, chunk)
     const session = sessions.get(id)
     if (session) { session.lastActivityAt = Date.now(); try { persistSessionRequired(id) } catch { /* the mic record is durable; the idle clock is best effort */ } }
