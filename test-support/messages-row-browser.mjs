@@ -1,6 +1,7 @@
 /** Messages reply box, Anand slides 3–6. Real WebKit serves local fixture responses only.
  * Checks native attachment selection, photo staging, single- and multi-line drafts, resizing, Ask/Drop routing and queued answers.
  * PLAYWRIGHT_MODULE points at an installed Playwright entry. QA_SOURCE selects a checkout or unpacked package.
+ * --photo-tray checks six and ten staged photos, including retry, preview and removal.
  * --keyboard-viewport checks the folded and split-screen keyboards against the measured Duo viewport.
  * QA_OUTPUT saves screenshots. --report collects failures for comparison with a baseline.
  */
@@ -106,6 +107,84 @@ async function verifyKeyboard(page, form, size, options) {
     tag + ': dismissing the keyboard restores the expanded field and preserves the entire draft');
 }
 
+async function verifyPhotoTray(page, form, size, count, writes) {
+  const field = form.locator('textarea');
+  const tray = form.locator('[data-cos-chips]');
+  const clip = form.getByRole('button', {name:/attach photos/i});
+  const tag = size.width + '-' + count + '-' + await form.getAttribute('data-chat-size');
+  await field.fill('Review these photos ' + tag);
+  const payloads = await page.evaluate(n => Array.from({length:n}, (_, i) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 80; canvas.height = 60;
+    const context = canvas.getContext('2d');
+    context.fillStyle = 'hsl(' + i * 31 + ' 80% 50%)'; context.fillRect(0, 0, 80, 60);
+    return canvas.toDataURL('image/png').split(',')[1];
+  }), count);
+  const files = payloads.map((data, i) => ({name:'photo-' + i + '.png', mimeType:'image/png', buffer:Buffer.from(data, 'base64')}));
+  async function choose(photos) {
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'), clip.click()]);
+    await picker.setFiles(photos);
+  }
+  const waitReady = () => page.waitForFunction(n => [...document.querySelectorAll('[data-cos-chips] .ready img')]
+    .filter(img => img.naturalWidth > 0).length === n, count);
+  await choose(files);
+  const failed = tray.locator('.failed');
+  const retry = failed.getByRole('button', {name:'Retry'});
+  await retry.click();
+  await waitReady();
+  await tray.evaluate(el => { el.scrollTop = 0; });
+  const first = tray.locator('.ready').first();
+  await first.locator('.cc-image-trigger').tap();
+  await page.locator('#attachment-image-dialog[open]').waitFor();
+  check(await page.locator('#attachment-image-full').evaluate(img => img.naturalWidth > 0), tag + ': the thumbnail opens a photo');
+  await page.locator('#attachment-image-close').click();
+  await page.locator('#attachment-image-dialog[open]').waitFor({state:'hidden'});
+  const last = tray.locator('.ready').last();
+  await last.locator('.cc-chip-x').tap();
+  check(await tray.locator('.ready').count() === count - 1, tag + ': remove affects one photo');
+  await choose([files[count - 1]]);
+  await waitReady();
+  for (const open of [false, true]) {
+    if (open) {
+      await field.focus();
+      await page.evaluate(showKeyboard, true);
+      await page.waitForFunction(() => document.documentElement.classList.contains('kb-chat'));
+    }
+    const geometry = await form.evaluate(f => {
+      const box = f.querySelector('[data-cos-chips]'), feed = document.querySelector('[data-cos-feed]');
+      const chips = [...box.querySelectorAll('.ready')].map(el => el.getBoundingClientRect());
+      const v = visualViewport, feedBox = feed.getBoundingClientRect(), x = (feedBox.left + feedBox.right) / 2;
+      let readable = 0;
+      for (let y = v.offsetTop + 2; y < v.offsetTop + v.height; y += 4) {
+        if (feed.contains(document.elementFromPoint(x, y))) readable += 4;
+      }
+      const reachable = sel => {
+        const node = f.parentElement.querySelector(sel), r = node.getBoundingClientRect();
+        return r.top >= v.offsetTop - 1 && r.bottom <= v.offsetTop + v.height + 1 &&
+          node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      };
+      return {height:box.offsetHeight, scroll:box.scrollHeight - box.clientHeight, count:chips.length,
+        rows:new Set(chips.map(c => c.top)).size, tile:chips[0].width, tileHeight:chips[0].height,
+        usableThread:readable, controls:['[data-chat-divider]','textarea','[data-cos="ask"]','[data-as="ask"]','[data-as="drop"]',
+          '[data-cos-model]','[data-cos-effort]'].map(reachable)};
+    });
+    console.log(JSON.stringify({tag, keyboard:open, ...geometry}));
+    check(geometry.height <= 76 && geometry.tile === 56 && geometry.tileHeight === 56, tag + ': scrolling photo tiles fit one row');
+    check(geometry.rows < count, tag + ': multiple photos share a row');
+    if (geometry.rows > 1) check(geometry.scroll > 0 && await tray.evaluate(el => {
+      el.scrollTop = el.scrollHeight; return el.scrollTop > 0;
+    }), tag + ': the remaining rows can be scrolled into view');
+    check(geometry.usableThread >= 40 && geometry.controls.every(Boolean), tag + ': chat, draft and controls stay available');
+    if (output) await page.screenshot({path:path.join(output, 'photos-' + tag + (open ? '-keyboard' : '') + '.png'),
+      clip:{x:0, y:open ? 407 : 0, width:size.width, height:open ? 380 : size.height}});
+  }
+  await form.locator('[data-cos="ask"]').tap();
+  await page.waitForFunction(() => document.querySelector('[data-cos-form="chat"] textarea')?.value === '');
+  const ids = writes.filter(w => w.path === '/api/query-jobs').map(w => w.body.attachmentIds);
+  assert.deepEqual(ids, [files.map(f => f.name)], tag + ': the one request carries all six or ten distinct images');
+  check(await tray.locator('[data-chip]').count() === 0, tag + ': sent photos clear');
+}
+
 async function run(size, height, keyboard) {
   const browser = await webkit.launch();
   try {
@@ -120,6 +199,7 @@ async function run(size, height, keyboard) {
     if (keyboard) await ctx.addInitScript(installKeyboardViewport, {height:size.height, shrink:keyboard.shrink});
     const page = await ctx.newPage();
     const errors = [], writes = [];
+    let failPhoto = Boolean(keyboard?.photoCount);
     page.setDefaultTimeout(6000);
     page.on('pageerror', (e) => errors.push(e.message));
     await ctx.route('**/*', async (route) => {
@@ -127,7 +207,14 @@ async function run(size, height, keyboard) {
       if ((u.protocol === 'blob:' && u.origin === base) || u.protocol === 'data:') return route.continue();
       if (u.origin !== base) return route.abort('blockedbyclient');
       if (u.pathname.startsWith('/api/')) {
-        if (u.pathname === '/api/media' && req.method() === 'POST') return route.fulfill({json:{attachments:[{id:'fixture-photo',kind:'photo'}]}});
+        if (u.pathname === '/api/media' && req.method() === 'POST') {
+          const label = req.postDataJSON().images[0].label;
+          if (failPhoto && label === 'photo-1.png') {
+            failPhoto = false;
+            return route.fulfill({status:503, json:{error:'Fixture upload unavailable'}});
+          }
+          return route.fulfill({json:{attachments:[{id:keyboard?.photoCount ? label : 'fixture-photo',kind:'photo'}]}});
+        }
         if (u.pathname === '/api/query-jobs/fixture-job') return route.fulfill({json:{job:{jobId:'fixture-job',generation:1,status:'completed',response:'Fixture answer'}}});
         if (req.method() === 'POST' && !['/api/diag/client', '/api/inbox/read', '/api/cos-thread/turn'].includes(u.pathname)) writes.push({ path: u.pathname, body: req.postDataJSON() });
         if (u.pathname === '/api/drops' && req.method() === 'POST') return route.fulfill({ json: { ok: true, item: { id: 'fi_row', threadId: 'fi_row', kind: 'drop', line: 'x', createdAt: now } } });
@@ -151,6 +238,7 @@ async function run(size, height, keyboard) {
     await handle.press(height === 'full' ? 'End' : 'Home');
     if (height === 'middle') await handle.press('ArrowUp');
     check(await form.getAttribute('data-chat-size') === height, 'Editor restored to '+height);
+    if (keyboard?.photoCount) return await verifyPhotoTray(page, form, size, keyboard.photoCount, writes);
     if (keyboard) return await verifyKeyboard(page, form, size, keyboard);
     if (size.width >= 860 && height === 'full') {
       await page.locator('#navbar').getByRole('button', {name:'Full screen',exact:true}).click();
@@ -293,7 +381,14 @@ const sizes = [
   { width: 951, height: 669 },
 ];
 let count = 0;
-if (process.argv.includes('--keyboard-viewport')) {
+if (process.argv.includes('--photo-tray')) {
+  for (const size of [{width:382, height:797}, {width:449, height:797}, {width:548, height:797}, {width:1119, height:787}]) {
+    for (const height of ['middle','full']) for (const photoCount of [6,10]) {
+      await run(size, height, {photoCount, shrink:true});
+      count++;
+    }
+  }
+} else if (process.argv.includes('--keyboard-viewport')) {
   for (const size of [{width:548, height:797}, {width:1119, height:787}]) {
     for (const fullscreen of (size.width >= 860 ? [false, true] : [false])) for (const shrink of [true, false]) {
       await run(size, 'full', {fullscreen, shrink});

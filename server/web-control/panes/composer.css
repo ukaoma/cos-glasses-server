@@ -97,6 +97,12 @@ html.kb-up form.cc-composer.cc-kb[data-chat-size='full'] .cc-entry > .cmp-field 
   --cc-keyboard-field: clamp(44px, calc(var(--vv-h, 100dvh) / 5), 8em);
   min-height: var(--cc-keyboard-field) !important; max-height: var(--cc-keyboard-field);
 }
+/* With files above the keyboard, place the resize grip beside the thumbnails.
+   Its 44px touch target stays outside the scrolling tray. */
+html.kb-up form.cc-composer.cc-kb:not([data-chat-size='focus']):has([data-cos-chips]:not(.hidden)) > [data-chat-divider] {
+  align-self: flex-end; width: 44px; height: 44px; margin-block-end: -44px; z-index: 1; background: transparent;
+}
+html.kb-up form.cc-composer.cc-kb .cc-entry > [data-cos-chips]:not(.hidden) { margin-inline-end: 44px; }
 form.cc-composer.cmp-shell > .cc-foot:empty { display: none; }
 @media (min-width: 860px) and (pointer: coarse) {
   html.focus .msg-right .cc-reply-dock { padding-inline-end: var(--safe-right); }
