@@ -7,6 +7,8 @@
  *    readers).
  *  - slide 5: only the clip and send stay in the box (no mic: Miles uses iOS's own dictation, and the base has none);
  *    Ask | Drop and the model go on the line under it, so "Ask COS or drop a thought" fits on one line at 382 px.
+ *  - slide 6 (Android Chrome phone): no scroll bar line in the field, the icons on one centre line, the clip's ring not
+ *    cut off at the top, and the model and effort as one line under the box (slide 5), so no sheet.
  * The chat runs for real against a small fake DOM (vm), and the clip's menu runs through its own document listeners.
  * A source test cannot see the rendered page: the menu's place on screen and the row's look need a picture check.
  */
@@ -18,7 +20,7 @@ import vm from 'node:vm'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const read = (f: string) => readFileSync(join(HERE, f), 'utf8')
-const CHAT = read('panes/cos-chat.js'), CMP = read('panes/composer.css'), APP = read('app.js'), APP_CSS = read('app.css')
+const CHAT = read('panes/cos-chat.js'), CMP = read('panes/composer.css'), APP = read('app.js'), APP_CSS = read('app.css'), CHAT_CSS = read('panes/cos-chat.css')
 const FONT = readFileSync(join(HERE, 'fonts', 'DMSans.ttf'))
 /** A line's advance width in DM Sans (the field's face) at `px`, from the font's own cmap and hmtx (no kerning). */
 function textWidth(text: string, px: number) {
@@ -341,5 +343,36 @@ describe('slide 5: only the clip and send stay in the box; Ask | Drop and the mo
     expect(CMP).toContain('.cc-pick { position: relative; display: inline-flex; align-items: center; min-width: 0; min-height: 44px; }')
     expect(CMP).toMatch(/\.cc-pick-sel \{ position: absolute; inset: 0;[^}]*opacity: 0; font-size: 16px;/)
     expect(CMP).toContain(':is(form, div).cmp-shell.cc-composer > .cmp-field { min-width: min(160px, calc(100% - 92px));')
+  })
+})
+
+describe('slide 6: the reply row on a phone', () => {
+  it('1: the field\'s scroll bar is hidden on a touch screen (the grey line); the field still scrolls past 140 px', () => {
+    const touch = CMP.slice(CMP.indexOf('@media (pointer: coarse) {'))
+    expect(touch).toMatch(/^@media \(pointer: coarse\) \{\n  :is\(form, div\)\.cmp-shell \.cmp-field \{ scrollbar-width: none; \}\n  :is\(form, div\)\.cmp-shell \.cmp-field::-webkit-scrollbar \{ display: none; \}\n\}/)
+    expect(CMP).toContain('min-height: 44px; max-height: 140px;')
+    expect(CMP, 'not turned off').not.toMatch(/\.cmp-field \{[^}]*overflow: hidden/)
+  })
+  it('2: the row is two 44 px icons on the box\'s foot with no margin to lift one, and one line of words is 44 px too', () => {
+    expect(CMP).toContain(':is(form, div).cmp-shell {\n  display: flex; flex-wrap: wrap; align-items: flex-end;')
+    expect(CMP).toContain(':is(form, div).cmp-shell :is(.cc-attach, .cc-camera) {\n  order: 1; flex: none; display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 0;')
+    expect(CMP).toContain(':is(form, div).cmp-shell .cmp-go {\n  order: 4; flex: none; position: relative; width: 44px; height: 44px; min-height: 44px; min-width: 0; padding: 0; margin: 0;')
+    expect(CMP).toContain('padding-block: calc((44px - 1.4em) / 2); }')
+    expect(CMP, 'the clip in its light circle, as drawn').toContain(':is(form, div).cmp-shell.cc-composer .cc-attach { background: var(--qopen); }')
+    expect(CHAT, 'no icon besides the clip and send in the row').not.toMatch(/cmp-icon cmp-i-(?:tune|drop)/)
+  })
+  it('3: the clip\'s ring is drawn inside it, for the keyboard only, so the grip above the box cannot cut it off', () => {
+    expect(CHAT_CSS).toContain('.cc-attach:focus-visible, .cc-attach:has(.cc-file:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }')
+    expect(CHAT_CSS).not.toContain('.cc-attach:focus-within')
+    for (const css of [CHAT_CSS, CMP]) expect(css).not.toMatch(/\.cc-attach[^{]*\{[^}]*outline-offset: [1-9]/)
+  })
+  it('4: Model and Effort are the line under the box, so nothing opens a sheet without them', () => {
+    expect(CHAT).not.toContain('data-cos="menus"')
+    expect(CHAT).not.toContain('toggleMenus')
+    expect(CMP).not.toContain('.cc-me')
+    const { chat } = loadChat(true)
+    const { line } = chatParts(chat._chatSkeleton())
+    expect(line).toContain('data-cos-model aria-label="Model for Ask"')
+    expect(line).toContain('data-cos-effort aria-label="Effort for Ask"')
   })
 })

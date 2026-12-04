@@ -25,8 +25,17 @@
 }
 :is(form, div).cmp-shell .cmp-field:focus-visible { outline: none; }
 :is(form, div).cmp-shell :is(.cc-attach, .cc-camera) {
-  order: 1; flex: none; display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0;
+  order: 1; flex: none; display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 0;
   border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: var(--sub);
+}
+/* Anand slide 6: in the Messages box the clip sits in its light circle as drawn, on the same foot as the round send, so
+   the two share one centre line with a line of words (each 44 px, the field's one line 44 px). */
+:is(form, div).cmp-shell.cc-composer .cc-attach { background: var(--qopen); }
+/* Anand slide 6 (1): on a touch screen the field's own scroll bar showed as a grey line beside the words (Android
+   Chrome). It still scrolls under a finger past its 140 px. */
+@media (pointer: coarse) {
+  :is(form, div).cmp-shell .cmp-field { scrollbar-width: none; }
+  :is(form, div).cmp-shell .cmp-field::-webkit-scrollbar { display: none; }
 }
 :is(form, div).cmp-shell .cmp-icon {
   order: 3; flex: none; position: relative; display: inline-grid; place-items: center; width: 44px; height: 44px; min-height: 44px;
