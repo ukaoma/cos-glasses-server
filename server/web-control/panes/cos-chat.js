@@ -1769,8 +1769,14 @@
       if (clipToggle(btn) && e.detail === 0) { var first = CLIP.open.menu.querySelector('input:not([disabled])'); if (first) first.focus(); }
       return;
     }
-    // After a choice (or the picker cancelled), focus is back on the clip, never on an input in a hidden menu.
-    if (CLIP.open && t && t.closest && t.closest('[data-clip-menu]') === CLIP.open.menu) setTimeout(function () { clipClose(true); }, 0);
+    // QA review 13: the picker is the default action of this tap on the input, and iOS can lose it if the item is hidden
+    // first, so the menu stays rendered until the input says how it went (change, or cancel). Then it closes and focus
+    // is back on the clip (QA review 3), never on an input in a hidden menu. A tap outside and Escape still close at once.
+    if (CLIP.open && t && t.closest && t.closest('[data-clip-menu]') === CLIP.open.menu && t.addEventListener && t.type === 'file') {
+      var o = CLIP.open;
+      var done = function () { t.removeEventListener('change', done); t.removeEventListener('cancel', done); if (CLIP.open === o) clipClose(true); };
+      t.addEventListener('change', done); t.addEventListener('cancel', done);
+    }
   }, true);
   document.addEventListener('pointerdown', function (e) {
     var o = CLIP.open, t = e.target; if (!o) return;

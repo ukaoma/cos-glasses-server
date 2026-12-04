@@ -111,10 +111,16 @@ function clipDom(o: { top?: number; offset?: [number, number]; disabled?: boolea
     setAttribute: (k: string, v: string) => { attrs[k] = v }, getAttribute: (k: string) => attrs[k] ?? null,
     closest: (s: string) => (s === '[data-clip-open]' ? btn : s === '.cc-clip' ? wrap : null),
   }
-  const inputs = ['Take a photo', 'Choose a photo', 'Choose a file'].map(name => ({
-    name, disabled: !!o.disabled, focus: () => { focused = name },
-    closest: (s: string) => (s === '[data-clip-menu]' ? menu : null),
-  }))
+  const inputs = ['Take a photo', 'Choose a photo', 'Choose a file'].map(name => {
+    const on: Record<string, Array<() => void>> = {}
+    return {
+      name, type: 'file', disabled: !!o.disabled, focus: () => { focused = name },
+      closest: (s: string) => (s === '[data-clip-menu]' ? menu : null),
+      addEventListener: (t: string, fn: () => void) => { (on[t] ??= []).push(fn) },
+      removeEventListener: (t: string, fn: () => void) => { on[t] = (on[t] || []).filter(x => x !== fn) },
+      emit: (t: string) => [...(on[t] || [])].forEach(fn => fn()), on,
+    }
+  })
   const [ox, oy] = o.offset ?? [0, 0]
   menu.querySelectorAll = (s: string) => (s === 'input[type="file"]' ? inputs : [])
   menu.querySelector = (s: string) => (s === 'input:not([disabled])' ? inputs.find(i => !i.disabled) ?? null : null)
@@ -189,7 +195,9 @@ describe('slide 3: the camera lives inside the clip, at every width', () => {
     expect(d.menu.hidden, 'a press on a choice keeps it').toBe(false)
     fire('click', { target: d.inputs[1], detail: 1 })
     await new Promise(r => setTimeout(r, 0))
-    expect(d.menu.hidden, 'the choice opened the browser picker; the menu goes').toBe(true)
+    expect(d.menu.hidden, 'QA review 13: still rendered while the picker opens').toBe(false)
+    d.inputs[1]!.emit('change')
+    expect(d.menu.hidden, 'the choice is in; the menu goes').toBe(true)
     expect(d.focused(), 'QA review 3: focus back on the clip, not on an input in a hidden menu').toBe('clip')
     fire('click', { target: d.btn, detail: 1 })
     fire('pointerdown', { target: d.outside })
@@ -935,5 +943,27 @@ describe('QA review 12: Attach on a folded reply box unfolds it, then opens the 
     }
     expect(run('focus')).toEqual(['dock middle', 'clip'])
     expect(run('middle')).toEqual(['clip'])
+  })
+})
+
+describe('QA review 13: a choice keeps its input rendered until the picker answers', () => {
+  it('during the tap and after it the menu stays shown; change or cancel closes it with focus on the clip; outside and Escape stay immediate', async () => {
+    const a = loadChat(true), d = clipDom()
+    a.fire('click', { target: d.btn, detail: 1 })
+    // The tap on Take a photo: the browser opens the camera as this click's default action.
+    a.fire('click', { target: d.inputs[0], detail: 1 })
+    expect(d.menu.hidden, 'rendered in the click\'s dispatch').toBe(false)
+    await new Promise(r => setTimeout(r, 0)); await new Promise(r => setTimeout(r, 0))
+    expect(d.menu.hidden, 'and on the next ticks').toBe(false)
+    d.inputs[0]!.emit('cancel')
+    expect([d.menu.hidden, d.focused()], 'the camera cancelled').toEqual([true, 'clip'])
+    expect((d.inputs[0]!.on.change || []).length + (d.inputs[0]!.on.cancel || []).length, 'its listeners are gone').toBe(0)
+    a.fire('click', { target: d.btn, detail: 1 })
+    a.fire('click', { target: d.inputs[2], detail: 1 })
+    d.inputs[2]!.emit('change')
+    expect(d.menu.hidden).toBe(true)
+    a.fire('click', { target: d.btn, detail: 1 })
+    a.fire('pointerdown', { target: d.outside })
+    expect(d.menu.hidden, 'a tap outside closes at once').toBe(true)
   })
 })
