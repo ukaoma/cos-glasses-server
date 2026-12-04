@@ -206,3 +206,16 @@ describe('slides 20 and 21: COS cost', () => {
     expect(read('app.js')).toContain("html += '<div class=\"sx-cost-status\">'")
   })
 })
+
+describe('slide 20: Sessions', () => {
+  it('"Start a session" is the same bordered ink button as the rest of the page, not an orange outline', () => {
+    guard({ what: 'Start a session', item: /\.sx-start-session$/, winner: ['control.css', '.cx-btn'], colour: INK })
+    const d = decls('panes/sessions.css', '.cx-btn.sx-start-session')
+    expect(d['border-color']).toBe(decls('control.css', '.cx-btn.quiet')['border-color'])
+    for (const k of ['color', 'background', 'background-color', 'font-weight']) expect(d, k).not.toHaveProperty(k)
+    expect(d['min-height']).toBe('44px')
+  })
+  it('every bordered button keeps ink words: .cx-btn and .cx-btn.quiet never take an orange text colour', () => {
+    guard({ what: 'cx-btn', item: /^\.cx-btn(\.quiet)?$/, winner: ['control.css', '.cx-btn'], colour: INK })
+  })
+})

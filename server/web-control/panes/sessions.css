@@ -1083,7 +1083,9 @@ html.sx-frame.kb-up .sx-dock #session-files:has(#session-file-timing:not([hidden
 }
 
 .sx-lh-top { flex-wrap: wrap; }
-.cx-btn.sx-start-session { flex: none; min-height: 44px; border-color: currentColor; background: transparent; color: var(--accent); font-weight: 600; }
+/* Anand slide 20: Start a session was an orange-outlined button used nowhere else; it is the page's bordered button
+   (.cx-btn quiet) with ink words. */
+.cx-btn.sx-start-session { flex: none; min-height: 44px; border-color: var(--panel-border); }
 #session-start-dialog button { min-height: 44px; }
 #session-start-dialog {
   inset-block: var(--vv-top, 0px) var(--vv-below, 0px);
