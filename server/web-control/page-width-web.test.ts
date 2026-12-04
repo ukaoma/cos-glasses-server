@@ -18,7 +18,9 @@ const FILES = ['app.css', 'control.css', 'amber.css', 'panes/cos-chat.css', 'pan
   'panes/questions.css', 'panes/sessions.css', 'panes/speakers.css', 'panes/today-actions.css', 'panes/work.css']
 const CSS: Record<string, string> = Object.fromEntries(FILES.map(f => [f, noComments(read(f))]))
 const ALL = Object.values(CSS).join('\n')
-const CAPPED = '#pane-settings, #pane-dictation, #pane-threads, #pane-meetings:not(:has(.split-side)), #sessions-usage'
+// Second review: the :has() selector is its own rule (a browser without :has() drops a whole list that holds one).
+const CAPPED = '#pane-settings, #pane-dictation, #pane-threads, #sessions-usage'
+const CAPPED_HAS = '#pane-meetings:not(:has(.split-side))'
 
 /** Every [selector, declarations] pair in a stylesheet, media blocks included. */
 function rules(css: string): Array<[string, string]> {
@@ -46,8 +48,8 @@ describe('slide 12: every pane runs the full width of the main area', () => {
     expect(ALL.match(/--page-max:/g)).toHaveLength(1)
     expect(CSS['app.css']).toContain(':root { --page-max: none; }')
     const uses = rules(ALL).filter(([, d]) => d.includes('var(--page-max)'))
-    expect(uses.map(u => u[0])).toEqual([CAPPED])
-    expect(uses[0]![1].trim()).toBe('max-width: var(--page-max);')
+    expect(uses.map(u => u[0])).toEqual([CAPPED, CAPPED_HAS])
+    for (const u of uses) expect(u[1].trim()).toBe('max-width: var(--page-max);')
   })
   it('tried at 720 px, every capped page keeps its tinted header to the right edge (the slide 14 band)', () => {
     const band = rules(CSS['control.css']!).find(([s, d]) => /border-image:/.test(d) && s.includes('#pane-settings .cx-hero'))!
