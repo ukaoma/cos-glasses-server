@@ -180,7 +180,7 @@ function load(opts: { copyText?: (text: string) => Promise<void>; answers?: Reco
   const card = () => chat.of(WID)
   const sent = (path: string, method = 'POST') => calls.filter(c => c.path === path && c.method === method)
   const html = () => dom.pane.html + [...dom.ids.values()].filter(e => e !== dom.pane).map(e => e.html).join('')
-  return { chat, def, dom, calls, storage, answers, tick, box, type, tap, tapEl, render, send, card, sent, html, setRoute: (r: string[], pane = 'work') => { route = { pane, args: r } }, timers }
+  return { chat, def, dom, calls, storage, answers, tick, box, type, tap, tapEl, render, send, card, sent, html, setRoute: (r: string[], pane = 'work') => { route = { pane, args: r } }, timers, W }
 }
 async function opened(opts: Parameters<typeof load>[0] = {}) {
   const h = load(opts)
@@ -1124,6 +1124,34 @@ describe('W1 (audit 02 F6): Sort offers only what this server serves', () => {
     expect(html).toContain('data-wk="card-keep"')
     expect(html).toContain('data-wk="card-drop"')
     expect(html).toContain('data-wk="undo"')
+  })
+})
+
+describe('round three: a stopped Start work poll is drawn in words, never its raw marker (rwLater, work.js)', () => {
+  // What work.js stores when the Mac misses four polls: its own rwLater('to check again'), run from the source.
+  const later = new Function(/\n(  function rwLater\(rest, mid\) \{[^\n]*\})\n/.exec(SOURCE)![1] + '\nreturn rwLater;')() as (r: string) => string
+  const stopped = 'Stopped checking: COS on your Mac did not answer. ' + later('to check again') + '.'
+  const pullWords = (rest?: string) => (rest && /^(to|for) /.test(rest) ? 'Pull down ' + rest : 'Pull down to refresh' + (rest ? ' ' + rest : ''))
+  for (const [kind, words, expected] of [['a desk', null, 'Refresh to check again'], ['a phone (the page is pulled)', pullWords, 'Pull down to check again']] as const) {
+    it(`on ${kind}: renderStart shows the stopped poll in this device's words, with no control character`, async () => {
+      const h = await opened({ route: [ID, 'start'] })
+      if (words) h.W.refreshHintWords = words
+      h.chat.S.start[WID] = { mode: 'newSession', sessionId: '', model: '', note: '', sending: false, request: { clientRequestId: 'r1', state: 'pending' }, error: '', fromSaved: false, madeAt: new Date(), fails: 4, pollStopped: stopped }
+      h.chat.renderStart(ID); await flush()
+      const page = h.dom.pane.html as string
+      expect(page).toContain('Stopped checking: COS on your Mac did not answer. ' + expected + '.')
+      expect(page).not.toMatch(/[\u0000-\u0008\u000e-\u001f]/)
+    })
+  }
+  it('the board’s error state, rendered, carries no marker either', async () => {
+    const h = await opened()
+    h.W.isPhone = () => false
+    h.setRoute([]); h.chat.S.tab = 'board'
+    h.def.load([]); await flush(20)
+    h.chat.S.boardError = 'Work board is unavailable. ' + later('before trying again') + '.'
+    h.def.load([]); await flush(20)
+    expect(h.html()).toContain('Work board is unavailable. Refresh before trying again.')
+    expect(h.html()).not.toContain('\u0001')
   })
 })
 
