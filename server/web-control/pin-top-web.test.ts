@@ -20,18 +20,48 @@ describe('one --pin-top for every column pinned beside a list', () => {
     expect(APP).toContain('var(--gutter); --pin-top: calc(var(--safe-top) + 22px); }')
     expect(APP).toContain('  .workspace { padding-top: calc(var(--safe-top) + 16px); --pin-top: calc(var(--safe-top) + 16px); }')
     expect(APP).toContain('  .workspace { padding-top: 36px; --pin-top: 36px; }')
-    const shown = [...CONTROL.matchAll(/\{ padding-top: 18px; --pin-top: calc\(44px \+ var\(--safe-top\) \+ 18px\); \}/g)]
+    const shown = [...CONTROL.matchAll(/\{ padding-top: 18px; --pin-top: calc\(44px \+ var\(--safe-top\) \+ 18px\); --bar-h: 44px; \}/g)]
     expect(shown).toHaveLength(2)   // both rules that draw the bar's 18 px
     expect(noComments(CONTROL)).not.toMatch(/\{ padding-top: 18px; \}/)
   })
-  it('Messages’ chat and divider, and Meetings’ Ask panel and dividers, read it; with the bar the values are the old 56 and 62', () => {
-    const chatTops = [...CHAT.matchAll(/top: (calc\(var\(--pin-top, calc\(62px \+ var\(--safe-top, 0px\)\)\) - 6px\))/g)]
-    expect(chatTops).toHaveLength(2)
-    expect([...MEET.matchAll(/top: var\(--pin-top, calc\(62px \+ var\(--safe-top, 0px\)\)\);/g)]).toHaveLength(3)
-    // With the bar: 44 + 18 = 62, so the chat sits at 62 - 6 = 56 and Meetings at 62, as before; without it, at or above
-    // the list's own top (22 - 6 and 22), so each starts where the list does.
-    const pin = (bar: boolean) => (bar ? 44 + 18 : 22)
-    expect([pin(true) - 6, pin(true), pin(false) - 6 <= pin(false), pin(false)]).toEqual([56, 62, true, 22])
+  // Round two: evaluate the real declarations, not numbers restated here. A tiny calc() of px and the three variables.
+  const px = (expr: string, v: { pin: number; bar: number; safe?: number }) => {
+    let e = expr.trim()
+    for (let i = 0; i < 6; i++) e = e.replace(/var\(--pin-top(?:, calc\([^()]*\))?\)/g, v.pin + 'px').replace(/var\(--bar-h(?:, 0px)?\)/g, v.bar + 'px').replace(/var\(--safe-top(?:, 0px)?\)/g, (v.safe || 0) + 'px')
+    if (/var\(/.test(e)) throw new Error('unresolved: ' + e)
+    return Function('return (' + e.replace(/calc\(/g, '(').replace(/(\d+(?:\.\d+)?)px/g, '$1') + ')')() as number
+  }
+  const decl = (css: string, sel: string, prop: string) => {
+    const m = new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]*)\\}').exec(noComments(css))
+    if (!m) throw new Error('rule moved: ' + sel)
+    const d = new RegExp('(?:^|;)\\s*' + prop + ':\\s*([^;]+);').exec(m[1]!)
+    if (!d) throw new Error(sel + ' has no ' + prop)
+    return d[1]!
+  }
+  // The variables' own values, read from their rules: with the bar shown and with it hidden (the 600 px step).
+  const hiddenPin = px(decl(APP, '  .workspace', '--pin-top'), { pin: 0, bar: 0 })
+  const shownPin = px(decl(CONTROL, 'body.has-navbar:not(.nav-name-only) .workspace, html:not(.nav-back-off) body.has-navbar .workspace', '--pin-top'), { pin: 0, bar: 0 })
+  const shownBar = px(decl(CONTROL, 'body.has-navbar:not(.nav-name-only) .workspace, html:not(.nav-back-off) body.has-navbar .workspace', '--bar-h'), { pin: 0, bar: 0 })
+  it('the variables read from their rules: the bar’s 44 plus 18 when it shows, the workspace’s 22 when it does not', () => {
+    expect([hiddenPin, shownPin, shownBar]).toEqual([22, 62, 44])
+  })
+  it('evaluated: with the bar, the chat at the old 56 and Meetings at the old 62; without it, each at or above the list’s own top', () => {
+    const chat = decl(CHAT, '  .msg-right', 'top'), handle = decl(CHAT, '  .msg-split > .split-handle', 'top')
+    const panel = decl(MEET, '  .mt-lgrid > .mt-side-panel', 'top'), meetHandle = decl(MEET, '  .mt-lgrid.split-side > .split-handle', 'top')
+    const shown = { pin: shownPin, bar: shownBar }, hidden = { pin: hiddenPin, bar: 0 }
+    expect([px(chat, shown), px(handle, shown), px(panel, shown), px(meetHandle, shown)]).toEqual([56, 56, 62, 62])
+    for (const d of [chat, handle, panel, meetHandle]) expect(px(d, hidden), d).toBeLessThanOrEqual(hiddenPin)
+  })
+  it('the generic split list and divider (Memories): 12 px below the bar when it shows, and exactly as before without it', () => {
+    const list = decl(APP, '  .split .split-list, .split.reading .split-list', 'top'), handle = decl(APP, '.split-handle', 'top')
+    for (const d of [list, handle]) {
+      expect(px(d, { pin: shownPin, bar: shownBar }), d).toBe(44 + 12)
+      expect(px(d, { pin: hiddenPin, bar: 0 }), d).toBe(12)
+      expect(px(d, { pin: hiddenPin, bar: 0, safe: 20 }), d).toBe(32)   // today's calc(var(--safe-top) + 12px)
+    }
+    // Their heights give back the same 44 px: they end 12 px above the screen's foot with the bar or without it.
+    expect(decl(APP, '  .split .split-list, .split.reading .split-list', 'max-height')).toBe('calc(100dvh - var(--safe-top) - var(--bar-h, 0px) - 24px)')
+    expect(decl(APP, '.split-handle', 'height')).toBe('calc(100dvh - var(--safe-top) - var(--bar-h, 0px) - 24px)')
   })
   it('no pinned top in the web CSS still assumes the bar with a fixed 56 or 62', () => {
     const files = ['app.css', 'control.css', ...readdirSync(join(HERE, 'panes')).filter(f => f.endsWith('.css')).map(f => 'panes/' + f)]

@@ -151,8 +151,8 @@ describe('from 600 px the bar no longer names the page (slide 15)', () => {
   it('a name-only bar with no Back and no actions is not drawn, and the page keeps its own top padding', () => {
     expect(CONTROL_CSS).toContain('html.nav-back-off .navbar.nav-name-only:not(:has(.nav-chat-actions:not([hidden]))) { display: none; }')
     expect(CONTROL_CSS).not.toContain('  body.has-navbar .workspace { padding-top: 18px; }')
-    expect(CONTROL_CSS).toContain('body.has-navbar:not(.nav-name-only) .workspace, html:not(.nav-back-off) body.has-navbar .workspace { padding-top: 18px; --pin-top: calc(44px + var(--safe-top) + 18px); }')
+    expect(CONTROL_CSS).toContain('body.has-navbar:not(.nav-name-only) .workspace, html:not(.nav-back-off) body.has-navbar .workspace { padding-top: 18px; --pin-top: calc(44px + var(--safe-top) + 18px); --bar-h: 44px; }')
     // Its :has() selector is its own rule (the second review; has-lists-web.test.ts).
-    expect(CONTROL_CSS).toContain('  body.has-navbar:has(.navbar .nav-chat-actions:not([hidden])) .workspace { padding-top: 18px; --pin-top: calc(44px + var(--safe-top) + 18px); }')
+    expect(CONTROL_CSS).toContain('  body.has-navbar:has(.navbar .nav-chat-actions:not([hidden])) .workspace { padding-top: 18px; --pin-top: calc(44px + var(--safe-top) + 18px); --bar-h: 44px; }')
   })
 })
