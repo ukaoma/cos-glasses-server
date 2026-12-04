@@ -193,3 +193,16 @@ describe('slides 20 and 21: one link size across the app', () => {
     }
   })
 })
+
+describe('slides 20 and 21: COS cost', () => {
+  it('"Usage is still reading N log files" (p.warn in .sx-cost-status): a grey note with a small orange dot', () => {
+    guard({ what: 'sx-cost-status warn', item: /\.sx-cost-status (p)?\.warn$/, winner: ['panes/sessions.css', '.sx-cost-status .warn'], colour: /^var\(--sub\)$/ })
+    const dot = decls('panes/sessions.css', '.sx-cost-status .warn::before')
+    expect(dot.background).toBe('var(--amber)')
+    expect(dot['border-radius']).toBe('50%')
+    expect(Number.parseFloat(dot.width)).toBeLessThanOrEqual(8)
+    // both of COS cost's own notes are this case; app.js still marks them warn
+    expect(read('app.js')).toContain("status.push(['warn', files > 0 ? 'Usage is still reading '")
+    expect(read('app.js')).toContain("html += '<div class=\"sx-cost-status\">'")
+  })
+})

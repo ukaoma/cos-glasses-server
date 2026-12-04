@@ -289,7 +289,10 @@
 .sx-cost-api { margin: 12px 0 0; font-size: 13px; color: var(--sub); }
 .sx-cost-status { margin-top: 10px; display: grid; gap: 6px; font-size: 13px; }
 .sx-cost-status p { margin: 0; color: var(--sub); }
-.sx-cost-status .warn { color: var(--amber); }
+/* Anand slides 20 and 21 (COS cost, "Usage is still reading N log files"): a plain note, so grey words with a small
+   orange dot, not an orange paragraph that reads as a warning. */
+.sx-cost-status .warn { display: flex; align-items: baseline; gap: 8px; color: var(--sub); }
+.sx-cost-status .warn::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); transform: translateY(-1px); }
 .sx-cost-rows { margin-top: 22px; border-bottom: 1px solid var(--hairline); }
 .sx-cost-row { display: grid; grid-template-columns: minmax(0, 340px) minmax(80px, 1fr) 170px; gap: 22px; align-items: center; padding: 13px 0; border-top: 1px solid var(--hairline); }
 .sx-cost-name { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
