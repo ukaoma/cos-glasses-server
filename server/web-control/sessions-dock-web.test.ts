@@ -226,12 +226,14 @@ describe('only his drag, tap or keys change it', () => {
     expect(APP).toContain('if (!SX_DOCK.h) SX_DOCK.h = sxDockRead();')
     expect(APP.match(/setItem\(SX_DOCK_KEY/g)).toHaveLength(1)
     const calls = [...APP.matchAll(/sxDockSet\(/g)].length - 1                 // less its own definition
-    expect(calls).toBe(5)                                                        // tap, bubble, expand, key, drag
+    // QA review 12 (lane W-A): his Attach tap on a folded reply box unfolds it to show the clip, a sixth handler of his.
+    expect(calls).toBe(6)                                                        // tap, bubble, expand, key, drag, Attach
     const inClick = between(APP, '  function sxDockClick(act) {', '  function sxDockKey(e) {').match(/sxDockSet\(/g)!.length
     const inKey = between(APP, '  function sxDockKey(e) {', '  function sxDockDown(e) {').match(/sxDockSet\(/g)!.length
     const inUp = between(APP, '  function sxDockUp(e) {', '  function sxDockHook() {').match(/sxDockSet\(/g)!.length
-    expect([inClick, inKey, inUp]).toEqual([3, 1, 1])
-    expect(calls - inClick - inKey - inUp).toBe(0)                               // no caller anywhere else
+    const inAttach = between(APP, '  function railAct(act) {', '  // 7.0.29: the folded Duo').match(/sxDockSet\(/g)!.length
+    expect([inClick, inKey, inUp, inAttach]).toEqual([3, 1, 1, 1])
+    expect(calls - inClick - inKey - inUp - inAttach).toBe(0)                    // no caller anywhere else
   })
   it('painting draws the stored height and never chooses one (a fold, a render, a frame)', () => {
     const p = page({ docked: true, stored: 'focus' })

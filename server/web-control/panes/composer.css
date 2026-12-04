@@ -62,7 +62,7 @@
    label over its own file input (.cc-file fills it, invisible). */
 .cc-clip { display: contents; }
 .cc-clip-menu { position: fixed; z-index: 40; display: grid; min-width: 184px; margin: 0; padding: 4px 0;
-  border: 1px solid var(--panel-border); border-radius: 8px; background: var(--panel); box-shadow: var(--shadow); }
+  border: 1px solid var(--panel-border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
 .cc-clip-menu[hidden] { display: none; }
 .cc-clip-item { position: relative; display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; padding: 0 14px;
   font: 500 14px/1.2 var(--body); color: var(--ink); cursor: pointer; }
@@ -71,9 +71,7 @@
 .cc-clip-item:has(.cc-file:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
 .cc-clip-item:has(.cc-file:disabled) { opacity: 0.45; cursor: default; }
 @media (hover: hover) { .cc-clip-item:hover { background: var(--qopen); } }
-/* The glyphs. */
-.cmp-i-drop { --cmp-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v10M8 10l4 4 4-4'/%3E%3Cpath d='M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3'/%3E%3C/svg%3E"); }
-.cmp-i-tune { --cmp-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h10M18 7h2M4 17h4M12 17h8'/%3E%3Ccircle cx='16' cy='7' r='2'/%3E%3Ccircle cx='10' cy='17' r='2'/%3E%3C/svg%3E"); }
+/* The glyphs. QA review 8: Drop's tray and the tune icon are gone with slides 4 and 5; only the close is drawn. */
 .cmp-i-x { --cmp-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E"); }
 :is(form, div).cmp-shell .keyboard-dismiss { display: none !important; }
 /* Anand slide 5: Model and Effort left the box for the line under it (no tune icon, no sheet). What stays in the foot is
@@ -81,7 +79,8 @@
 :is(form, div).cmp-shell.cc-composer:not([data-chat-size='full']) > .cc-foot { display: none; }
 :is(form, div).cmp-shell.cc-composer > .cc-foot { order: 5; padding: 4px 6px 2px; flex-wrap: wrap; }
 /* 7.0.118, slide 5: the Messages row is three items: clip, words, Send. The row never wraps: beside two 44 px icons
-   and their gaps the words give way below 160 px rather than push a button onto a line of its own (382 px, no zoom). */
+   and their gaps the words give way below 160 px rather than push a button onto a line of its own (the field is 246 px
+   at 382 without the rail, 196 with it: cos-chat.js FIELD WIDTHS). */
 /* One line of words is the icons' 44 px at any field size (16 px, or 18.8 px under his 0.85 Safari zoom), so the three
    share one top; more lines grow the field upward with the icons at its foot. */
 :is(form, div).cmp-shell.cc-composer > .cmp-field { min-width: min(160px, calc(100% - 92px)); padding-block: calc((44px - 1.4em) / 2); }
@@ -90,19 +89,24 @@
    word is ink and semibold, the other muted; never orange (orange text is a link). Each word takes 44 px of tap height
    (an invisible layer, centred), and the line holds it. The line goes with the box when the grip folds the reply away,
    and when an Answer box has the keyboard (as cos-chat.css does). */
-/* The lead's 382 px check (Comet, the side rail on, the line about 300 px): the line never wraps. Ask | Drop keeps its
+/* 382 with the rail (the line about 300 px; cos-chat.js FIELD WIDTHS): the line never wraps. Ask | Drop keeps its
    words; the model says its name without "Claude " below 330 px of line, then gives way with an ellipsis. */
-.cc-line { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 44px; padding: 0 4px; container-type: inline-size; }
-.cc-line:empty, .chat-divider-dock[data-chat-size='focus'] + .cc-line { display: none; }
+/* Its own class, .cc-sendline: .cc-line is every message line in the COS thread (cos-chat.css), so a rule here on that
+   name reached every bubble and card (QA review). Its own margin too, so nothing else's spacing lands under it. */
+.cc-sendline { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 44px; margin: 0; padding: 0 4px; container-type: inline-size; }
+.cc-sendline:empty, .chat-divider-dock[data-chat-size='focus'] + .cc-sendline { display: none; }
 .cc-mode { display: inline-flex; flex: none; align-items: center; margin: 0; padding: 0; border: 0; background: transparent; }
 .cc-mode-btn { position: relative; height: 18px; min-height: 0; margin: 0; padding: 0 10px; border: 0; border-radius: 0; background: transparent;
   color: var(--sub); font: 500 13px/18px var(--body); }
 .cc-mode-btn:first-child { padding-left: 2px; }
 .cc-mode-btn + .cc-mode-btn { border-left: 1px solid var(--btn-border); }
 .cc-mode-btn[aria-pressed='true'] { color: var(--ink); font-weight: 600; }
-.cc-mode-btn::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
+/* QA review 9: each word's invisible layer is at least 44 by 44. Ask's (about 35 px of box) grows to its left, Drop's to
+   its right, so the two never overlap at the rule between them. */
+.cc-mode-btn::before { content: ''; position: absolute; left: 0; top: 50%; width: max(44px, 100%); height: 44px; transform: translateY(-50%); }
+.cc-mode-btn:first-child::before { left: auto; right: 0; }
 .cc-mode-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-@media (min-width: 860px) { html.kb-rr .msg-right .cc-composer[data-cos-form="chat"] + .cc-line { display: none; } }
+@media (min-width: 860px) { html.kb-rr .msg-right .cc-composer[data-cos-form="chat"] + .cc-sendline { display: none; } }
 /* Slide 5: Model and Effort at the line's end, one line of words ("Claude Sonnet · Default effort"); each half is its own
    native picker laid over its words, invisible, 44 px tall (16 px type, so iOS does not zoom into it). */
 .cc-picks { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; min-height: 44px; margin-left: auto; overflow: hidden; color: var(--sub); font: 500 13px/1.2 var(--body); }
@@ -113,7 +117,7 @@
 .cc-pick-sel { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 16px; cursor: pointer; -webkit-appearance: none; appearance: none; }
 .cc-pick:has(.cc-pick-sel:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
 .cc-pick-dot { flex: none; }
-.cc-pick-chev { flex: none; width: 14px; height: 14px; }
+.cc-pick-chev { flex: none; width: 14px; height: 14px; margin-left: 6px; }
 /* A close as an x in a sheet's corner (the Ask sheet's Cancel, Start a session's Cancel): a 44 px icon, its word its name. */
 .cmp-close { position: relative; display: inline-grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: transparent; font-size: 0; line-height: 0; flex: none; }
 .cmp-close::before { content: ''; width: 20px; height: 20px; background: var(--ink); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat; }

@@ -323,7 +323,7 @@ select.field {
 .ask-bar {
   display: flex; align-items: center; gap: 10px; width: 100%;
   min-height: 44px; padding: 0 14px; margin-top: 16px;
-  border-radius: 8px; border: 1px solid var(--btn-border); background: var(--btn-bg);
+  border-radius: var(--radius); border: 1px solid var(--btn-border); background: var(--btn-bg);
   color: var(--sub); font-size: 16px; text-align: left;
 }
 .ask-bar .icon { color: var(--ink); width: 20px; height: 20px; }

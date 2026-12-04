@@ -1112,7 +1112,6 @@ html.sx-frame.kb-up .sx-dock #session-files:has(#session-file-timing:not([hidden
 .session-start-seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
 .session-start-seg input:disabled + span { opacity: .6; }
 .session-start-tools, .session-start-picks, .session-start-clip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-#session-start-form .session-start-clip label.cc-attach { display: inline-flex; min-height: 44px; }
 .session-start-skills { display: grid; gap: 6px; padding: 10px; border-radius: 9px; background: var(--page); }
 .session-start-skill-list { display: flex; flex-direction: column; gap: 4px; max-height: 12rem; overflow-y: auto; }
 .session-start-skill-list button, .session-start-picks button { min-height: 44px; padding: 6px 10px; border: 1px solid var(--panel-border); border-radius: var(--radius);

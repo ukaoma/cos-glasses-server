@@ -329,12 +329,13 @@
     return '<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="model" aria-hidden="true">' + pickHtml(picks.model) + '</span>' +
         '<select class="cc-pick-sel" data-cos-model aria-label="Model for Ask">' + opts.join('') + '</select></span>' +
       '<span class="cc-pick-dot" aria-hidden="true">·</span>' +
+      // QA review 8: the chevron sits inside the effort's picker, so a tap on it opens the effort list.
       '<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="effort" aria-hidden="true">' + esc(picks.effort) + '</span>' +
-        '<select class="cc-pick-sel" data-cos-effort aria-label="Effort for Ask">' + efforts.join('') + '</select></span>' +
-      '<svg class="icon cc-pick-chev" aria-hidden="true"><use href="#i-chev"/></svg>';
+        '<svg class="icon cc-pick-chev" aria-hidden="true"><use href="#i-chev"/></svg>' +
+        '<select class="cc-pick-sel" data-cos-effort aria-label="Effort for Ask">' + efforts.join('') + '</select></span>';
   }
-  // At 382 px with the side rail the line is about 300 px: there the model says its name without "Claude " (composer.css
-  // .cc-pick-brand), so Ask | Drop, the model and the effort stay one row.
+  // 382 with the rail (FIELD WIDTHS, chatSkeleton): the line is about 300 px, so the model says its name without
+  // "Claude " (composer.css .cc-pick-brand) and Ask | Drop, the model and the effort stay one row.
   function pickHtml(text) { var m = /^(Claude )(.+)$/.exec(String(text)); return m ? '<span class="cc-pick-brand">' + esc(m[1]) + '</span>' + esc(m[2]) : esc(text); }
   // The line's words: the model chosen (or the one Default runs, when the Mac says), then the effort.
   function pickWords() {
@@ -394,7 +395,8 @@
     return '<form class="cc-composer cmp-shell" data-cos-form="' + esc(k.name) + '" autocomplete="off">' +
       '<div class="cc-chips hidden" data-cos-chips></div>' +
       '<textarea class="field cc-input cmp-field" id="' + esc(k.inputId) + '" rows="1" maxlength="2000" placeholder="' + esc(o.placeholder) + '" aria-label="' + esc(o.label) + '"' +
-        (o.hints ? ' data-hints="' + esc([o.placeholder].concat(o.hints).join('|')) + '"' : '') + '></textarea>' +
+        (o.hints ? ' data-hints="' + esc([o.placeholder].concat(o.hints).join('|')) + '"' : '') +
+        (o.dropHints ? ' data-hints-drop="' + esc(o.dropHints.join('|')) + '"' : '') + '></textarea>' +
       // Anand slide 5: only the clip (its menu holds the camera, slide 3) and the one round send stay in the box. Ask |
       // Drop and Model and Effort are the line under it (lineHtml), so the words keep the row; no tune icon and no sheet.
       // There is no mic: iOS's own keyboard dictation is the one Miles uses (Dec 2 call), and a page cannot start it.
@@ -411,11 +413,13 @@
   }
   // Anand slide 4 (Miles on the Dec 2 call: Ask versus Drop in words, liked): the chat's line under the box, outside it,
   // so the field keeps the row. Ask | Drop picks what the one round button and Return do; Option-Return still drops.
-  // Drop is for one message: a sent drop, or leaving the thread, puts it back on Ask (doDrop, mount).
+  // Drop is for one message: a sent drop (doDrop) or any route that leaves the COS thread (the route listener below)
+  // puts it back on Ask, also on the open Duo and the desk, where the chat stays mounted beside the list.
   function sendAsDrop() { return dropOn() && C.sendAs === 'drop'; }
   function lineHtml(drop) {
     var as = sendAsDrop() ? 'drop' : 'ask';
-    return '<div class="cc-line" data-cos-line>' +
+    // Its own class: .cc-line is every message line in the thread (QA review).
+    return '<div class="cc-sendline" data-cos-line>' +
       (drop ? '<span class="cc-mode" role="group" aria-label="Send as">' +
         '<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="ask" aria-pressed="' + (as === 'ask') + '">Ask</button>' +
         '<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="drop" aria-pressed="' + (as === 'drop') + '" title="A drop never sends anything to anyone.">Drop</button></span>' : '') +
@@ -427,34 +431,53 @@
     C.sendAs = as === 'drop' ? 'drop' : 'ask';
     document.querySelectorAll('[data-cos="send-as"]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-as') === C.sendAs)); });
     paintButtons(CHAT);
+    fitHint();
   }
+  // QA review 4: leaving the COS thread (Today, a numbered message, any pane) puts the line back on Ask, so Return after
+  // coming back asks; a route inside the thread (a card's link) keeps Drop.
+  if (W.onRoute) W.onRoute(function (r) { if (C.sendAs !== 'ask' && !(r && r.pane === 'messages' && r.args && r.args[0] === 'cos')) setSendAs('ask'); });
   // The round button and Return: the chat sends as the line says; every other box asks (a reply has no Drop).
   function sendNow(k) { return k === CHAT && sendAsDrop() ? doDrop() : doAsk(k); }
-  // The lead's 382 px check (Comet 382x557, the side rail on): the field is 196 px and the whole hint needs 201 of its
-  // 180. Where it does not fit on one line, the box says the short form (the house rule, app.js sxPlaceholderFit),
-  // measured with the field's own font and width, again when the width changes and once the fonts are in.
+  // 382 with the rail (FIELD WIDTHS, chatSkeleton): the field's 180 px of room is short of the whole hint's 201. Where a
+  // form does not fit on one line, the box says the next one (the house rule, app.js sxPlaceholderFit), measured with
+  // the field's own font and width, again when the width changes and once the fonts are in.
   var FIT = { ctx: null };
   function hintFits(field, text) {
+    var room = 0, size = 0;
     try {
       var cs = window.getComputedStyle(field);
-      var room = field.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      room = field.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      size = parseFloat(cs.fontSize) || 0;
       if (!(room > 0)) return null;   // not laid out yet (a hidden pane): decided when it is
       var c = FIT.ctx || (FIT.ctx = document.createElement('canvas').getContext('2d'));
-      if (!c) return null;
+      if (!c) { crumbOnce('hint-fit-fail', { why: 1, room: room, size: size }); return null; }
       c.font = [cs.fontStyle, cs.fontWeight, cs.fontSize, cs.fontFamily].join(' ');
       return c.measureText(text).width + 2 <= room;
-    } catch (_e) { return null; }
+    } catch (_e) { crumbOnce('hint-fit-fail', { why: 2, room: room, size: size }); return null; }
+  }
+  // QA review 11: a failure here leaves no trace on the screen (the long hint stays in a short field, or a clip tap opens
+  // nothing), so each kind reports once a page load on the app's layout channel (W.layoutCrumb, POST /api/diag/client):
+  // a fixed label and numbers only, never his words.
+  var CRUMBED = {};
+  function crumbOnce(what, nums) {
+    if (CRUMBED[what] || !W.layoutCrumb) return;
+    CRUMBED[what] = true;
+    try { W.layoutCrumb(what, nums); } catch (_e) { /* a report never stops the page */ }
   }
   // The forms step down, whole, short, shortest (at his 0.85 Safari zoom the field's words are 18.8 px, and the short form
   // needs 191 px of 172): the first that fits is the one shown, measured, never cut. Then an empty box takes its height
   // again, so a box measured for a two-line hint (56 px) is back to one line (44 px), centred with the clip and send.
+  // With Drop chosen the hint is what a drop is (QA review 3: "A drop never sends anything to anyone" was only a tooltip,
+  // which touch never shows), from the same step-down, so it never adds a row under the box.
   function fitHint() {
     var f = inputOf(CHAT); if (!f || !f.getAttribute) return;
-    var forms = String(f.getAttribute('data-hints') || '').split('|').filter(Boolean);
+    var forms = String(f.getAttribute(sendAsDrop() && f.getAttribute('data-hints-drop') ? 'data-hints-drop' : 'data-hints') || '').split('|').filter(Boolean);
     if (forms.length < 2) return;
-    var ph = forms[forms.length - 1];
+    var ph = forms[forms.length - 1], cur = f.getAttribute('placeholder');
     for (var i = 0; i < forms.length; i++) {
-      var fits = hintFits(f, forms[i]); if (fits === null) return;
+      var fits = hintFits(f, forms[i]);
+      // Not measurable (a hidden pane): keep the hint if it is this mode's, else this mode's first.
+      if (fits === null) { ph = forms.indexOf(cur) >= 0 ? cur : forms[0]; break; }
       if (fits) { ph = forms[i]; break; }
     }
     if (f.getAttribute('placeholder') === ph) return;
@@ -485,8 +508,17 @@
         (threadOn() && !only ? '<p class="cc-thread" data-cos-thread role="status">' + esc(threadLine()) + '</p>' : '') + '</header>' +
       '<div class="cc-feed' + (historyOn() ? ' cc-history' : '') + '" data-cos-feed aria-live="polite"></div>' +
       '<div class="cc-reply-dock"><div class="cc-latest-row"><button type="button" class="link-btn cc-latest" data-cos="latest">Jump to latest</button></div>' +
-      // Slide 5: with the clip and send alone in the row the whole hint fits on one line (201 px of 230 at 382 px).
-      composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Ask COS or drop a thought' : 'Ask COS', hints: drop ? ['Ask or drop a thought', 'Ask or drop'] : null, label: 'Message to COS' }) + '</div>' +
+      // FIELD WIDTHS, the one statement of them (every other comment and test points here). The side rail is on when the
+      // screen's short side is under 600 px and its long side under 1.6 times it (theme.js): the folded Duo has it; a
+      // phone held upright and a desktop window (Comet at 382x557 on a Mac) do not. The dock is the window less 32 px of
+      // gutters, less 50 px more with the rail; the field is the dock less 104 px (the box's 12, the clip and send at
+      // 44 each, their gaps), and its words get 16 px less. So the field is, without the rail and with it: 382 wide,
+      // 246 and 196; 390, 254 and 204; 449 or 450, 313 or 314 and 264. The whole hint (201 px at 16 px) fits without
+      // the rail at every one of these; with it, fitHint steps down to a shorter form.
+      composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Ask COS or drop a thought' : 'Ask COS', hints: drop ? ['Ask or drop a thought', 'Ask or drop'] : null,
+        // QA review 3: what a drop is, said where touch can see it, while Drop is chosen (fitHint picks the form).
+        dropHints: drop ? ['Drop a thought. It is not sent to anyone.', 'Drop a thought. Not sent to anyone.', 'Drop it. Not sent to anyone.', 'Not sent to anyone'] : null,
+        label: 'Message to COS' }) + '</div>' +
       '</section>';
   }
   function mount(host, visible) {
@@ -1657,7 +1689,7 @@
   // clip at every width. The clip is a button; a tap opens a small menu right above it (clipToggle, below) with the three
   // ways in. Each item is a label over its own file input, which keeps the caller's attribute, so every composer's change,
   // disable and full paths read all three as they read the clip and the camera before.
-  var PHOTO_ACCEPT = 'image/*,.heic,.heif,video/mp4,.mp4,video/quicktime,.mov';
+  var PHOTO_ACCEPT = 'image/*,.heic,.heif,video/mp4,.mp4,video/quicktime,.mov', CLIP_SEQ = 0;
   function clipItem(icon, words, attrs, fileAttr) {
     return '<label class="cc-clip-item"><svg class="icon" aria-hidden="true"><use href="#i-' + icon + '"/></svg><span>' + esc(words) + '</span>' +
       '<input type="file" class="cc-file" ' + attrs + ' ' + fileAttr + ' aria-label="' + esc(words) + '"></label>';
@@ -1665,9 +1697,10 @@
   function clipHtml(fileAttr, opts) {
     var any = !!(opts && opts.any);
     var label = any ? 'Attach photos or files, up to 5, ' + mb(opts.any) + ' each' : (opts && opts.label) || 'Attach photos or files';
-    return '<span class="cc-clip"><button type="button" class="cx-btn cc-attach" data-clip-open aria-expanded="false" title="' + esc(label) + '">' +
+    var id = 'cc-clip-menu-' + (++CLIP_SEQ);   // QA review 3: the clip names the menu it opens
+    return '<span class="cc-clip"><button type="button" class="cx-btn cc-attach" data-clip-open aria-haspopup="true" aria-controls="' + id + '" aria-expanded="false" title="' + esc(label) + '">' +
       '<svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg><span class="sr-only">' + esc(label) + '</span></button>' +
-      '<span class="cc-clip-menu" data-clip-menu role="group" aria-label="' + esc(label) + '" hidden>' +
+      '<span class="cc-clip-menu" id="' + id + '" data-clip-menu role="group" aria-label="' + esc(label) + '" hidden>' +
         // 6.99.27: Take a photo only where `capture` opens a camera (a phone or tablet): a desktop browser ignores it and
         // would open a second file picker under that name.
         (cameraOn() ? clipItem('camera', 'Take a photo', 'accept="image/*" capture="environment"', fileAttr) : '') +
@@ -1685,30 +1718,49 @@
   function clipClose(focusBack) {
     var o = CLIP.open; if (!o) return;
     CLIP.open = null;
+    if (o.vv) { o.vv.removeEventListener('resize', clipPlace); o.vv.removeEventListener('scroll', clipPlace); }
     o.menu.hidden = true; o.btn.setAttribute('aria-expanded', 'false');
     if (focusBack && o.btn.focus) o.btn.focus();
   }
   function clipPlace() {
     var o = CLIP.open; if (!o) return;
-    if (!o.btn.isConnected || !o.btn.getClientRects().length) { clipClose(false); return; }
-    var r = o.btn.getBoundingClientRect(), vw = window.innerWidth || 0, vh = window.innerHeight || 0, m = o.menu;
+    if (!o.btn.isConnected || !o.btn.getClientRects().length) { clipClose(false); return 2; }
+    // The visible box is the visual viewport where there is one (Codex, WebKit: with the keyboard up it ended at 549 px
+    // while the window said 760, and the menu was placed under the keyboard), else the window.
+    var vv = window.visualViewport, r = o.btn.getBoundingClientRect(), m = o.menu;
+    var vt = vv && vv.height > 0 ? vv.offsetTop || 0 : 0, vl = vv && vv.width > 0 ? vv.offsetLeft || 0 : 0;
+    var vh = vv && vv.height > 0 ? vv.height : window.innerHeight || 0, vw = vv && vv.width > 0 ? vv.width : window.innerWidth || 0;
+    // The clip wholly out of sight (under the keyboard, panned away): the menu closes rather than float without it.
+    if (r.bottom <= vt || r.top >= vt + vh || r.right <= vl || r.left >= vl + vw) { clipClose(false); return 3; }
     m.style.left = '0px'; m.style.top = '0px';
-    // Where 0,0 lands (a transformed sheet moves a fixed box), then the box's own size.
+    // Where 0,0 lands (a transformed sheet moves a fixed box), then the box's own size. The whole menu stays in sight:
+    // above the clip, else below it, else as low as the visible box allows.
     var at = m.getBoundingClientRect(), w = at.width, h = at.height;
-    var top = r.top - h - 6 >= 8 ? r.top - h - 6 : Math.max(8, Math.min(r.bottom + 6, vh - h - 8));
-    var left = Math.max(8, Math.min(r.left, vw - w - 8));
+    var top = r.top - h - 6 >= vt + 8 ? r.top - h - 6 : Math.max(vt + 8, Math.min(r.bottom + 6, vt + vh - h - 8));
+    var left = Math.max(vl + 8, Math.min(r.left, vl + vw - w - 8));
     m.style.left = Math.round(left - at.left) + 'px'; m.style.top = Math.round(top - at.top) + 'px';
   }
   function clipToggle(btn) {
     var wrap = btn.closest('.cc-clip'), menu = wrap && wrap.querySelector('[data-clip-menu]');
     var same = !!(CLIP.open && CLIP.open.menu === menu);
     clipClose(false);
-    if (!menu || same) return false;
+    if (!menu) { crumbOnce('clip-menu-fail', { why: 1 }); return false; }
+    if (same) return false;
     var live = Array.prototype.some.call(menu.querySelectorAll('input[type="file"]'), function (i) { return !i.disabled; });
     if (!live) return false;
     menu.hidden = false; btn.setAttribute('aria-expanded', 'true');
-    CLIP.open = { btn: btn, menu: menu };
-    clipPlace();
+    CLIP.open = { btn: btn, menu: menu, vv: null };
+    // QA review 5: on iOS the tap on the clip blurs the field, so the keyboard goes down after the menu is placed and only
+    // the visual viewport moves (no window resize): the menu follows it while open, and lets go when it closes.
+    var vv = window.visualViewport;
+    if (vv && vv.addEventListener) { vv.addEventListener('resize', clipPlace); vv.addEventListener('scroll', clipPlace); CLIP.open.vv = vv; }
+    // The tap should have opened it: a clip with no box, or out of sight, is a failure worth one report.
+    var lost = clipPlace();
+    if (lost) {
+      var b = btn.getBoundingClientRect ? btn.getBoundingClientRect() : {};
+      crumbOnce('clip-menu-fail', { why: lost, bw: b.width || 0, bh: b.height || 0, bt: b.top || 0 });
+      return false;
+    }
     return true;
   }
   document.addEventListener('click', function (e) {
@@ -1718,14 +1770,27 @@
       if (clipToggle(btn) && e.detail === 0) { var first = CLIP.open.menu.querySelector('input:not([disabled])'); if (first) first.focus(); }
       return;
     }
-    if (CLIP.open && t && t.closest && t.closest('[data-clip-menu]') === CLIP.open.menu) setTimeout(function () { clipClose(false); }, 0);
+    // QA review 13: the picker is the default action of this tap on the input, and iOS can lose it if the item is hidden
+    // first, so the menu stays rendered until the input says how it went (change, or cancel). Then it closes and focus
+    // is back on the clip (QA review 3), never on an input in a hidden menu. A tap outside and Escape still close at once.
+    if (CLIP.open && t && t.closest && t.closest('[data-clip-menu]') === CLIP.open.menu && t.addEventListener && t.type === 'file') {
+      var o = CLIP.open;
+      var done = function () { t.removeEventListener('change', done); t.removeEventListener('cancel', done); if (CLIP.open === o) clipClose(true); };
+      t.addEventListener('change', done); t.addEventListener('cancel', done);
+    }
   }, true);
   document.addEventListener('pointerdown', function (e) {
     var o = CLIP.open, t = e.target; if (!o) return;
     if (t && t.closest && (t.closest('[data-clip-menu]') === o.menu || t.closest('[data-clip-open]') === o.btn)) return;
     clipClose(false);
   }, true);
-  document.addEventListener('keydown', function (e) { if (CLIP.open && e.key === 'Escape') { e.preventDefault(); clipClose(true); } }, true);
+  // QA review 6: Escape closes the menu and nothing under it. The Ask sheet (app.js) and Today's sheet (today-actions.js)
+  // also close on Escape, Today's on this same document in the capture phase, registered after this one: so it stops here.
+  document.addEventListener('keydown', function (e) {
+    if (!CLIP.open || e.key !== 'Escape') return;
+    e.preventDefault(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); else if (e.stopPropagation) e.stopPropagation();
+    clipClose(true);
+  }, true);
   // Tab past the last choice leaves the menu: it closes behind the keyboard, as a tap outside does.
   document.addEventListener('focusin', function (e) {
     var o = CLIP.open, t = e.target; if (!o || !t || !t.closest) return;
@@ -4174,7 +4239,6 @@
     var what = t.getAttribute('data-cos');
     if (/^prep-/.test(what || '')) return onPrepClick(t, what);
     if (what === 'ask') return sendNow(kOf(t));
-    if (what === 'drop') return doDrop();
     if (what === 'send-as') return setSendAs(t.getAttribute('data-as'));
     if (what === 'all') return W.go('messages', ['all']);
     if (what === 'latest') return latest();

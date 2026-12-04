@@ -1026,7 +1026,7 @@
   function railPaneTarget(a) {
     var nodes = document.querySelectorAll(a.go || a.field);
     for (var i = 0; i < nodes.length; i++) {
-      var el = nodes[i], surface = el.closest && el.closest('label.cc-attach') || el;
+      var el = nodes[i], surface = el.closest && el.closest('.cc-attach') || el;   // the clip button itself (slide 3)
       if (!el.disabled && surface.getClientRects().length) return el;
     }
     return null;
@@ -1061,9 +1061,29 @@
       }
     }
   }
+  // QA review 12: an Attach (the rail's, the bar's) on a reply box folded to its smallest found the clip hidden, so its
+  // menu opened and closed at once, and nothing happened. Now the box unfolds first through its own path (`unfold`
+  // returns true when it did), and the clip's menu opens once the clip has a box: reading it lays the page out, so this
+  // all runs inside his tap. If the menu still cannot be placed, Choose a file (the menu's last) opens directly.
+  function attachOpen(clip, unfold) {
+    if (!clip || clip.disabled) return false;
+    var shown = function () { return !!(clip.getClientRects && clip.getClientRects().length); };
+    if (!shown()) unfold(clip);
+    if (shown() && clip.click) { clip.click(); if (clip.getAttribute && clip.getAttribute('aria-expanded') === 'true') return true; }
+    var wrap = clip.closest && clip.closest('.cc-clip'), files = wrap && wrap.querySelectorAll ? wrap.querySelectorAll('input[type="file"]') : [];
+    var pick = files.length ? files[files.length - 1] : null;
+    if (pick && !pick.disabled && pick.click) { pick.click(); return true; }
+    return false;
+  }
+  function chatUnfold(clip) {
+    var dock = clip && clip.closest ? clip.closest('.chat-divider-dock') : null;
+    if (dock && dock.__chatDivider && dock.getAttribute('data-chat-size') === 'focus') { dock.__chatDivider.reveal(); return true; }
+    return false;
+  }
   function railPaneGo(ref) {
     var at = String(ref || '').lastIndexOf(':'), key = ref.slice(0, at), a = RAIL_TABLE[key] && RAIL_TABLE[key].acts[Number(ref.slice(at + 1))];
     if (!a || a.focus) return false;
+    if (/\[data-clip-open\]/.test(a.go || '')) return attachOpen(railPaneTarget(a) || document.querySelector(a.go), chatUnfold);
     var el = railPaneTarget(a);
     if (!el) return false;
     if (a.field) { if (el.scrollIntoView) el.scrollIntoView({ block: 'center' }); el.focus(); return true; }
@@ -1117,9 +1137,12 @@
     if (act === 'start') { if (typeof openSessionStart === 'function' && openSessionStart) openSessionStart(); return; }
     if (act === 'latest') { if (typeof sxToNewest === 'function') sxToNewest(); return; }
     if (act === 'attach') {
-      // Slide 3: the clip opens its menu (Take a photo, Choose a photo, Choose a file), as a tap on it does.
-      var clip = document.querySelector('#session-clip [data-clip-open]');
-      if (clip && !clip.disabled && clip.click) clip.click();
+      // Slide 3: the clip opens its menu (Take a photo, Choose a photo, Choose a file), as a tap on it does. QA review 12:
+      // a reply box folded to its smallest (data-dock focus hides the form) unfolds first.
+      attachOpen(document.querySelector('#session-clip [data-clip-open]'), function () {
+        if (typeof sxDockHeight === 'function' && sxDockHeight() === 'focus' && typeof sxDockSet === 'function') { sxDockSet('middle'); return true; }
+        return false;
+      });
     }
   }
   // 7.0.29: the folded Duo's side rail (app.css "the folded Duo's side rail"). theme.js decides from the screen's shape
