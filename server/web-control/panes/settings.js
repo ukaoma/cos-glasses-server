@@ -168,6 +168,7 @@
       group('Experiments', '',
         row('Show result cards', 'Show file results and interactive session checklists on this device.',
           toggle(W.replyResultCardsOn && W.replyResultCardsOn(), 'data-set="reply-result-cards"', 'Show result cards'))) +
+      (typeof webAppGroup === 'function' ? webAppGroup() : '') +   // Anand slide 19
       group('Sign-in', '',
         '<button type="button" class="cx-set-row" id="device-code-btn"><span class="cx-set-text"><span class="cx-set-name">Use COS on another phone or browser</span><span class="cx-set-desc">A QR for your phone’s camera, and a code to type. This is not glasses pairing; pair glasses from COS Control on your Mac.</span></span><span class="chev"></span></button>' +
         '<div id="device-code-panel" class="device-code hidden" aria-live="polite"></div>' +
@@ -599,6 +600,8 @@
     }
     // F1 (A4): Refresh keeps the settings on screen; the new values swap in when they arrive.
     if (act && act.indexOf('push-') === 0) { pushClick(act, t); return; }
+    if (act === 'webapp-check') return webAppCheck();   // Anand slide 19
+    if (act === 'webapp-reload') return webAppReload();
     if (act === 'refresh') {
       ++PUSH.generation; PUSH.loaded = false; PUSH.error = '';
       if (S.refreshing && Date.now() - S.refreshAt < REFRESH_STUCK_MS) return;
@@ -729,9 +732,48 @@
     });
   });
 
+  // ── Anand slide 19: this web app ────────────────────────
+  // Settings' old Refresh did two things. Re-reading the settings from the Mac is what the header's icon (a pull on a
+  // phone) does on every page; fetching a newer web app gets this row of its own. The page's three boot lists carry each
+  // file's content hash (lib/web-control-static.ts rewrites them to ?v=<hash>), so a fresh copy of the page from the Mac
+  // whose lists differ is a newer web app. Checked once when Settings opens and on Check for update; never polled.
+  // Reload is theme.js's fresh address (CosLoad.tryAgain), which keeps the route. The version is the server's own.
+  var WEBAPP = { state: 'idle', at: 0 };
+  var BOOT_LISTS = ['boot-scripts', 'boot-styles', 'amber-style'];
+  function bootLists(read) { return BOOT_LISTS.map(function (id) { return String(read(id) || '').trim(); }).join('\n'); }
+  function bootListsOf(html) {
+    return bootLists(function (id) { var m = new RegExp('<script type="application/json" id="' + id + '">([^<]*)</script>').exec(String(html || '')); return m ? m[1] : ''; });
+  }
+  function webAppCheck() {
+    if (WEBAPP.state === 'checking' || typeof fetch !== 'function') return;
+    WEBAPP.state = 'checking'; render();
+    var mine = bootLists(function (id) { var el = document.getElementById(id); return el ? el.textContent : ''; });
+    fetch('/control/', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
+      if (!r || !r.ok) throw new Error('not read');
+      return r.text();
+    }).then(function (html) {
+      var theirs = bootListsOf(html);
+      WEBAPP.state = !theirs.replace(/\s/g, '') ? 'failed' : theirs !== mine ? 'ready' : 'current';
+    }, function () { WEBAPP.state = 'failed'; }).then(function () { WEBAPP.at = Date.now(); render(); });
+  }
+  function webAppGroup() {
+    if (WEBAPP.state === 'ready') {
+      return group('This web app', '', row('Update ready', 'A new version of COS Control is ready. Reload to start using it.',
+        '<button type="button" class="cx-btn primary" data-set="webapp-reload">Reload</button>'));
+    }
+    var h = S.data && S.data.health, ver = h && h.server_version ? 'Version ' + h.server_version + '. ' : '';
+    var said = WEBAPP.state === 'checking' ? 'Checking for an update.' : WEBAPP.state === 'failed' ? 'Could not check for an update.' : WEBAPP.state === 'current' ? 'Up to date.' : '';
+    return group('This web app', '', row('COS Control web app', (ver + said).trim(),
+      '<button type="button" class="cx-btn quiet" data-set="webapp-check"' + (WEBAPP.state === 'checking' ? ' disabled' : '') + '>Check for update</button>'));
+  }
+  function webAppReload() {
+    if (window.CosLoad && typeof window.CosLoad.tryAgain === 'function') window.CosLoad.tryAgain(); else location.reload();
+  }
+
   W.registerPane('settings', {
     load: function (args) {
       load(false); render();
+      if (WEBAPP.state !== 'ready' && Date.now() - WEBAPP.at > 60000) webAppCheck();   // Anand slide 19: once a minute at most
       // "Change pet" on Today opens Settings at the Pet section.
       if (args && args[0] === 'pet') {
         var tries = 0;

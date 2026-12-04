@@ -191,3 +191,54 @@ describe('one icon at the header’s end; not drawn where the page is pulled', (
     expect(sp).toContain("b.innerHTML = icon('refresh') + (S.refreshNeeded ? esc(refreshTitle()) : '');")
   })
 })
+
+// ── Settings: a row for the web app ─────────────────────────────────────────────────────────────────────────────────
+describe('Settings: the web app’s own row (slide 19)', () => {
+  const SETTINGS = read('panes/settings.js')
+  const BLOCK = slice(SETTINGS, '  // ── Anand slide 19: this web app ─', "  W.registerPane('settings', {")
+  const kit = (fetcher: (url: string, opts: any) => Promise<any>, health: any = { server_version: '7.0.123' }) => {
+    let renders = 0, tried = 0
+    const mine: Record<string, string> = { 'boot-scripts': '["/control/app.js?v=aaa"]', 'boot-styles': '["/control/app.css?v=bbb"]', 'amber-style': '"/control/amber.css?v=ccc"' }
+    const esc = (s: unknown) => String(s)
+    const group = (t: string, _b: string, rows: string) => '<g>' + t + '|' + rows + '</g>'
+    const row = (n: string, d: string, c: string) => '<r>' + n + '|' + d + '|' + c + '</r>'
+    const calls: string[] = []
+    const f = (url: string, opts: any) => { calls.push(url + ' ' + JSON.stringify(opts)); return fetcher(url, opts) }
+    const api = new Function('document', 'window', 'fetch', 'S', 'render', 'group', 'row', 'esc', 'location', BLOCK + '\nreturn { check: webAppCheck, group: webAppGroup, reload: webAppReload, of: bootListsOf, W: WEBAPP };')(
+      { getElementById: (id: string) => (mine[id] != null ? { textContent: mine[id] } : null) }, { CosLoad: { tryAgain: () => { tried++ } } }, f,
+      { data: { health } }, () => { renders++ }, group, row, esc, { reload() {} })
+    const html = (lists: Record<string, string>) => '<html>' + Object.keys(lists).map(id => '<script type="application/json" id="' + id + '">' + lists[id] + '</script>').join('\n') + '</html>'
+    return { api, mine, html, calls, renders: () => renders, tried: () => tried }
+  }
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }
+  it('the same boot lists from the Mac: up to date, with the server’s real version', async () => {
+    const k = kit(() => Promise.resolve({ ok: true, text: () => Promise.resolve(k.html(k.mine)) }))
+    k.api.check(); expect(k.api.group()).toContain('Checking for an update.'); await flush()
+    expect(k.calls).toEqual(['/control/ {"cache":"no-store","credentials":"same-origin"}'])
+    expect(k.api.W.state).toBe('current')
+    expect(k.api.group()).toBe('<g>This web app|<r>COS Control web app|Version 7.0.123. Up to date.|<button type="button" class="cx-btn quiet" data-set="webapp-check">Check for update</button></r></g>')
+  })
+  it('different lists: Update ready, and Reload is the one filled button; Reload keeps the route (a fresh address)', async () => {
+    const k = kit(() => Promise.resolve({ ok: true, text: () => Promise.resolve(k.html({ ...k.mine, 'boot-scripts': '["/control/app.js?v=zzz"]' })) }))
+    k.api.check(); await flush()
+    expect(k.api.W.state).toBe('ready')
+    expect(k.api.group()).toBe('<g>This web app|<r>Update ready|A new version of COS Control is ready. Reload to start using it.|<button type="button" class="cx-btn primary" data-set="webapp-reload">Reload</button></r></g>')
+    k.api.reload(); expect(k.tried()).toBe(1)
+  })
+  it('a failed read, or a page with no lists (the Mac’s integrity page), says it could not check', async () => {
+    const bad = kit(() => Promise.reject(new TypeError('Failed to fetch'))); bad.api.check(); await flush()
+    expect(bad.api.group()).toContain('Version 7.0.123. Could not check for an update.')
+    const blank = kit(() => Promise.resolve({ ok: true, text: () => Promise.resolve('<p>COS is checking its files</p>') })); blank.api.check(); await flush()
+    expect(blank.api.W.state).toBe('failed')
+    const http = kit(() => Promise.resolve({ ok: false, status: 503 })); http.api.check(); await flush()
+    expect(http.api.W.state).toBe('failed')
+  })
+  it('sits between Experiments and Sign-in, checks once when Settings opens (a minute apart at most), and is wired', () => {
+    const browser = slice(SETTINGS, '  function browserGroup() {', '\n  }\n')
+    expect(browser.indexOf("group('Experiments'")).toBeLessThan(browser.indexOf('webAppGroup()'))
+    expect(browser.indexOf('webAppGroup()')).toBeLessThan(browser.indexOf("group('Sign-in'"))
+    expect(SETTINGS).toContain("if (WEBAPP.state !== 'ready' && Date.now() - WEBAPP.at > 60000) webAppCheck();")
+    expect(SETTINGS).toContain("if (act === 'webapp-check') return webAppCheck();")
+    expect(SETTINGS).toContain("if (act === 'webapp-reload') return webAppReload();")
+  })
+})
