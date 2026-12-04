@@ -236,15 +236,25 @@ for (const engine of [webkit, chromium]) {
         return r.width >= 44 && r.height >= 44 && r.bottom <= 381 &&
           el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
       }), 'Keyboard-open paperclip receives taps at width ' + width);
+      const [picker] = await Promise.all([page.waitForEvent('filechooser'), clip.tap()]);
+      assert.equal(picker.isMultiple(), true);
+      await picker.setFiles([]);
     }
     signedMessages = true;
     await page.reload();
     await page.getByRole('button', { name: /Queue with passkey/ }).waitFor();
     await field.fill('Queue once');
-    await clip.tap();
-    assert.equal(await clip.getAttribute('aria-expanded'), 'true');
-    const file = page.locator('#session-clip input[aria-label="Choose a file"]');
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), file.tap()]);
+    // Playwright normally ties screen dimensions to setViewportSize; the Duo retains its physical folded dimensions.
+    await page.evaluate(() => Object.defineProperties(screen, {
+      width: { configurable: true, value: 466 }, height: { configurable: true, value: 678 },
+    }));
+    // The folded rail and open navigation bar use the same native picker on the original tap.
+    await page.setViewportSize({ width: 449, height: 798 });
+    const [foldedPicker] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#rail-attach').tap()]);
+    await foldedPicker.setFiles([]);
+    await page.setViewportSize({ width: 1119, height: 787 });
+    const navAttach = page.locator('#nav-session-actions [data-rail-act="attach"]');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), navAttach.tap()]);
     await chooser.setFiles({ name: 'review.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yafkAAAAASUVORK5CYII=', 'base64') });
     await page.locator('#session-files .cc-chip.ready').waitFor();
     await page.getByRole('button', { name: 'Queue with file', exact: true }).waitFor();
