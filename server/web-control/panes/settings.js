@@ -380,6 +380,18 @@
     }, function (err) { if (undo) undo(); say((err && err.message) || 'That did not save.', true); });
   }
 
+  // The morning brief's last run in plain words, never its status code (lead 2026-12-04, slide 9's rule): the words the COS
+  // thread uses for a routine's run (Anand slide 7, panes/cos-chat.js rtNoteHtml). The row's value already says when it
+  // ran, so the line does not say the time again. Every status a run view can carry (morning-brief-scheduler.ts
+  // listRuns: the job's own, submitting, submit_failed, unknown); one this page does not know gets no line.
+  var RUN_WORDS = { completed: 'Finished.', failed: 'Didn\u2019t run. The run failed.', interrupted: 'Didn\u2019t run. The run failed.',
+    submit_failed: 'Didn\u2019t run. The run failed.', canceled: 'Stopped before it finished.' };
+  var RUN_GOING = { submitting: 1, queued: 1, accepted: 1, starting: 1, running: 1, answer_ready: 1 };
+  function runWords(run) {
+    var st = run && typeof run.status === 'string' ? run.status : '';
+    if (st === 'completed' && run.completedAt && !(typeof run.preview === 'string' && run.preview.trim())) return 'Finished with no answer.';
+    return Object.prototype.hasOwnProperty.call(RUN_WORDS, st) ? RUN_WORDS[st] : RUN_GOING[st] === 1 ? 'Running now.' : '';
+  }
   // One line under the Today summary toggle: paused until, today's cap reached, or the last call failed (GET /api/today/brief/settings status).
   function briefStatus(tb) {
     var st = tb && tb.enabled && tb.status;
@@ -533,7 +545,7 @@
         out += group('Morning brief', 'A daily brief in your inbox.',
           row('Morning brief', 'Runs at ' + (c.time || '07:00') + (days ? ' on ' + days : '') + (c.timezone ? ', ' + c.timezone : '') + '.', toggle(c.enabled !== false, 'data-set="brief"', 'Morning brief')) +
           (next && !isNaN(next) ? row('Next run', '', value(next.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }))) : '') +
-          (last && !isNaN(last) ? row('Last run', st.lastRun.status ? st.lastRun.status : '', value(last.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))) : ''));
+          (last && !isNaN(last) ? row('Last run', runWords(st.lastRun), value(last.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))) : ''));
       }
       if (d.domains && d.domains.domains) {
         out += group('Task folders', 'The areas your tasks are grouped by.', d.domains.domains.map(function (x) { return row(x.label || x.name, x.name, value(x.abbr || '')); }).join(''));
