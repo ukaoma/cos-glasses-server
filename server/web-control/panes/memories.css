@@ -3,7 +3,6 @@
    Control draws down the left of a lesson. Nothing here is fixed to the
    bottom of the screen, and nothing is wider than the screen. */
 
-#pane-memories { max-width: 1240px; }
 .mm { min-width: 0; }
 .mm-dot { color: var(--tertiary); }
 .mm-icon-btn { width: 36px; justify-content: center; padding: 0; }

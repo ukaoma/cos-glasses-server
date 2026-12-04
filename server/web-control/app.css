@@ -228,7 +228,12 @@ select.field {
 .workspace {
   padding: 4px calc(var(--gutter) + var(--safe-right)) calc(var(--safe-bottom) + 96px) calc(var(--gutter) + var(--safe-left));
 }
-.pane { max-width: 880px; }
+/* Anand slide 12, as Miles decided on the Dec 2 call ("it should take up everything"; his 11-10 rule, no max-width cap
+   leaving unused space): every pane uses the main area's full width, on the header's own left and right edges. One
+   switch, --page-max: none is the decided rule. 720px tries the deck's drawing: the one-column pages (control.css:
+   Settings, Dictation, Threads, the Meetings list, Sessions' Usage and COS cost) stop there on the header's left edge,
+   their tinted headers still run to the right edge, and the two-pane and grid pages never take it. */
+:root { --page-max: none; }
 /* 7.0.2 (A2, the Duo audit): the COS chat route ends at its composer (panes/messages.js sets ws-chat). The 96 px above
    (and the 40 px from 600 px up) held room for a bottom bar that is gone; under the sticky composer it was blank page
    that a focused box scrolled to and the closed keyboard left on screen. Two columns from 860 px keep a small margin. */
@@ -621,8 +626,6 @@ html .toast { left: calc(50% + (var(--edge-left) - var(--edge-right)) / 2); max-
   .today-cols .run-row { grid-template-columns: 1fr; }
   .today-cols .run-who { grid-row: auto; }
   .today-cols .run-title, .today-cols .run-meta { grid-column: auto; }
-  .pane { max-width: 1100px; }
-  .pane.wide { max-width: 1240px; }
   .split { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 18px; align-items: start; }
   .split .split-list, .split.reading .split-list { display: block; position: sticky; top: calc(var(--safe-top) + 12px); max-height: calc(100dvh - var(--safe-top) - 24px); overflow: auto; border-radius: var(--radius-lg); }
   .split .reader, .split.reading .reader { display: block; }
@@ -639,9 +642,10 @@ html .toast { left: calc(50% + (var(--edge-left) - var(--edge-right)) / 2); max-
   height: calc(100dvh - var(--safe-top) - 24px); cursor: col-resize; touch-action: none; user-select: none; -webkit-user-select: none;
   -webkit-touch-callout: none; outline: none; z-index: 2;
 }
-/* The line is the split's own gap; the grip shows where to take it. */
-.split-handle::after { content: ''; width: 4px; height: 36px; border-radius: 2px; background: var(--panel-border); transition: background 120ms ease, height 120ms ease; }
-.split-handle:hover::after, .split-handle:focus-visible::after, .split-dragging > .split-handle::after { background: var(--accent); height: 52px; }
+/* Anand slide 13 (Miles, Dec 2: "make that consistent on all of those ... layouts"): one hairline down the middle of the
+   gap, the divider's full height, is what you take; no grab bar floating in the gap. It takes the accent while held. */
+.split-handle::after { content: ''; width: 1px; align-self: stretch; background: var(--panel-border); transition: background 120ms ease; }
+.split-handle:hover::after, .split-handle:focus-visible::after, .split-dragging > .split-handle::after { background: var(--accent); }
 .split-handle:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 6px; }
 /* A finger gets at least a 44 px target, 13 px over each pane's edge; a mouse keeps the divider's own column. */
 @media (pointer: coarse) { .split-handle::before { content: ''; position: absolute; top: 0; bottom: 0; left: -13px; right: -13px; } }
@@ -876,8 +880,8 @@ html.nav-back-off #nav-back { display: none; }
 /* ── 7.0.29: the folded Duo's side rail (Miles 21:39 "These side buttons are a must on the duo"; 21:42 tall phones keep
    the top menu). theme.js sets html.short-screen from the screen's shape; this draws it only under 600 px on a touch
    screen, so nothing changes from 600 px, on a mouse, or on a tall phone. It is the same nav.rail as the wide rail, so
-   the panes, their order, icons, badges and aria-current are one list: here it moves to the right edge as icons only,
-   with the top bar's Back at its foot on a reader. --rail-hit is 44 points on the phone: app.js railHitSync sets it from
+   the panes, their order, icons, badges and aria-current are one list: here it moves to the right edge, each icon with
+   its name under it as on the open Duo (Anand slide 10), with the top bar's Back at its foot on a reader. --rail-hit is 44 points on the phone: app.js railHitSync sets it from
    the zoom (52 px at Safari's 85 percent Page Zoom, 44 px at 100); 52 px until it runs. Colours are the rail's own
    tokens; the current pane keeps the wide rail's look (rail-active fill and its small shadow, no border). */
 .rail-back { display: none; }
@@ -895,20 +899,27 @@ html.nav-back-off #nav-back { display: none; }
   }
   html.short-screen.sx-frame .rail { position: static; height: auto; min-height: 0; }
   html.short-screen .rail::-webkit-scrollbar { display: none; }
-  html.short-screen .rail-head, html.short-screen .rail-text, html.short-screen .rail-settings .rail-label, html.short-screen .server-line { display: none; }
+  html.short-screen .rail-head, html.short-screen .server-line { display: none; }
   html.short-screen .rail-btn, html.short-screen .rail-settings {
-    position: relative; flex: none; display: grid; place-items: center;
+    position: relative; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
     width: var(--rail-hit, 52px); height: var(--rail-hit, 52px); min-height: 0; padding: 0;
     border-radius: 12px; color: var(--grey);
   }
   html.short-screen .rail-btn .icon, html.short-screen .rail-settings .icon { width: 22px; height: 22px; }
+  /* Anand slide 10 (Miles, Dec 2: "it actually doesn't take up that much more real estate"): a word under every icon,
+     inside the same --rail-hit target, so the ten places take no more height than the icons did. The word scales with
+     the target: 9 px at 44 (100 percent), 10.6 px at 52 (Safari's 85 percent Page Zoom), the same 9 points on the glass. */
+  html.short-screen .rail-label { font-size: calc(var(--rail-hit, 52px) * 9 / 44); font-weight: 500; line-height: 1; letter-spacing: 0; white-space: nowrap; }
+  html.short-screen .rail-btn[aria-current='page'] .rail-label, html.short-screen .rail-settings[aria-current='page'] .rail-label { font-weight: 600; }
   html.short-screen .rail-btn[aria-current='page'], html.short-screen .rail-settings[aria-current='page'] { background: var(--rail-active); color: var(--ink); box-shadow: 0 1px 2px rgba(43, 33, 26, 0.08); }
   html.short-screen .rail-btn:active:not([aria-current='page']), html.short-screen .rail-settings:active:not([aria-current='page']) { background: var(--rail-border); color: var(--ink); }
-  html.short-screen .rail-btn .badge-dot { top: 9px; right: 9px; }
-  html.short-screen .rail-btn.hot::after { content: ''; position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--hot); }
-  html.short-screen .rail-btn .inbox-count { position: absolute; top: 4px; right: 2px; }
-  html.short-screen .rail-btn .inbox-dot { position: absolute; top: 9px; right: 9px; }
-  html.short-screen .rail-sep { flex: none; width: 24px; height: 1px; margin: 3px 0; background: var(--rail-border); }
+  /* The icon sits higher with its word under it: the dots follow it to its top right corner. */
+  html.short-screen .rail-btn .badge-dot { top: 6px; right: 9px; }
+  html.short-screen .rail-btn.hot::after { content: ''; position: absolute; top: 6px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--hot); }
+  html.short-screen .rail-btn .inbox-count { position: absolute; top: 2px; right: 2px; }
+  html.short-screen .rail-btn .inbox-dot { position: absolute; top: 6px; right: 9px; }
+  /* Slide 10 as drawn: no rule under Today; its 7 px go to the names. */
+  html.short-screen .rail-sep { display: none; }
   html.short-screen .rail-spacer { display: none; }
   /* Back: alone at the foot, outlined so it never reads as a pane; it stays on screen when the panes scroll. */
   html.short-screen .rail-back:not([hidden]) {

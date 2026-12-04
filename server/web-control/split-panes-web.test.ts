@@ -407,7 +407,8 @@ describe('the stylesheet', () => {
   it('Messages from 860 px: the 24 px gap is the divider’s column, the clamp matches messages.js SPLIT', () => {
     const wide = mediaWith(CHAT, 860, '.msg-split > .split-handle')
     expect(wide).toMatch(/\.msg-split > \.split-handle \{ display: flex;/)
-    const lim = /\.msg-split \{ display: grid; grid-template-columns: clamp\((\d+)px, var\(--split-list-share, 40%\), calc\(100% - (\d+)px\)\) (\d+)px/.exec(wide)
+    // Anand slide 13 (2026-12-04): the list's default is a fixed 340 px, not 40 percent of the split.
+    const lim = /\.msg-split \{ display: grid; grid-template-columns: clamp\((\d+)px, var\(--split-list-share, 340px\), calc\(100% - (\d+)px\)\) (\d+)px/.exec(wide)
     expect(lim).not.toBeNull()
     expect(Number(lim![1])).toBe(MSG_OPTS.listMin)
     expect(Number(lim![2])).toBe(MSG_OPTS.readerMin + MSG_OPTS.handleW)

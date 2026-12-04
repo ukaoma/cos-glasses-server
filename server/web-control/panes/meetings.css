@@ -12,7 +12,8 @@
 .mt-wait { margin: 14px 2px 10px; }
 
 /* ── month calendar ───────────────────────────────────── */
-.mt-cal { padding: 12px 0 12px; border-bottom: 1px solid var(--hairline); max-width: 520px; }
+/* Anand slide 12: the month fills the page's width (it stopped at 520 px, about 60 percent of the open Duo's). */
+.mt-cal { padding: 12px 0 12px; border-bottom: 1px solid var(--hairline); }
 .mt-cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .mt-cal-title { font: 500 17px/1.2 var(--display); color: var(--ink); }
 .mt-nav { width: 36px; height: 36px; border-radius: var(--radius); display: grid; place-items: center; color: var(--ink); border: 1px solid var(--panel-border); background: var(--btn-bg); }
