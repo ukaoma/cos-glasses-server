@@ -422,7 +422,7 @@
     return '<div class="cc-sendline" data-cos-line>' +
       (drop ? '<span class="cc-mode" role="group" aria-label="Send as">' +
         '<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="ask" aria-pressed="' + (as === 'ask') + '">Ask</button>' +
-        '<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="drop" aria-pressed="' + (as === 'drop') + '" title="A drop never sends anything to anyone.">Drop</button></span>' : '') +
+        '<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="drop" aria-pressed="' + (as === 'drop') + '" title="Drop a thought. It is not sent to anyone.">Drop</button></span>' : '') +
       // Slide 5: Model and Effort at the line's end, always there (Default until the Mac's list is read).
       '<span class="cc-picks" data-cos-model-slot title="' + esc(meLabel()) + '">' + modelMenuHtml() + '</span>' +
       '</div>';
@@ -527,8 +527,10 @@
       // 246 and 196; 390, 254 and 204; 449 or 450, 313 or 314 and 264. The whole hint (201 px at 16 px) fits without
       // the rail at every one of these; with it, fitHint steps down to a shorter form.
       composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Ask COS or drop a thought' : 'Ask COS', hints: drop ? ['Ask or drop a thought', 'Ask or drop'] : null,
-        // QA review 3: what a drop is, said where touch can see it, while Drop is chosen (fitHint picks the form).
-        dropHints: drop ? ['Drop a thought. It is not sent to anyone.', 'Drop a thought. Not sent to anyone.', 'Drop it. Not sent to anyone.', 'Not sent to anyone'] : null,
+        // QA review 3: what a drop is, said where touch can see it, while Drop is chosen (fitHint picks the form). Round
+        // two 3: every form names the action, the first is the Drop word's tooltip too, and the last ("Drop, not sent.",
+        // 129 px at his 0.85 zoom's 18.8 px type) fits the 172 px field.
+        dropHints: drop ? ['Drop a thought. It is not sent to anyone.', 'Drop a thought. Not sent to anyone.', 'Drop. Not sent to anyone.', 'Drop, not sent.'] : null,
         label: 'Message to COS' }) + '</div>' +
       '</section>';
   }
