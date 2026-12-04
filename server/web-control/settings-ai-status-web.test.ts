@@ -54,20 +54,29 @@ describe('slide 9: every AI says what is wrong and what to do, once', () => {
       expect(await one(key === 'claude' ? '2.1.276 (Claude Code)' : 'codex-cli 0.158.0-alpha.2.1')).toEqual({ line: '', value: key === 'claude' ? '2.1.276' : '0.158.0-alpha.2.1' })
       expect(await one('available')).toEqual({ line: '', value: 'Installed' })
       expect(await one('unresolved (not_found)')).toEqual({ line: name + ' isn’t installed on this Mac. ' + SET_UP, value: '' })
-      expect(await one('unresolved (env_override_unusable)')).toEqual({ line: 'The ' + name + ' path set for COS on your Mac does not run. Fix or remove it, then restart COS from the COS Control menu.', value: '' })
-      expect(await one('unresolved (unknown_provider)')).toEqual({ line: 'This COS server does not know how to run ' + name + '. Update COS from COS Control on your Mac.', value: '' })
-      expect(await one('unresolved (something_new)')).toEqual({ line: 'COS could not find ' + name + ' on this Mac. ' + SET_UP, value: '' })
-      expect(await one('error')).toEqual({ line: name + ' is on this Mac but did not answer when COS checked. If this stays, update it in COS Control on your Mac, under AI and accounts.', value: '' })
-      expect(await one('a reply COS does not know')).toEqual({ line: 'COS could not read the status of ' + name + '. Refresh, or check it in COS Control on your Mac, under AI and accounts.', value: '' })
+      expect(await one('unresolved (env_override_unusable)')).toEqual({ line: 'The ' + name + ' path set for COS on your Mac doesn’t run. Fix or remove it, then restart COS from the COS Control menu.', value: '' })
+      expect(await one('unresolved (unknown_provider)')).toEqual({ line: 'This COS server doesn’t know how to run ' + name + '. Update COS from COS Control on your Mac.', value: '' })
+      expect(await one('unresolved (something_new)')).toEqual({ line: 'COS couldn’t find ' + name + ' on this Mac. ' + SET_UP, value: '' })
+      expect(await one('error')).toEqual({ line: name + ' is on this Mac but didn’t answer when COS checked. If this stays, update it in COS Control on your Mac, under AI and accounts.', value: '' })
+      expect(await one('a reply COS does not know')).toEqual({ line: 'COS couldn’t read the status of ' + name + '. Refresh, or check it in COS Control on your Mac, under AI and accounts.', value: '' })
     }
   })
-  it('every state Cursor can send', async () => {
+  it('every state Cursor can send (optional: never set up is no row)', async () => {
     const one = async (raw: string) => (await settingsWith({ cursor: raw })).rowOf('Cursor')
     expect(await one('2026.11.20-8f3a1c2')).toEqual({ line: '', value: '2026.11.20-8f3a1c2' })
     expect(await one('available')).toEqual({ line: '', value: 'Installed' })
-    expect(await one('2026.11.20-8f3a1c2 (models unresolved)')).toEqual({ line: 'Cursor Agent is installed, but COS could not read its models. Sign in to Cursor in COS Control on your Mac, under AI and accounts.', value: '' })
-    expect(await one('available (models unresolved)')).toEqual({ line: 'Cursor Agent is installed, but COS could not read its models. Sign in to Cursor in COS Control on your Mac, under AI and accounts.', value: '' })
-    expect(await one('error')).toEqual({ line: 'COS could not find or start Cursor Agent on this Mac. ' + SET_UP, value: '' })
+    expect(await one('2026.11.20-8f3a1c2 (models unresolved)')).toEqual({ line: 'Cursor Agent is installed, but COS couldn’t read its models. Sign in to Cursor in COS Control on your Mac, under AI and accounts.', value: '' })
+    expect(await one('available (models unresolved)')).toEqual({ line: 'Cursor Agent is installed, but COS couldn’t read its models. Sign in to Cursor in COS Control on your Mac, under AI and accounts.', value: '' })
+    // Lead QA 2026-12-04: a bare 'error' is a row only when Cursor's models were listed on this Mac at least once
+    // (health cursor_models.source 'cli' or 'disk-cache'); never set up, it is no row, like Ollama.
+    const SET_UP_FAILING = { line: 'COS couldn’t find or start Cursor Agent on this Mac. Check it in COS Control on your Mac, under AI and accounts.', value: '' }
+    const withModels = async (raw: string, source?: string) => (await settingsWith({ cursor: raw, ...(source ? { cursor_models: { source, refreshedAt: '2026-12-04T06:00:00.000Z', options: [] } } : {}) })).rowOf('Cursor')
+    expect(await withModels('error', 'cli'), 'set up (models listed now), failing').toEqual(SET_UP_FAILING)
+    expect(await withModels('error', 'disk-cache'), 'set up before (cached model list), failing now').toEqual(SET_UP_FAILING)
+    expect(await withModels('error', 'unavailable'), 'never set up: no row').toBe(null)
+    expect(await one('error'), 'an older server without cursor_models: no row').toBe(null)
+    expect(await withModels('2026.11.20-8f3a1c2', 'unavailable'), 'a version always shows').toEqual({ line: '', value: '2026.11.20-8f3a1c2' })
+    expect(await withModels('available (models unresolved)', 'unavailable'), 'installed: models unresolved always shows').toEqual({ line: 'Cursor Agent is installed, but COS couldn’t read its models. Sign in to Cursor in COS Control on your Mac, under AI and accounts.', value: '' })
   })
   it('every state Ollama can send (it is optional: not there or not checked yet is no row at all)', async () => {
     const one = async (raw: string, ready?: boolean) => (await settingsWith({ ollama: raw, ...(ready === undefined ? {} : { features: { ollama: ready } }) })).rowOf('Ollama')
@@ -77,8 +86,8 @@ describe('slide 9: every AI says what is wrong and what to do, once', () => {
     expect(await one('unprobed', false), 'not checked yet: no row').toBe(null)
     expect(await one('no models pulled', false)).toEqual({ line: 'Ollama is running with no model. Download one in the Ollama app on your Mac.', value: '' })
     expect(await one('ollama /api/tags HTTP 500', false)).toEqual({ line: 'Ollama answered with an error. Restart the Ollama app on your Mac.', value: '' })
-    expect(await one('ollama probe timed out', false)).toEqual({ line: 'Ollama did not answer in time. Restart the Ollama app on your Mac.', value: '' })
-    expect(await one('COS_OLLAMA_HOST must be loopback (127.0.0.1, localhost, ::1)', false)).toEqual({ line: 'The Ollama address set for COS on your Mac is not allowed: it has to be this Mac. Fix it, then restart COS from the COS Control menu.', value: '' })
+    expect(await one('ollama probe timed out', false)).toEqual({ line: 'Ollama didn’t answer in time. Restart the Ollama app on your Mac.', value: '' })
+    expect(await one('COS_OLLAMA_HOST must be loopback (127.0.0.1, localhost, ::1)', false)).toEqual({ line: 'The Ollama address set for COS on your Mac isn’t allowed: it has to be this Mac. Fix it, then restart COS from the COS Control menu.', value: '' })
     for (const raw of ['fetch failed', 'connect ECONNREFUSED 127.0.0.1:11434', 'ollama unreachable', 'unavailable', 'error']) {
       expect(await one(raw, false), raw + ': not there, no row').toBe(null)
     }
@@ -88,9 +97,11 @@ describe('slide 9: every AI says what is wrong and what to do, once', () => {
     expect(h.rowOf('Codex')).toBe(null); expect(h.rowOf('Cursor')).toBe(null); expect(h.rowOf('Ollama')).toBe(null)
     const raw = ['unresolved (not_found)', 'unresolved (env_override_unusable)', 'unresolved (unknown_provider)', 'error', '2026.1 (models unresolved)', 'ECONNREFUSED', 'no models pulled', 'unprobed', 'COS_OLLAMA_HOST is not a valid URL']
     for (const r of raw) {
-      const all = await settingsWith({ claude: r, codex: r, cursor: r, ollama: r, features: { claude: false, codex: false, cursor: false, ollama: false } })
+      const all = await settingsWith({ claude: r, codex: r, cursor: r, ollama: r, features: { claude: false, codex: false, cursor: false, ollama: false }, cursor_models: { source: 'disk-cache', options: [] } })
       const values = [...all.server.matchAll(/<span class="cx-set-(?:value|desc)">([^<]*)<\/span>/g)].map(m => m[1])
       for (const v of values) expect(v, r).not.toMatch(/unresolved|not_found|env_override|unknown_provider|models unresolved|ECONNREFUSED|unprobed|no models pulled|COS_OLLAMA_HOST|^error$/)
+      // The reviewer's copy note: contractions throughout, as the slide's "isn't installed".
+      for (const v of values) expect(v, r).not.toMatch(/\b(?:does|did|could|is) not\b/)
     }
   })
 })
