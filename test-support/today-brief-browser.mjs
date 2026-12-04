@@ -4,7 +4,8 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const { webkit, chromium, expect } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright/test');
-const assets = fileURLToPath(new URL('../server/web-control/', import.meta.url));
+const root = process.env.QA_SOURCE || fileURLToPath(new URL('..', import.meta.url));
+const assets = path.join(root, 'server/web-control') + path.sep;
 const origin = 'http://127.0.0.1:18987';
 const summary = 'One thing needs you, and three more can wait until tomorrow. Dr. Lee is waiting for your reply on the 2:15 AM schedule. Two sessions finished review. The phone build is ready for you to test.';
 const mime = { '.css': 'text/css', '.js': 'text/javascript', '.html': 'text/html', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
@@ -62,7 +63,23 @@ async function run(browser, name, width, height, touch) {
     }
     await page.emulateMedia({colorScheme:'dark'});
     brief = {...brief, text: 'The review for '+ 'ExtendedTitle'.repeat(18)+' is ready. The estimate is 3.5 hours.', state:'fresh'};
-    await page.locator('#today-refresh').click();
+    if (touch && width < 600) {
+      // Exercise the narrow-touch refresh through the page gesture, with the draft still in place.
+      const title = page.locator('#pane-today h1');
+      await title.evaluate(el => {
+        for (let ancestor = el; ancestor; ancestor = ancestor.parentElement) ancestor.scrollTop = 0;
+        const start = el.getBoundingClientRect();
+        const finger = delta => ({identifier: 1, clientX: start.x + 10, clientY: start.y + 10 + delta, target: el});
+        for (const [type, delta] of [['touchstart', 0], ['touchmove', 120], ['touchend', 120]]) {
+          const event = new Event(type, {bubbles: true, cancelable: true});
+          Object.defineProperty(event, 'touches', {value: type === 'touchend' ? [] : [finger(delta)]});
+          Object.defineProperty(event, 'changedTouches', {value: [finger(delta)]});
+          el.dispatchEvent(event);
+        }
+      });
+    } else {
+      await page.locator('#today-refresh').click();
+    }
     await expect(story.locator('li')).toHaveText(['The estimate is 3.5 hours.']);
     assert(await story.evaluate(el=>el.scrollWidth<=el.clientWidth+1), name+' long title');
     await expect(draft).toHaveValue('Keep my question');

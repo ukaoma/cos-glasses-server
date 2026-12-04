@@ -487,8 +487,9 @@ async function run(engine, size, touch) {
       await expect(handle).toHaveAttribute('aria-orientation', 'horizontal');
       await expect(handle).toHaveAccessibleName('Message reply area');
       await sizeMode('middle');
-      const options = form.locator('[data-cos-model-slot]');
-      await expect(options).toBeHidden();
+      // The pinned thread's model and effort now sit immediately below its reply box.
+      const options = form.locator('..').locator('[data-cos-model-slot]');
+      if (pinned) await expect(options).toBeVisible();
       await expect(ask).toBeVisible();
       await expect(form.locator('.cc-attach').first()).toBeVisible();
       const nav = await page
@@ -709,10 +710,11 @@ async function run(engine, size, touch) {
       await sizeMode('middle');
       const clip = form.locator('input[type="file"]');
       assert.ok((await clip.count()) > 0, 'Attachment input must remain available');
-      const [picked] = await Promise.all([
-        page.waitForEvent('filechooser'),
-        press(form.locator('.cc-attach').first()),
-      ]);
+      const attach = form.locator('.cc-attach').first();
+      await press(attach);
+      await expect(attach).toHaveAttribute('aria-expanded', 'true');
+      const chooseFile = form.locator('.cc-clip-item').filter({hasText: 'Choose a file'});
+      const [picked] = await Promise.all([page.waitForEvent('filechooser'), press(chooseFile)]);
       await picked.setFiles([]);
       await expect(input).toHaveValue(draft);
       await expect(ask).toBeVisible();
