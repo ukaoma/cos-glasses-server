@@ -380,6 +380,18 @@
     }, function (err) { if (undo) undo(); say((err && err.message) || 'That did not save.', true); });
   }
 
+  // The morning brief's last run in plain words, never its status code (lead 2026-12-04, slide 9's rule): the words the COS
+  // thread uses for a routine's run (Anand slide 7, panes/cos-chat.js rtNoteHtml). The row's value already says when it
+  // ran, so the line does not say the time again. Every status a run view can carry (morning-brief-scheduler.ts
+  // listRuns: the job's own, submitting, submit_failed, unknown); one this page does not know gets no line.
+  var RUN_WORDS = { completed: 'Finished.', failed: 'Didn\u2019t run. The run failed.', interrupted: 'Didn\u2019t run. The run failed.',
+    submit_failed: 'Didn\u2019t run. The run failed.', canceled: 'Stopped before it finished.' };
+  var RUN_GOING = { submitting: 1, queued: 1, accepted: 1, starting: 1, running: 1, answer_ready: 1 };
+  function runWords(run) {
+    var st = run && typeof run.status === 'string' ? run.status : '';
+    if (st === 'completed' && run.completedAt && !(typeof run.preview === 'string' && run.preview.trim())) return 'Finished with no answer.';
+    return Object.prototype.hasOwnProperty.call(RUN_WORDS, st) ? RUN_WORDS[st] : RUN_GOING[st] === 1 ? 'Running now.' : '';
+  }
   // One line under the Today summary toggle: paused until, today's cap reached, or the last call failed (GET /api/today/brief/settings status).
   function briefStatus(tb) {
     var st = tb && tb.enabled && tb.status;
@@ -437,8 +449,9 @@
   // a version when the command line answered; 'available' when it answered without one; "unresolved (<why>)" when it is
   // not on this Mac (not_found), a path set for it does not run (env_override_unusable) or the server does not know it
   // (unknown_provider); 'error' when it did not answer. Cursor adds "<version> (models unresolved)". Ollama sends its
-  // model when it is ready (features.ollama), else why not. An AI is set up in COS Control on the Mac (Your AI apps,
-  // under AI and accounts); this page has no way to do that, so the line names the place and draws no button.
+  // model when it is ready (features.ollama), else why not; its row shows only when it is ready, or set up and failing.
+  // An AI is set up in COS Control on the Mac (Your AI apps, under AI and accounts); this page has no way to do that, so
+  // the line names the place and draws no button.
   var AI_SET_UP = 'Set it up in COS Control on your Mac, under AI and accounts.';
   var AI_RESTART = 'then restart COS from the COS Control menu.';
   var AIS = [{ key: 'claude', name: 'Claude Code' }, { key: 'codex', name: 'Codex' }, { key: 'cursor', name: 'Cursor', cli: 'Cursor Agent' }, { key: 'ollama', name: 'Ollama' }];
@@ -449,12 +462,13 @@
     var s = raw.trim(), n = ai.cli || ai.name, why = /^unresolved \(([a-z_]+)\)$/.exec(s);
     if (ai.key === 'ollama') {
       if (ready === true || (ready == null && /^[\w.-]+:[\w.-]+$/.test(s))) return { value: s === 'available' ? 'Ready' : s.length <= 40 ? s : 'Ready' };
-      if (s === 'unprobed') return { line: 'COS has not checked Ollama yet. Refresh in a minute.' };
+      // Ollama is optional and most people have none: not checked yet, or not there, is no row at all (lead, 2026-12-04).
+      if (s === 'unprobed') return null;
       if (s === 'no models pulled') return { line: 'Ollama is running with no model. Download one in the Ollama app on your Mac.' };
       if (/^ollama \/api\/tags HTTP \d+$/.test(s)) return { line: 'Ollama answered with an error. Restart the Ollama app on your Mac.' };
       if (s === 'ollama probe timed out') return { line: 'Ollama did not answer in time. Restart the Ollama app on your Mac.' };
       if (/^COS_OLLAMA_HOST\b/.test(s)) return { line: 'The Ollama address set for COS on your Mac is not allowed: it has to be this Mac. Fix it, ' + AI_RESTART };
-      return { line: 'Optional. Ollama is not running on this Mac. Open the Ollama app to use it.' };
+      return null;
     }
     if (why && why[1] === 'not_found') return { line: n + ' isn’t installed on this Mac. ' + AI_SET_UP };
     if (why && why[1] === 'env_override_unusable') return { line: 'The ' + n + ' path set for COS on your Mac does not run. Fix or remove it, ' + AI_RESTART };
@@ -531,7 +545,7 @@
         out += group('Morning brief', 'A daily brief in your inbox.',
           row('Morning brief', 'Runs at ' + (c.time || '07:00') + (days ? ' on ' + days : '') + (c.timezone ? ', ' + c.timezone : '') + '.', toggle(c.enabled !== false, 'data-set="brief"', 'Morning brief')) +
           (next && !isNaN(next) ? row('Next run', '', value(next.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }))) : '') +
-          (last && !isNaN(last) ? row('Last run', st.lastRun.status ? st.lastRun.status : '', value(last.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))) : ''));
+          (last && !isNaN(last) ? row('Last run', runWords(st.lastRun), value(last.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))) : ''));
       }
       if (d.domains && d.domains.domains) {
         out += group('Task folders', 'The areas your tasks are grouped by.', d.domains.domains.map(function (x) { return row(x.label || x.name, x.name, value(x.abbr || '')); }).join(''));
