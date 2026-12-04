@@ -471,3 +471,55 @@ describe('slide 7 review: a run still going after the poll cap gets one more rea
     expect(words(h.feed.innerHTML)).toContain('Morning brief Running now.')
   })
 })
+
+describe('slide 7 review: failure breadcrumbs (W.layoutCrumb), fixed labels and numbers, once a page load', () => {
+  const crumbsOf = (h: ReturnType<typeof load>) => {
+    const sent: Array<[string, Record<string, unknown>]> = []
+    h.W.layoutCrumb = (what: string, data: Record<string, unknown>) => { sent.push([what, data]); return true }
+    return sent
+  }
+  const fail = (status?: number, code?: string) => Object.assign(new Error('words a person might have typed'), status ? { status } : {}, code ? { code } : {})
+  it('routine reads that failed: which ones, by HTTP status or network or timeout, once however often they fail', async () => {
+    const h = load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': fail(404), [BRIEF_RUNS]: fail(undefined, 'timeout'), [SKILL_RUNS]: fail(undefined, 'unreachable') })
+    const sent = crumbsOf(h)
+    h.chat._loadHistory(); await flush()
+    expect(sent).toEqual([['routine-reads', { rl: 404, br: 'timeout', sr: 'network', n: 3 }]])
+    h.chat._state.hist.state = 'idle'; h.chat._loadHistory(); await flush()   // read again (nothing answered: state idle)
+    expect(h.calls.filter(c => c.path === BRIEF_RUNS).length, 'it did read again').toBe(2)
+    expect(sent.length, 'still once').toBe(1)
+  })
+  it('one read failing of three says which, and reads that all worked send nothing', async () => {
+    const h = load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES, [BRIEF_RUNS]: fail(500), [SKILL_RUNS]: { runs: [] } })
+    const sent = crumbsOf(h)
+    h.chat._loadHistory(); await flush()
+    expect(sent).toEqual([['routine-reads', { rl: 'ok', br: 500, sr: 'ok', n: 1 }]])
+    const ok = load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES, [BRIEF_RUNS]: { runs: [] }, [SKILL_RUNS]: { runs: [] } })
+    const none = crumbsOf(ok)
+    ok.chat._loadHistory(); await flush()
+    expect(none).toEqual([])
+  })
+  it('Run it now refused: its code and status, never its words, once however often it is refused', async () => {
+    const t = new Date(); t.setHours(7, 0, 0, 0)
+    const h = load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES,
+      [BRIEF_RUNS]: { runs: [briefRun({ globalMsgNum: 8, day: 'today', firedAt: iso(t), status: 'failed' })] }, [SKILL_RUNS]: { runs: [] },
+      '/api/routines/morning-brief/run': fail(409, 'routines_off') })
+    const sent = crumbsOf(h)
+    h.chat._loadHistory(); await flush()
+    h.tap('rt-run', { 'data-id': 'morning-brief' }); await flush()
+    h.tap('rt-run', { 'data-id': 'morning-brief' }); await flush()
+    expect(h.calls.filter(c => c.path === '/api/routines/morning-brief/run').length, 'tapped twice').toBe(2)
+    expect(sent).toEqual([['routine-run', { code: 'routines_off', status: 409 }]])
+    expect(JSON.stringify(sent)).not.toContain('words')
+  })
+  it('a code that is not a plain label is sent as "other", and none as "none"', async () => {
+    const t = new Date(); t.setHours(7, 0, 0, 0)
+    const make = (err: Error) => load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES,
+      [BRIEF_RUNS]: { runs: [briefRun({ globalMsgNum: 8, day: 'today', firedAt: iso(t), status: 'failed' })] }, [SKILL_RUNS]: { runs: [] }, '/api/routines/morning-brief/run': err })
+    for (const [err, code] of [[fail(500, 'Spawn <failed> here'), 'other'], [fail(502), 'none']] as const) {
+      const h = make(err); const sent = crumbsOf(h)
+      h.chat._loadHistory(); await flush()
+      h.tap('rt-run', { 'data-id': 'morning-brief' }); await flush()
+      expect(sent).toEqual([['routine-run', { code, status: (err as any).status }]])
+    }
+  })
+})

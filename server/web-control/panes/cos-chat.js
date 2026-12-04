@@ -2663,6 +2663,20 @@
       return !C.hist.older || (!!oldest && new Date(t).toISOString() >= oldest);
     }).map(function (r) { return { at: new Date(Date.parse(r.firedAt)).toISOString(), html: rtNoteHtml(null, r) }; });
   }
+  // Breadcrumbs (W.layoutCrumb, POST /api/diag/client): a routine read that failed and a Run it now that was refused,
+  // so a server that never answers does not just look quiet. Fixed labels and numbers only (an HTTP status, "network",
+  // "timeout", a refusal code), never words; one of each kind a page load (RT.crumbs), at most three tries each.
+  function rtWhy(err) {
+    if (err && typeof err.status === 'number' && isFinite(err.status)) return err.status;
+    return err && err.code === 'timeout' ? 'timeout' : 'network';
+  }
+  function rtCrumb(kind, data) {
+    RT.crumbs = RT.crumbs || {};
+    var c = RT.crumbs[kind] = RT.crumbs[kind] || { sent: false, tries: 0 };
+    if (c.sent || c.tries >= 3 || !W.layoutCrumb) return;
+    c.tries++;
+    try { c.sent = !!W.layoutCrumb('routine-' + kind, data); } catch (_e) { /* a breadcrumb never breaks the chat */ }
+  }
   /** The routines and their recent runs. Read when the thread's history first loads; after that only on the one timer
    *  (rtNext: a run still going, a routine's next scheduled run plus RT_AFTER_RUN_MS, a new note no run names), when
    *  the thread is shown or the page is visible again with the last read over RT_STALE_MS old or owed (rtWake), and
@@ -2670,9 +2684,11 @@
   function loadRoutines(force) {
     if (RT.state === 'loading' || (!force && RT.state !== 'idle')) return;
     RT.state = 'loading';
-    var soft = function (p) { return p.then(function (d) { return d; }, function () { return null; }); };
-    Promise.all([soft(api('/api/routines')), soft(api('/api/routines/morning-brief/runs?limit=' + RT_RUNS)), soft(api('/api/routines/runs?limit=' + RT_RUNS))]).then(function (r) {
+    var why = ['ok', 'ok', 'ok'];
+    var soft = function (p, i) { return p.then(function (d) { return d; }, function (err) { why[i] = rtWhy(err); return null; }); };
+    Promise.all([soft(api('/api/routines'), 0), soft(api('/api/routines/morning-brief/runs?limit=' + RT_RUNS), 1), soft(api('/api/routines/runs?limit=' + RT_RUNS), 2)]).then(function (r) {
       RT.at = Date.now();
+      if (why.some(function (w) { return w !== 'ok'; })) rtCrumb('reads', { rl: why[0], br: why[1], sr: why[2], n: why.filter(function (w) { return w !== 'ok'; }).length });
       // Nothing answered (an older server, or the Mac out of reach): drawn as before, and read again with the history.
       if (!r[0] && !r[1] && !r[2]) { RT.state = 'idle'; return; }
       var names = {}, enabled = {}, nextRuns = [], runs = [], byKey = {}, until = {};
@@ -2800,6 +2816,8 @@
       loadRoutines(true);
     }, function (err) {
       RT.running[id] = false;
+      var code = err && typeof err.code === 'string' && /^[a-z0-9_]{1,24}$/.test(err.code) ? err.code : err && err.code ? 'other' : 'none';
+      rtCrumb('run', { code: code, status: err && typeof err.status === 'number' ? err.status : 0 });
       W.toast(rtRefusal(id, err));
       paintFeed(false);
       // No answer in time: it may have started anyway, and the next read shows it.
