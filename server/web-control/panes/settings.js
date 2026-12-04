@@ -789,11 +789,16 @@
 
   // ── Anand slide 19: this web app ────────────────────────
   // Settings' old Refresh did two things. Re-reading the settings from the Mac is what the header's icon (a pull on a
-  // phone) does on every page; fetching a newer web app gets this row of its own. Every file the page declares carries
-  // its content hash (lib/web-control-static.ts rewrites each /control/ reference to ?v=<hash>): the boot lists, the
-  // lazily loaded panes, the Knowledge graph's files, and the page's own script and link tags (theme.js among them). A
-  // fresh copy of the page from the Mac that declares any other hash is a newer web app. If either page's lists are
-  // missing or malformed, or a listed file has no hash, the check says it is unavailable: never "Up to date" on a guess.
+  // phone) does on every page; fetching a newer web app gets this row of its own. It compares a fresh copy of the page
+  // from the Mac with this one in two ways:
+  // - The page's own revision (meta cos-document-revision, a 16 hex digit hash of index.html's own bytes that
+  //   lib/web-control-static.ts stamps): when both pages carry a valid one and they differ, the page itself changed (its
+  //   markup, its inline critical CSS, its SVG symbols), and that is an update even when every file hash is the same.
+  // - Every file the page declares, by content hash (?v=<hash> on each /control/ reference): the boot lists, the lazily
+  //   loaded panes, the Knowledge graph's files, and the page's own script and link tags (theme.js among them).
+  // What it cannot see: a change to index.html alone when either page has no valid revision (an older server, a page
+  // with the placeholder left in); then only the file hashes are compared and that change reads "Up to date". If either
+  // page's lists are missing or malformed, or a listed file has no hash, the check says it is unavailable.
   // Checked once when Settings opens (a minute apart at most) and on Check for update; never polled. Reload loads a fresh
   // address on #/settings. The version is the server's own.
   var WEBAPP = { state: 'idle', at: 0 };
@@ -829,11 +834,17 @@
     });
     return ok && n ? Object.keys(seen).sort().join('\n') : '';
   }
+  /** The page's own revision: 16 lowercase hex digits, or '' (missing, empty, the unreplaced placeholder, anything else). */
+  function webAppStamp(doc) {
+    var el = doc && typeof doc.querySelector === 'function' ? doc.querySelector('meta[name="cos-document-revision"]') : null;
+    var v = el && el.getAttribute ? String(el.getAttribute('content') || '') : '';
+    return /^[0-9a-f]{16}$/.test(v) ? v : '';
+  }
   function webAppCheck() {
     if (WEBAPP.state === 'checking') return;
     if (typeof fetch !== 'function' || typeof DOMParser !== 'function') { WEBAPP.state = 'unavailable'; webAppPaint(); return; }
     WEBAPP.state = 'checking'; webAppPaint();
-    var mine = webAppFiles(document);
+    var mine = webAppFiles(document), mineStamp = webAppStamp(document);
     // The second review: a Mac asleep or a stalled link left "Checking" and a disabled button until the browser gave up.
     // It gives up when the app's own reads do (app.js API_READ_TIMEOUT_MS, W.apiReadTimeoutMs): failed, button back.
     var ms = typeof W.apiReadTimeoutMs === 'number' ? W.apiReadTimeoutMs : 0, done = false, timer = 0;
@@ -844,7 +855,8 @@
       if (!r || !r.ok) throw new Error('not read');
       return r.text();
     }).then(function (html) {
-      var theirs = webAppFiles(new DOMParser().parseFromString(String(html || ''), 'text/html'));
+      var page = new DOMParser().parseFromString(String(html || ''), 'text/html'), theirs = webAppFiles(page), stamp = webAppStamp(page);
+      if (mineStamp && stamp && stamp !== mineStamp) return finish('ready');   // the page itself changed
       finish(!mine || !theirs ? 'unavailable' : theirs !== mine ? 'ready' : 'current');
     }, function () { finish('failed'); });
   }

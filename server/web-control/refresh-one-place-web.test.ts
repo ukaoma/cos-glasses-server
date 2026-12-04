@@ -325,7 +325,9 @@ describe('Settings: the web app’s own row (slide 19)', () => {
       const tag = (m[1] || m[3]).toUpperCase(), url = m[2] || m[4], inNo = noscript.includes(url) && tag === 'LINK' && noscript.includes('href="' + url + '"')
       els.push({ tagName: tag, getAttribute: () => url, closest: (s: string) => (s === 'noscript' && inNo ? {} : null) })
     }
-    return { getElementById: (id: string) => ids[id] ?? null, querySelectorAll: () => els }
+    const meta = /<meta name="cos-document-revision" content="([^"]*)">/.exec(src)
+    return { getElementById: (id: string) => ids[id] ?? null, querySelectorAll: () => els,
+      querySelector: (sel: string) => (sel === 'meta[name="cos-document-revision"]' && meta ? { getAttribute: (k: string) => (k === 'content' ? meta[1] : null) } : null) }
   }
   const kit = (theirs: string | Error | { ok: false }, mine = html(), health: any = { server_version: '7.0.123' }) => {
     let renders = 0
@@ -416,6 +418,32 @@ describe('Settings: the web app’s own row (slide 19)', () => {
     // The number is api()'s own (app.js API_READ_TIMEOUT_MS), handed to the panes, not a second copy.
     expect(APP).toContain('  window.COSWeb.apiReadTimeoutMs = API_READ_TIMEOUT_MS;')
     expect(BLOCK).not.toMatch(/\b20000\b/)
+  })
+  // Codex b0cc03dc: the server stamps the page's own revision, so a markup-only release is seen too.
+  const stamped = (rev: string, lists = LISTS) => html(lists, '<meta name="cos-document-revision" content="' + rev + '">' + TAGS)
+  it('the page’s own revision differs while every file hash is equal: Update ready (a markup-only release)', async () => {
+    const k = kit(stamped('0123456789abcdef'), stamped('fedcba9876543210')); k.api.check(); await flush()
+    expect(k.api.W.state).toBe('ready')
+    const same = kit(stamped('0123456789abcdef'), stamped('0123456789abcdef')); same.api.check(); await flush()
+    expect(same.api.W.state).toBe('current')
+    // The same revision, a changed file: the file comparison still sees it.
+    const file = kit(stamped('0123456789abcdef', { ...LISTS, 'lazy-panes': LISTS['lazy-panes'].replace('work.js?v=d1', 'work.js?v=d9') }), stamped('0123456789abcdef')); file.api.check(); await flush()
+    expect(file.api.W.state).toBe('ready')
+  })
+  it('one side with no revision (an older server, a raw fixture) falls back to the file comparison, never unavailable for that alone', async () => {
+    for (const [theirs, mine] of [[stamped('0123456789abcdef'), html()], [html(), stamped('0123456789abcdef')]]) {
+      const k = kit(theirs, mine); k.api.check(); await flush()
+      expect(k.api.W.state).toBe('current')
+    }
+    const changed = kit(html({ ...LISTS, 'boot-scripts': LISTS['boot-scripts'].replace('c1', 'c9') }), stamped('0123456789abcdef')); changed.api.check(); await flush()
+    expect(changed.api.W.state).toBe('ready')
+  })
+  it('the unreplaced placeholder, an empty value or anything but 16 lowercase hex digits counts as no revision', async () => {
+    for (const bad of ['__COS_DOCUMENT_REVISION__', '', '0123456789ABCDEF', '0123456789abcde', '0123456789abcdef0']) {
+      const k = kit(stamped(bad), stamped('fedcba9876543210')); k.api.check(); await flush()
+      expect(k.api.W.state, JSON.stringify(bad)).toBe('current')
+    }
+    expect(read('index.html')).toContain('<meta name="cos-document-revision" content="__COS_DOCUMENT_REVISION__">')
   })
   it('a failed read says it could not check; a 503 too', async () => {
     const bad = kit(new TypeError('Failed to fetch')); bad.api.check(); await flush()
