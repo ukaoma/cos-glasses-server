@@ -734,26 +734,57 @@
 
   // ── Anand slide 19: this web app ────────────────────────
   // Settings' old Refresh did two things. Re-reading the settings from the Mac is what the header's icon (a pull on a
-  // phone) does on every page; fetching a newer web app gets this row of its own. The page's three boot lists carry each
-  // file's content hash (lib/web-control-static.ts rewrites them to ?v=<hash>), so a fresh copy of the page from the Mac
-  // whose lists differ is a newer web app. Checked once when Settings opens and on Check for update; never polled.
-  // Reload is theme.js's fresh address (CosLoad.tryAgain), which keeps the route. The version is the server's own.
+  // phone) does on every page; fetching a newer web app gets this row of its own. Every file the page declares carries
+  // its content hash (lib/web-control-static.ts rewrites each /control/ reference to ?v=<hash>): the boot lists, the
+  // lazily loaded panes, the Knowledge graph's files, and the page's own script and link tags (theme.js among them). A
+  // fresh copy of the page from the Mac that declares any other hash is a newer web app. If either page's lists are
+  // missing or malformed, or a listed file has no hash, the check says it is unavailable: never "Up to date" on a guess.
+  // Checked once when Settings opens (a minute apart at most) and on Check for update; never polled. Reload loads a fresh
+  // address on #/settings. The version is the server's own.
   var WEBAPP = { state: 'idle', at: 0 };
-  var BOOT_LISTS = ['boot-scripts', 'boot-styles', 'amber-style'];
-  function bootLists(read) { return BOOT_LISTS.map(function (id) { return String(read(id) || '').trim(); }).join('\n'); }
-  function bootListsOf(html) {
-    return bootLists(function (id) { var m = new RegExp('<script type="application/json" id="' + id + '">([^<]*)</script>').exec(String(html || '')); return m ? m[1] : ''; });
+  var WEBAPP_LISTS = ['boot-scripts', 'boot-styles', 'amber-style', 'lazy-panes', 'memories-graph-assets'];
+  var WEBAPP_REF = /^(\/control\/[A-Za-z0-9_./-]+)\?v=([0-9a-f]+)/;
+  /** Every versioned file a page declares, sorted, one per line; '' when its lists are missing or malformed. */
+  function webAppFiles(doc) {
+    var seen = {}, ok = true, n = 0;
+    var take = function (u, must) {
+      u = String(u || '');
+      if (u.indexOf('/control/') !== 0) return;
+      var m = WEBAPP_REF.exec(u);
+      if (!m) { if (must) ok = false; return; }
+      if (!seen[m[1] + '?v=' + m[2]]) { seen[m[1] + '?v=' + m[2]] = 1; n++; }
+    };
+    var walk = function (v) {
+      if (typeof v === 'string') take(v, true);
+      else if (Array.isArray(v)) v.forEach(walk);
+      else if (v && typeof v === 'object') Object.keys(v).forEach(function (k) { walk(v[k]); });
+      else ok = false;
+    };
+    if (!doc || typeof doc.getElementById !== 'function' || typeof doc.querySelectorAll !== 'function') return '';
+    WEBAPP_LISTS.forEach(function (id) {
+      var el = doc.getElementById(id), v;
+      if (!el) { ok = false; return; }
+      try { v = JSON.parse(el.textContent); } catch (_e) { ok = false; return; }
+      if (v == null || (typeof v === 'object' && !Object.keys(v).length)) { ok = false; return; }
+      walk(v);
+    });
+    Array.prototype.forEach.call(doc.querySelectorAll('script[src], link[href]'), function (el) {
+      if (el.closest && el.closest('noscript')) return;
+      take(el.getAttribute(el.tagName === 'SCRIPT' ? 'src' : 'href'), false);
+    });
+    return ok && n ? Object.keys(seen).sort().join('\n') : '';
   }
   function webAppCheck() {
-    if (WEBAPP.state === 'checking' || typeof fetch !== 'function') return;
+    if (WEBAPP.state === 'checking') return;
+    if (typeof fetch !== 'function' || typeof DOMParser !== 'function') { WEBAPP.state = 'unavailable'; render(); return; }
     WEBAPP.state = 'checking'; render();
-    var mine = bootLists(function (id) { var el = document.getElementById(id); return el ? el.textContent : ''; });
+    var mine = webAppFiles(document);
     fetch('/control/', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
       if (!r || !r.ok) throw new Error('not read');
       return r.text();
     }).then(function (html) {
-      var theirs = bootListsOf(html);
-      WEBAPP.state = !theirs.replace(/\s/g, '') ? 'failed' : theirs !== mine ? 'ready' : 'current';
+      var theirs = webAppFiles(new DOMParser().parseFromString(String(html || ''), 'text/html'));
+      WEBAPP.state = !mine || !theirs ? 'unavailable' : theirs !== mine ? 'ready' : 'current';
     }, function () { WEBAPP.state = 'failed'; }).then(function () { WEBAPP.at = Date.now(); render(); });
   }
   function webAppGroup() {
@@ -762,10 +793,12 @@
         '<button type="button" class="cx-btn primary" data-set="webapp-reload">Reload</button>'));
     }
     var h = S.data && S.data.health, ver = h && h.server_version ? 'Version ' + h.server_version + '. ' : '';
-    var said = WEBAPP.state === 'checking' ? 'Checking for an update.' : WEBAPP.state === 'failed' ? 'Could not check for an update.' : WEBAPP.state === 'current' ? 'Up to date.' : '';
+    var said = { checking: 'Checking for an update.', failed: 'Could not check for an update.', unavailable: 'The update check is unavailable here.', current: 'Up to date.' }[WEBAPP.state] || '';
     return group('This web app', '', row('COS Control web app', (ver + said).trim(),
       '<button type="button" class="cx-btn quiet" data-set="webapp-check"' + (WEBAPP.state === 'checking' ? ' disabled' : '') + '>Check for update</button>'));
   }
+  /** theme.js's fresh address (a normal load takes unchanged files from the cache; it keeps the route, #/settings, since
+   *  this row is drawn only on Settings). No pane replaces the address itself (back-path-web.test.ts). */
   function webAppReload() {
     if (window.CosLoad && typeof window.CosLoad.tryAgain === 'function') window.CosLoad.tryAgain(); else location.reload();
   }

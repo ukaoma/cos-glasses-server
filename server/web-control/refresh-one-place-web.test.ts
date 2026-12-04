@@ -201,42 +201,102 @@ describe('one icon at the header’s end; not drawn where the page is pulled', (
 describe('Settings: the web app’s own row (slide 19)', () => {
   const SETTINGS = read('panes/settings.js')
   const BLOCK = slice(SETTINGS, '  // ── Anand slide 19: this web app ─', "  W.registerPane('settings', {")
-  const kit = (fetcher: (url: string, opts: any) => Promise<any>, health: any = { server_version: '7.0.123' }) => {
-    let renders = 0, tried = 0
-    const mine: Record<string, string> = { 'boot-scripts': '["/control/app.js?v=aaa"]', 'boot-styles': '["/control/app.css?v=bbb"]', 'amber-style': '"/control/amber.css?v=ccc"' }
+  const THEME_TRY = slice(read('theme.js'), '  function tryAgain() {', '\n  }\n') + '\n  }\n'
+  // A page as the Mac serves it: every /control/ reference carries ?v=<hash> (lib/web-control-static.ts).
+  const LISTS: Record<string, string> = {
+    'amber-style': '"/control/amber.css?v=a1"',
+    'boot-styles': '["/control/app.css?v=b1", "/control/control.css?v=b2"]',
+    'boot-scripts': '["/control/app.js?v=c1", "/control/shell.js?v=c2"]',
+    'lazy-panes': '{ "work": "/control/panes/work.js?v=d1", "settings": "/control/panes/settings.js?v=d2" }',
+    'memories-graph-assets': '{ "d3": "/control/memories/d3.min.js?v=e1" }',
+  }
+  const TAGS = '<script src="/control/theme.js?v=f1"></script><link rel="manifest" href="/control/manifest.json?v=f2">' +
+    '<noscript><link rel="stylesheet" href="/control/app.css?v=b1"></noscript>'
+  const html = (lists: Record<string, string | null> = LISTS, tags = TAGS) => '<html><head>' + tags + '</head><body>' +
+    Object.keys(lists).filter(id => lists[id] != null).map(id => '<script type="application/json" id="' + id + '">' + lists[id] + '</script>').join('') + '</body></html>'
+  /** A document from that HTML (the test's own small parser: JSON lists, script and link tags, noscript). */
+  function doc(src: string) {
+    const ids: Record<string, { textContent: string }> = {}
+    for (const m of src.matchAll(/<script type="application\/json" id="([^"]+)">([\s\S]*?)<\/script>/g)) ids[m[1]] = { textContent: m[2] }
+    const noscript = [...src.matchAll(/<noscript>([\s\S]*?)<\/noscript>/g)].map(m => m[1]).join('')
+    const els: any[] = []
+    for (const m of src.matchAll(/<(script) src="([^"]+)"|<(link)[^>]*href="([^"]+)"/g)) {
+      const tag = (m[1] || m[3]).toUpperCase(), url = m[2] || m[4], inNo = noscript.includes(url) && tag === 'LINK' && noscript.includes('href="' + url + '"')
+      els.push({ tagName: tag, getAttribute: () => url, closest: (s: string) => (s === 'noscript' && inNo ? {} : null) })
+    }
+    return { getElementById: (id: string) => ids[id] ?? null, querySelectorAll: () => els }
+  }
+  const kit = (theirs: string | Error | { ok: false }, mine = html(), health: any = { server_version: '7.0.123' }) => {
+    let renders = 0
+    const replaced: string[] = []
     const esc = (s: unknown) => String(s)
     const group = (t: string, _b: string, rows: string) => '<g>' + t + '|' + rows + '</g>'
     const row = (n: string, d: string, c: string) => '<r>' + n + '|' + d + '|' + c + '</r>'
     const calls: string[] = []
-    const f = (url: string, opts: any) => { calls.push(url + ' ' + JSON.stringify(opts)); return fetcher(url, opts) }
-    const api = new Function('document', 'window', 'fetch', 'S', 'render', 'group', 'row', 'esc', 'location', BLOCK + '\nreturn { check: webAppCheck, group: webAppGroup, reload: webAppReload, of: bootListsOf, W: WEBAPP };')(
-      { getElementById: (id: string) => (mine[id] != null ? { textContent: mine[id] } : null) }, { CosLoad: { tryAgain: () => { tried++ } } }, f,
-      { data: { health } }, () => { renders++ }, group, row, esc, { reload() {} })
-    const html = (lists: Record<string, string>) => '<html>' + Object.keys(lists).map(id => '<script type="application/json" id="' + id + '">' + lists[id] + '</script>').join('\n') + '</html>'
-    return { api, mine, html, calls, renders: () => renders, tried: () => tried }
+    const fetcher = (url: string, opts: any) => {
+      calls.push(url + ' ' + JSON.stringify(opts))
+      if (theirs instanceof Error) return Promise.reject(theirs)
+      if (typeof theirs !== 'string') return Promise.resolve(theirs)
+      return Promise.resolve({ ok: true, text: () => Promise.resolve(theirs) })
+    }
+    class FakeParser { parseFromString(src: string) { return doc(src) } }
+    const loc = { href: 'https://mac.tail.ts.net:3143/control/#/settings', hash: '#/settings', replace: (u: string) => { replaced.push(u) }, reload() {} }
+    // theme.js's own tryAgain, run as it is written, against this address.
+    const tryAgain = new Function('location', 'URL', THEME_TRY + '\nreturn tryAgain;')(loc, URL)
+    const api = new Function('document', 'window', 'fetch', 'DOMParser', 'S', 'render', 'group', 'row', 'esc', 'location', BLOCK + '\nreturn { check: webAppCheck, group: webAppGroup, reload: webAppReload, files: webAppFiles, W: WEBAPP };')(
+      doc(mine), { CosLoad: { tryAgain } }, fetcher, FakeParser, { data: { health } }, () => { renders++ }, group, row, esc, loc)
+    return { api, calls, loc, replaced, renders: () => renders }
   }
-  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }
-  it('the same boot lists from the Mac: up to date, with the server’s real version', async () => {
-    const k = kit(() => Promise.resolve({ ok: true, text: () => Promise.resolve(k.html(k.mine)) }))
+  const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
+  it('the same files from the Mac: up to date, with the server’s real version; it asks for a fresh copy of the page', async () => {
+    const k = kit(html())
     k.api.check(); expect(k.api.group()).toContain('Checking for an update.'); await flush()
     expect(k.calls).toEqual(['/control/ {"cache":"no-store","credentials":"same-origin"}'])
     expect(k.api.W.state).toBe('current')
     expect(k.api.group()).toBe('<g>This web app|<r>COS Control web app|Version 7.0.123. Up to date.|<button type="button" class="cx-btn quiet" data-set="webapp-check">Check for update</button></r></g>')
   })
-  it('different lists: Update ready, and Reload is the one filled button; Reload keeps the route (a fresh address)', async () => {
-    const k = kit(() => Promise.resolve({ ok: true, text: () => Promise.resolve(k.html({ ...k.mine, 'boot-scripts': '["/control/app.js?v=zzz"]' })) }))
-    k.api.check(); await flush()
-    expect(k.api.W.state).toBe('ready')
-    expect(k.api.group()).toBe('<g>This web app|<r>Update ready|A new version of COS Control is ready. Reload to start using it.|<button type="button" class="cx-btn primary" data-set="webapp-reload">Reload</button></r></g>')
-    k.api.reload(); expect(k.tried()).toBe(1)
+  it('a release that changes only a lazily loaded pane (work.js) is an update; so is a boot file, a graph file or theme.js', async () => {
+    const lazy = kit(html({ ...LISTS, 'lazy-panes': LISTS['lazy-panes'].replace('work.js?v=d1', 'work.js?v=d9') }))
+    lazy.api.check(); await flush()
+    expect(lazy.api.W.state).toBe('ready')
+    expect(lazy.api.group()).toBe('<g>This web app|<r>Update ready|A new version of COS Control is ready. Reload to start using it.|<button type="button" class="cx-btn primary" data-set="webapp-reload">Reload</button></r></g>')
+    for (const changed of [html({ ...LISTS, 'boot-scripts': LISTS['boot-scripts'].replace('c1', 'c9') }), html({ ...LISTS, 'memories-graph-assets': '{ "d3": "/control/memories/d3.min.js?v=e9" }' }),
+      html(LISTS, TAGS.replace('theme.js?v=f1', 'theme.js?v=f9'))]) {
+      const k = kit(changed); k.api.check(); await flush(); expect(k.api.W.state).toBe('ready')
+    }
   })
-  it('a failed read, or a page with no lists (the Mac’s integrity page), says it could not check', async () => {
-    const bad = kit(() => Promise.reject(new TypeError('Failed to fetch'))); bad.api.check(); await flush()
+  it('missing or malformed lists, on either page, or a listed file with no hash: unavailable, never up to date', async () => {
+    const cases = [
+      kit(html({ ...LISTS, 'lazy-panes': null })),                        // the Mac's page has no lazy-panes
+      kit(html({ ...LISTS, 'boot-styles': '["/control/app.css?v=b1",' })), // not JSON
+      kit(html({ ...LISTS, 'lazy-panes': '{ "work": "/control/panes/work.js" }' })), // a file with no hash
+      kit(html({ ...LISTS, 'memories-graph-assets': '{}' })),             // an empty list
+      kit('<p>COS is checking its files</p>'),                            // the Mac's integrity page
+      kit(html(), html({ ...LISTS, 'boot-scripts': null })),              // this page's own lists missing
+    ]
+    for (const k of cases) { k.api.check(); await flush(); expect(k.api.W.state).toBe('unavailable'); expect(k.api.group()).toContain('Version 7.0.123. The update check is unavailable here.'); expect(k.api.group()).not.toContain('Up to date') }
+  })
+  it('a page’s noscript copies and unversioned tags do not count; the same files in another order are the same', () => {
+    const k = kit(html())
+    const files = k.api.files(doc(html())).split('\n')
+    expect(files).toContain('/control/panes/work.js?v=d1')
+    expect(files).toContain('/control/theme.js?v=f1')
+    expect(files).toEqual([...files].sort())
+    expect(k.api.files(doc(html(LISTS, TAGS + '<link rel="icon" href="/control/plain.svg">')))).toBe(files.join('\n'))
+    expect(k.api.files(doc(html(LISTS, TAGS + '<noscript><link rel="stylesheet" href="/control/only-here.css?v=ab12"></noscript>')))).toBe(files.join('\n'))
+  })
+  it('a failed read says it could not check; a 503 too', async () => {
+    const bad = kit(new TypeError('Failed to fetch')); bad.api.check(); await flush()
     expect(bad.api.group()).toContain('Version 7.0.123. Could not check for an update.')
-    const blank = kit(() => Promise.resolve({ ok: true, text: () => Promise.resolve('<p>COS is checking its files</p>') })); blank.api.check(); await flush()
-    expect(blank.api.W.state).toBe('failed')
-    const http = kit(() => Promise.resolve({ ok: false, status: 503 })); http.api.check(); await flush()
+    const http = kit({ ok: false }); http.api.check(); await flush()
     expect(http.api.W.state).toBe('failed')
+  })
+  it('Reload loads a fresh address (theme.js’s) and keeps the person on #/settings; no pane replaces the address itself', () => {
+    const k = kit(html())
+    k.api.reload()
+    expect(k.replaced).toHaveLength(1)
+    expect(k.replaced[0]).toMatch(/^\/control\/\?r=\d+#\/settings$/)
+    expect(BLOCK).not.toMatch(/location\.replace\(/)
   })
   it('sits between Experiments and Sign-in, checks once when Settings opens (a minute apart at most), and is wired', () => {
     const browser = slice(SETTINGS, '  function browserGroup() {', '\n  }\n')
