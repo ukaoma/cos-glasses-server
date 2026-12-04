@@ -78,9 +78,10 @@ describe('the open pane\'s actions, one table (folded rail; the open Duo\'s bar)
   const count = (html: string) => (html.match(/<button /g) || []).length
   it('each pane gets its own actions, folded and in the bar; a pane with none shows none', () => {
     const cases: Array<[{ pane: string; args: string[] }, number, number, { view: string } | undefined]> = [
-      [{ pane: 'messages', args: ['cos'] }, 3, 1, undefined], [{ pane: 'messages', args: [] }, 0, 0, undefined],
+      // Anand slide 11: the folded rail's foot carries no copy of the COS thread's or Work's own buttons; the bar keeps them.
+      [{ pane: 'messages', args: ['cos'] }, 0, 1, undefined], [{ pane: 'messages', args: [] }, 0, 0, undefined],
       // Anand slide 18: Work's Refresh and Usage's Refresh plans are the header's own icon now, never a copy here.
-      [{ pane: 'work', args: [] }, 2, 2, undefined], [{ pane: 'meetings', args: ['quilt', '2026-11', 'x.md'] }, 1, 1, undefined],
+      [{ pane: 'work', args: [] }, 0, 2, undefined], [{ pane: 'meetings', args: ['quilt', '2026-11', 'x.md'] }, 1, 1, undefined],
       [{ pane: 'meetings', args: [] }, 0, 0, undefined], [{ pane: 'memories', args: [] }, 1, 1, undefined],
       [{ pane: 'sessions', args: [] }, 0, 0, { view: 'usage' }], [{ pane: 'sessions', args: [] }, 0, 0, { view: 'sessions' }],
       [{ pane: 'speakers', args: [] }, 0, 0, undefined], [{ pane: 'usage', args: [] }, 0, 0, undefined],
@@ -104,14 +105,15 @@ describe('the open pane\'s actions, one table (folded rail; the open Duo\'s bar)
   })
   it('a table action only activates the pane\'s own control: a click, a focus, or the focus mode\'s own handler', () => {
     const k = kit(); k.api.paint({ pane: 'work', args: [] })
-    expect(k.ids['rail-pane-acts'].innerHTML).toContain('data-rail-pane="work:0"')
+    expect(k.ids['nav-pane-actions'].innerHTML).toContain('data-rail-pane="work:0"')   // Anand slide 11: the bar's, not the rail's
     expect(k.api.go('work:0')).toBe(true); expect(k.api.go('work:1')).toBe(true)   // Anand slide 18: Add task, Filters
     expect(k.clicked).toEqual(['[data-wk="capture-toggle"]', '#wk-filter-btn'])
     const m = kit(); m.api.paint({ pane: 'memories', args: [] }); m.api.go('memories:0')
     expect([m.focused, m.clicked]).toEqual([['#mm-ask-q'], []])
     const c = kit(); c.api.paint({ pane: 'messages', args: ['cos'] })
-    expect(c.ids['rail-pane-acts'].innerHTML).toContain('data-focus="newest"')
-    expect(c.ids['rail-pane-acts'].innerHTML).toContain('data-focus="toggle"')
+    // Anand slide 11: Jump to latest and Full screen are the COS thread's top bar's (focusSync), Attach its reply box's.
+    expect(c.ids['rail-pane-acts'].innerHTML).toBe('')
+    expect(c.ids['nav-pane-actions'].innerHTML).toContain('data-rail-pane="messages:0"')
     expect(c.api.go('nope:9')).toBe(false)
     // Wired: the page's click delegate routes it, and railActsSync paints it on every route.
     expect(APP).toContain("if (t.hasAttribute('data-rail-pane')) return railPaneGo(t.getAttribute('data-rail-pane'));")

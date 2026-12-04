@@ -998,15 +998,17 @@
   // pane's OWN control (go: a click on it; field: focus on it; focus: the focus mode's own handler), so nothing a pane
   // does changes. Messages' bar already carries Jump to latest and Full screen (#nav-chat-actions), so only Attach is
   // added there.
+  // Anand slide 11 (folded Duo, "the same buttons twice"): each button once, where it is on every other screen. The
+  // COS thread's Jump to latest and Full screen are its top bar's (focusSync), Attach is the reply box's, Work's Add task
+  // ("New task") and Filters are its page's, so neither has a copy at the rail's foot (rail: false); the open Duo's bar
+  // keeps Attach, Add task and Filters.
   var RAIL_TABLE = {
     messages: { when: function (r) { return r.args[0] === 'cos'; }, acts: [
-      { label: 'Jump to latest', icon: 'down', focus: 'newest' },
-      { label: 'Attach a file', icon: 'clip', go: '#pane-messages .cc-composer label:not(.cc-camera) [data-cos-file]', bar: true },
-      { label: 'Full screen', icon: 'expand', focus: 'toggle' }] },
+      { label: 'Attach a file', icon: 'clip', go: '#pane-messages .cc-composer label:not(.cc-camera) [data-cos-file]', bar: true, rail: false }] },
     // Anand slide 18: Refresh is the header's own icon (or a pull), so no copy of it here.
     work: { acts: [
-      { label: 'Add task', icon: 'plus', go: '[data-wk="capture-toggle"]', bar: true },
-      { label: 'Filters', icon: 'filter', go: '#wk-filter-btn', bar: true }] },
+      { label: 'Add task', icon: 'plus', go: '[data-wk="capture-toggle"]', bar: true, rail: false },
+      { label: 'Filters', icon: 'filter', go: '#wk-filter-btn', bar: true, rail: false }] },
     meetings: { when: function (r) { return r.args.length > 0; }, acts: [
       { label: 'Ask about this meeting', icon: 'ask', field: '.mt-ask-input', bar: true }] },
     memories: { acts: [{ label: 'Ask the graph', icon: 'ask', field: '#mm-ask-q', bar: true }] }
@@ -1035,7 +1037,7 @@
       var slot = $(id);
       if (!slot) return;
       var buttons = acts.map(function (a, index) {
-        if ((bar && !a.bar) || !(a.focus ? focusWhere(r) : railPaneTarget(a))) return '';
+        if ((bar && !a.bar) || (!bar && a.rail === false) || !(a.focus ? focusWhere(r) : railPaneTarget(a))) return '';
         return railPaneButton(bar ? 'nav-btn' : 'rail-act', bar, key)(a, index);
       }).join('');
       if (slot.__railButtons !== buttons) {

@@ -113,6 +113,27 @@
 @media (max-width: 599px) { .wk-band-row { grid-template-columns: minmax(0, 1fr); gap: 2px; } .wk-band-title { white-space: normal; } }
 
 .wk-mentioned { margin: 0 0 12px; }
+/* Anand slide 11 (folded Duo, the same buttons twice): Add task is "+ New task" beside the title, the board's "All work"
+   heading and its how-to line give way (the Board tab says it), and Mentioned and "Open decisions and results" share one
+   row; the rail's foot carries no copy of them (app.js RAIL_TABLE rail: false). The folded Duo only: the side rail's
+   own gate (app.css html.short-screen). */
+.wk-new-plus, .wk-new-word { display: none; }
+@media (max-width: 599px) and (pointer: coarse) {
+  html.short-screen #pane-work .cx-hero { grid-template-columns: auto minmax(0, 1fr) auto; }
+  html.short-screen #pane-work .cx-hero > .cx-actions { grid-column: auto; align-self: start; }
+  html.short-screen .wk-add .wk-add-word { display: none; }
+  html.short-screen .wk-add .wk-new-plus { display: inline-block; }
+  html.short-screen .wk-add .wk-new-word { display: inline; }
+  html.short-screen .wk-board-head.wk-board-all { display: none; }
+  html.short-screen section.wk-board { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; }
+  html.short-screen section.wk-board > * { flex: 1 0 100%; min-width: 0; }
+  html.short-screen section.wk-board > .wk-mentioned { flex: 0 0 auto; order: 1; }
+  html.short-screen section.wk-board > .wk-mentioned:has(.wk-mentioned-list) { flex-basis: 100%; }
+  html.short-screen section.wk-board > .wk-text-btn[data-tab='review'] { flex: 0 1 auto; order: 2; margin-bottom: 12px; }
+  html.short-screen section.wk-board > .wk-columns, html.short-screen section.wk-board > .wk-fine { order: 3; }
+  /* Beside Mentioned, not above it: its 44 px tap layer is centred again (the any-pointer rule below reaches up). */
+  html.short-screen section.wk-board > .wk-text-btn::before { top: 50%; bottom: auto; transform: translateY(-50%); }
+}
 .wk-menu-label { display: inline-flex; align-items: center; min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--panel-border); background: var(--btn-bg); font: 500 13px/1 var(--body); color: var(--ink); }
 .wk-mentioned-list { margin-top: 8px; max-height: 420px; overflow-y: auto; }
 .wk-mrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 10px 14px; text-align: left; font-size: 13.5px; line-height: 1.35; border-top: 1px solid var(--hairline); }
