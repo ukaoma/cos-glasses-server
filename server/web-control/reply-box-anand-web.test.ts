@@ -263,6 +263,30 @@ describe('slide 4: Ask | Drop in words, on a line under the box', () => {
     await flush()
     expect(c.posts.map(p => p.path), 'Return asks').toEqual(['/api/drops', '/api/query-jobs'])
   })
+  it('Drop is for one message (the lead): once a drop is sent the next send asks, and leaving the thread puts it back on Ask', async () => {
+    const pressed: Record<string, string> = {}
+    const mode = (as: string) => ({ getAttribute: (n: string) => (n === 'data-as' ? as : null), setAttribute: (_k: string, v: string) => { pressed[as] = v } })
+    const a = loadChat(true, { dom: { 'all [data-cos="send-as"]': [mode('ask'), mode('drop')] } })
+    a.chat._chatSkeleton()
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    a.inputs['cos-input'] = { value: 'Call the framer on Friday', focus() {} }
+    a.chat.onClick(tapOn({ 'data-cos': 'ask' }))
+    await flush(); await flush()
+    expect(a.posts.map(p => p.path)).toEqual(['/api/drops'])
+    expect([a.chat._state.sendAs, pressed]).toEqual(['ask', { ask: 'true', drop: 'false' }])
+    a.inputs['cos-input'] = { value: 'What is on today?', focus() {} }
+    a.chat.onClick(tapOn({ 'data-cos': 'ask' }))
+    await flush()
+    expect(a.posts.map(p => p.path), 'the next send is an ask, not a second drop').toEqual(['/api/drops', '/api/query-jobs'])
+    // Drop chosen, then he leaves the thread (the chat is mounted hidden): back on Ask.
+    const b = loadChat(true)
+    b.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    expect(b.chat._state.sendAs).toBe('drop')
+    b.chat.mount({ innerHTML: '', querySelector: () => null }, false)
+    expect(b.chat._state.sendAs).toBe('ask')
+    // A drop that fails keeps Drop chosen, so Retry drops.
+    expect(CHAT.slice(CHAT.indexOf('  function doDrop() {'), CHAT.indexOf('  function doDrop() {') + 2600).match(/setSendAs\('ask'\)/g) || []).toHaveLength(1)
+  })
   it('the round button says what it does: Drop with Drop chosen (waiting for words), Ask otherwise', () => {
     const send = { disabled: false, textContent: '' }
     const form = { querySelector: (s: string) => (s === '[data-cos="ask"]' ? send : null), querySelectorAll: () => [] }

@@ -409,6 +409,7 @@
   }
   // Anand slide 4 (Miles on the Dec 2 call: Ask versus Drop in words, liked): the chat's line under the box, outside it,
   // so the field keeps the row. Ask | Drop picks what the one round button and Return do; Option-Return still drops.
+  // Drop is for one message: a sent drop, or leaving the thread, puts it back on Ask (doDrop, mount).
   function sendAsDrop() { return dropOn() && C.sendAs === 'drop'; }
   function lineHtml(drop) {
     var as = sendAsDrop() ? 'drop' : 'ask';
@@ -488,7 +489,8 @@
       hydrate(CHAT);
       if (P) paintPrep(true);
     }
-    if (!visible) { stopFollowing(); return; }
+    // Leaving the thread puts the line back on Ask (a drop is chosen for one message, never left on).
+    if (!visible) { stopFollowing(); if (C.sendAs !== 'ask') setSendAs('ask'); return; }
     fitHint();
     var feed = host.querySelector('[data-cos-feed]');
     if (W.chatDivider) W.chatDivider.mount(formOf(CHAT), {
@@ -2194,6 +2196,8 @@
     send(true).then(function (ans) {
       k.busy = ''; k.draft = ''; saveDraft(k);
       var box = inputOf(k); if (box) { box.value = ''; W.autoGrow(box); }
+      // The lead: Drop is one shot, as "Drop it instead" was. Left on Drop, the next question would be filed as a thought.
+      setSendAs('ask');
       if (ready.length) clearAtts(k);
       mergeItems(ans.items);
       paintFeed(true); paintButtons(k);
