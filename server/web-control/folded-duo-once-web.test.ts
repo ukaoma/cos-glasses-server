@@ -69,7 +69,8 @@ describe('Work, Waiting on: its own button reads a list the page’s Refresh doe
     expect(slice(WORK, '  function refreshAll() {', '\n  }\n')).toContain('return Promise.all([loadBoard(true), loadIntake(true)]);')
     expect(slice(WORK, '  function refreshAll() {', '\n  }\n')).not.toContain('loadWaiting')
     expect(WORK).toContain("case 'waiting-refresh': return loadWaiting();")
-    expect(WORK).toContain('data-wk="waiting-refresh" aria-label="Check Waiting on again">Check again</button>')
+    // Round two: the accessible name starts with the visible words (WCAG label in name).
+    expect(WORK).toContain('data-wk="waiting-refresh" aria-label="Check again, Waiting on">Check again</button>')
     expect(WORK).not.toContain('data-wk="waiting-refresh">Refresh</button>')
   })
 })

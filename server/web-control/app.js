@@ -5802,12 +5802,12 @@
       }
       receipt.textContent = job.status === 'completed' ? 'Session finished.' : 'Session requested. Waiting for the assistant…';
       if (job.status === 'completed') return;
-      if (pass >= 8) { receipt.textContent = 'Session requested. ' + refreshHintWords('the list to check its progress') + '.'; return; }
+      if (pass >= 8) { receipt.textContent = 'Session requested. ' + (pullOn() ? 'Pull down to check its progress' : 'Refresh the list to check its progress') + '.'; return; }
       setTimeout(function () {
         if (lastJob !== id) return;
         api('/api/query-jobs/by-client/' + id + '?generation=1').then(function (data) {
           showJob(data.job, id, pass + 1);
-        }, function () { if (lastJob === id) receipt.textContent = 'Session requested. ' + refreshHintWords('the list to check its progress') + '.'; });
+        }, function () { if (lastJob === id) receipt.textContent = 'Session requested. ' + (pullOn() ? 'Pull down to check its progress' : 'Refresh the list to check its progress') + '.'; });
       }, Math.min(1000 * (pass + 1), 5000));
     }
     // What Start would send now. The key is the admission's identity: the same key re-sends the same clientJobId.
@@ -12138,8 +12138,8 @@
   window.COSWeb.pane = function (name) { return PANES[name] || null; };
   // S1: shell.js's pane shortcuts ask the same question Cmd/Ctrl+K does: is a layer on screen?
   window.COSWeb.modalLayer = modalLayer;
-  window.COSWeb.apiReadTimeoutMs = API_READ_TIMEOUT_MS;
-  window.COSWeb.navActsDue = navActsDue;   // shell.js paintNavbar: the bar shows from the first paint where it will act   // a pane's own read gives up when api()'s reads do (settings.js)
+  window.COSWeb.apiReadTimeoutMs = API_READ_TIMEOUT_MS;   // a pane's own read gives up when api()'s reads do (settings.js)
+  window.COSWeb.navActsDue = navActsDue;   // shell.js paintNavbar: the bar shows from the first paint where it will act
   window.COSWeb.plainMessage = plainMessage; window.COSWeb.notSetUp = notSetUp;
   // Tap, then tap again (Today's Dismiss, Stop and Send anyway; a question card's Allow, Deny and Send): the second tap
   // counts only once the first has been on screen ARM_CONFIRM_MS, so a double tap or a finger bounce arms and never
@@ -12841,8 +12841,9 @@
     el.style.transform = 'translateY(' + y + 'px)' + (busy || still ? '' : ' rotate(' + Math.round(dist * 3) + 'deg)');
   }
   /** Press the page's own Refresh; the arrow turns at least 600 ms, and longer only while that control stays disabled
-   *  (8 s at most). Only Today, Work, Meetings, Speakers and Sessions disable theirs while reading; on the other pages the
-   *  arrow stops at 600 ms whether or not the read has finished: there is no shared "still reading" signal to wait on. */
+   *  (8 s at most). Only Today, Work, Meetings, Speakers and Sessions' header (not its list head's icon) disable theirs
+   *  while reading; on the other pages the arrow stops at 600 ms whether or not the read has finished: there is no
+   *  shared "still reading" signal to wait on. */
   function pullRun(btn) {
     var started = Date.now();
     PULL.running = true;

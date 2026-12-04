@@ -71,7 +71,16 @@ describe('the routed lines change with it (three of them, run from their panes)'
   it('no routed line still says Refresh in its own words', () => {
     for (const [f, s] of [['panes/messages.js', 'Refresh to load'], ['panes/messages.js', 'then refresh.'], ['panes/settings.js', 'checked. Refresh to try again'], ['panes/plan-ruler.js', 'Refresh to read'],
       ['panes/plan-ruler.js', 'Refresh for a current forecast'], ['panes/speakers.js', 'Refresh in a moment'], ['panes/work.js', 'Intake. Refresh.'], ['panes/today-actions.js', 'Intake. Refresh.'],
-      ['panes/memories.js', 'ago. Refresh to check again'], ['app.js', 'Session requested. Refresh the list']]) expect(read(f), f + ': ' + s).not.toContain(s)
+      ['panes/memories.js', 'ago. Refresh to check again'], ['app.js', "Session requested. Refresh the list"]]) expect(read(f), f + ': ' + s).not.toContain(s)
+  })
+  it('the Sessions start receipt: “Pull down to check its progress.” where the page is pulled, the desk words elsewhere (round two)', () => {
+    const fn = (name: string) => { const a = APP.indexOf('  function ' + name + '('); let i = APP.indexOf('{', a), d = 0; for (; i < APP.length; i++) { if (APP[i] === '{') d++; else if (APP[i] === '}' && --d === 0) break } return APP.slice(a, i + 1) }
+    const lines = APP.split('\n').filter(l => l.includes("receipt.textContent = 'Session requested. '"))
+    expect(lines).toHaveLength(2)
+    for (const l of lines) expect(l).toContain("(pullOn() ? 'Pull down to check its progress' : 'Refresh the list to check its progress')")
+    const say = (pulls: boolean) => new Function('window', 'PULL_MQ', fn('pullOn') + "\nreturn 'Session requested. ' + (pullOn() ? 'Pull down to check its progress' : 'Refresh the list to check its progress') + '.';")(
+      { matchMedia: () => ({ matches: pulls }) }, PULL_MQ)
+    expect([say(true), say(false)]).toEqual(['Session requested. Pull down to check its progress.', 'Session requested. Refresh the list to check its progress.'])
   })
 })
 

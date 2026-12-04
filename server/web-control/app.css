@@ -268,8 +268,9 @@ select.field {
 .today-pull-cue { margin: 10px 2px 0; font-size: 13px; line-height: 1.3; color: var(--sub); }   /* QA review: once, quiet */
 /* Anand slides 18 and 19: the round arrow a pull shows (app.js pullShow), over the top of the page and centred on it, the
    rail left out. It follows the finger and turns; under Reduce Motion it only appears. After the pull it turns for at
-   least 600 ms, and longer only while the page's Refresh stays disabled: Today, Work, Meetings, Speakers and Sessions
-   disable theirs while they read; Threads, Dictation, Memories, Messages and Settings do not, so there it stops at
+   least 600 ms, and longer only while the page's Refresh stays disabled: Today, Work, Meetings and Speakers disable
+   theirs while they read, and Sessions only its header's (the list under 600 px, Usage, COS cost; the list head's icon
+   from 600 px never is); Threads, Dictation, Memories, Messages and Settings do not, so there it stops at
    600 ms whether or not the read has finished (app.js pullRun). */
 .pull-ind { position: fixed; z-index: 65; top: calc(var(--safe-top) + 6px); left: calc((100% - var(--rail-w, 0px)) / 2);
   width: 36px; height: 36px; margin-left: -18px; display: grid; place-items: center; border-radius: 50%;

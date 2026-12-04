@@ -213,6 +213,9 @@ describe('the pull, wired (sliced from app.js)', () => {
     // And the arrow's comments say what it does: it waits only on a disabled Refresh (no shared "still reading" signal).
     expect(APP_CSS).not.toContain('It turns while the page reads.')
     expect(APP_CSS).toContain('so there it stops at\n   600 ms whether or not the read has finished (app.js pullRun).')
+    // Round two: only Sessions' header button disables while it reads; the list head's icon from 600 px never does.
+    expect(APP_CSS).toContain("and Sessions only its header's (the list under 600 px, Usage, COS cost; the list head's icon\n   from 600 px never is)")
+    expect(INDEX).not.toMatch(/sx-list-refresh"[^>]*disabled/)
   })
 })
 
