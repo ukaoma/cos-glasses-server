@@ -412,7 +412,8 @@
   }
   // Anand slide 4 (Miles on the Dec 2 call: Ask versus Drop in words, liked): the chat's line under the box, outside it,
   // so the field keeps the row. Ask | Drop picks what the one round button and Return do; Option-Return still drops.
-  // Drop is for one message: a sent drop, or leaving the thread, puts it back on Ask (doDrop, mount).
+  // Drop is for one message: a sent drop (doDrop) or any route that leaves the COS thread (the route listener below)
+  // puts it back on Ask, also on the open Duo and the desk, where the chat stays mounted beside the list.
   function sendAsDrop() { return dropOn() && C.sendAs === 'drop'; }
   function lineHtml(drop) {
     var as = sendAsDrop() ? 'drop' : 'ask';
@@ -431,6 +432,9 @@
     paintButtons(CHAT);
     fitHint();
   }
+  // QA review 4: leaving the COS thread (Today, a numbered message, any pane) puts the line back on Ask, so Return after
+  // coming back asks; a route inside the thread (a card's link) keeps Drop.
+  if (W.onRoute) W.onRoute(function (r) { if (C.sendAs !== 'ask' && !(r && r.pane === 'messages' && r.args && r.args[0] === 'cos')) setSendAs('ask'); });
   // The round button and Return: the chat sends as the line says; every other box asks (a reply has no Drop).
   function sendNow(k) { return k === CHAT && sendAsDrop() ? doDrop() : doAsk(k); }
   // The lead's 382 px check (Comet 382x557, the side rail on): the field is 196 px and the whole hint needs 201 of its

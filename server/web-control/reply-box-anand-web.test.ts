@@ -59,11 +59,12 @@ function loadChat(coarse: boolean, o: { dropIt?: boolean; dom?: Record<string, a
   const posts: Array<{ path: string; body: any }> = []
   const inputs: Record<string, { value: string; focus: () => void }> = {}
   const scrolls: number[] = []
+  const routes: Array<(r: unknown) => void> = []
   const W: Record<string, unknown> = {
     $: () => null, esc: (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'),
     toast: () => {}, autoGrow: () => {}, md: (s: unknown) => String(s), structureLensAnswer: (s: string) => s, skeletonRows: () => '',
     toDate: (s: string) => new Date(s), readStore: () => ({}), writeStore: () => {},
-    parseRoute: () => ({ pane: 'messages', args: ['cos'] }), go: () => {}, showAuth: () => {},
+    parseRoute: () => ({ pane: 'messages', args: ['cos'] }), go: () => {}, showAuth: () => {}, onRoute: (fn: (r: unknown) => void) => { routes.push(fn) },
     // An Ask is admitted and then waits (its answer is not what these tests read).
     api: (path: string, opts?: { method?: string; body?: unknown }) => { if (opts?.method === 'POST') posts.push({ path, body: opts.body }); return path === '/api/query-jobs' ? new Promise(() => {}) : Promise.resolve({}) },
   }
@@ -83,7 +84,8 @@ function loadChat(coarse: boolean, o: { dropIt?: boolean; dom?: Record<string, a
   const chat = W.cosChat as any
   chat._state.caps = { dropIt: o.dropIt ?? true, jobs: true, steer: false }
   const fire = (type: string, e: any) => (listeners[type] || []).forEach(fn => fn(e))
-  return { chat, kit: chat.attach, fire, document, posts, inputs, scrolls, W }
+  const route = (pane: string, args: string[]) => routes.forEach(fn => fn({ pane, args }))
+  return { chat, kit: chat.attach, fire, document, posts, inputs, scrolls, W, route }
 }
 const flush = () => new Promise(r => setTimeout(r, 0))
 /** A tap on an element the chat reads by its attributes (messages.js hands each [data-cos] tap to onClick). */
@@ -713,5 +715,29 @@ describe('QA review 3: the Drop explanation is where touch can see it', () => {
     expect(f.attrs.placeholder).toBe('Ask COS or drop a thought')
     const { line } = chatParts(loadChat(true).chat._chatSkeleton())
     expect(line, 'no extra row: the line holds the switch and the pickers only').not.toContain('not sent')
+  })
+})
+
+describe('QA review 4: leaving the COS thread puts the line back on Ask, also where the chat stays mounted', () => {
+  it('Drop chosen, Today tapped in the rail, back to the thread: Return asks', async () => {
+    const a = loadChat(true)
+    a.chat._chatSkeleton()
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    a.route('messages', ['cos', 'd1'])
+    expect(a.chat._state.sendAs, 'a route inside the thread keeps Drop').toBe('drop')
+    a.route('today', [])
+    expect(a.chat._state.sendAs).toBe('ask')
+    a.route('messages', ['cos'])
+    a.inputs['cos-input'] = { value: 'What is on today?', focus() {} }
+    const field = { classList: { contains: (c: string) => c === 'cc-input' }, closest: () => ({ getAttribute: () => 'chat' }), getAttribute: () => null }
+    a.chat.onKey({ target: field, key: 'Enter', preventDefault() {} })
+    await flush()
+    expect(a.posts.map(p => p.path), 'an ask, not a thought filed').toEqual(['/api/query-jobs'])
+  })
+  it('a numbered message is outside the thread too', () => {
+    const a = loadChat(true)
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    a.route('messages', ['m', '42'])
+    expect(a.chat._state.sendAs).toBe('ask')
   })
 })
