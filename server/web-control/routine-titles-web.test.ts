@@ -669,3 +669,53 @@ describe('slide 7 round two: a failed read never erases the rows, and is retried
     expect(reads()).toBe(1)
   })
 })
+
+describe('slide 7 round two: a run time that passed is read, whatever the page was doing or its clock says', () => {
+  afterEach(() => { vi.useRealTimers() })
+  const tick = async (n = 60) => { for (let i = 0; i < n; i++) await Promise.resolve() }
+  const DAY = (h: number, m = 0) => new Date(2026, 11, 4, h, m)
+  const failedAt7 = briefRun({ globalMsgNum: 8, day: '2026-12-04', firedAt: iso(DAY(7)), status: 'failed' })
+  function setup(start: Date) {
+    vi.useFakeTimers({ now: start, toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    let next = DAY(7), runs: unknown[] = []
+    const h = load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' },
+      '/api/routines': () => ({ protocolVersion: 1, routines: [{ id: 'morning-brief', name: 'Morning brief', enabled: true, nextRunAt: iso(next) }] }),
+      [BRIEF_RUNS]: () => ({ runs }), [SKILL_RUNS]: { runs: [] } }, { fake: true })
+    const reads = () => h.calls.filter(c => c.path === BRIEF_RUNS).length
+    return { h, reads, mac: (r: unknown[], n: Date) => { runs = r; next = n } }
+  }
+  it('off screen while the 07:00 run passed, back within 10 minutes of the last read: read at once', async () => {
+    const { h, reads, mac } = setup(DAY(6, 58))
+    h.RT._shown(true); h.chat._loadHistory(); await tick()
+    h.route('messages', ['m', '7'], false)
+    mac([failedAt7], new Date(2026, 11, 5, 7))
+    await vi.advanceTimersByTimeAsync(4 * 60000)              // 07:02: the last read is 4 minutes old, nothing owed yet
+    h.RT._shown(true); h.route('messages', ['cos'], true); await tick()
+    expect(reads(), 'the 07:00 run time passed since the last read').toBe(2)
+    expect(h.feed.innerHTML).toContain('Morning brief didn’t run')
+    h.setHidden(true); h.setHidden(false); await tick()
+    expect(reads(), 'and only once: the Mac now reports tomorrow').toBe(2)
+  })
+  it('a page clock 8 minutes ahead of the Mac: the run time is never dropped, read each minute until the Mac moves on, capped', async () => {
+    const { h, reads, mac } = setup(DAY(7, 6))                // the Mac's clock says 06:58 and still reports 07:00 as next
+    h.RT._shown(true); h.chat._loadHistory(); await tick()
+    expect(h.rtTimers(), 'not dropped (07:00 + 5 min is past on this clock)').toBe(1)
+    await vi.advanceTimersByTimeAsync(60000); await tick()
+    expect(reads()).toBe(2)
+    await vi.advanceTimersByTimeAsync(60000); await tick()
+    expect(reads()).toBe(3)
+    mac([failedAt7], new Date(2026, 11, 5, 7))                // the Mac passes 07:00: the brief failed, next is tomorrow
+    await vi.advanceTimersByTimeAsync(60000); await tick()
+    expect(reads()).toBe(4)
+    expect(h.feed.innerHTML).toContain('Morning brief didn’t run')
+    await vi.advanceTimersByTimeAsync(3600000); await tick()
+    expect(reads(), 'then only tomorrow’s read').toBe(4)
+  })
+  it('a Mac that keeps reporting a passed time is read at most 15 times for it', async () => {
+    const { h, reads } = setup(DAY(7, 30))
+    h.RT._shown(true); h.chat._loadHistory(); await tick()
+    await vi.advanceTimersByTimeAsync(3 * 3600000); await tick()
+    expect(reads()).toBe(15)
+    expect(h.rtTimers()).toBe(0)
+  })
+})

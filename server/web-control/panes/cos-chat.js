@@ -2581,7 +2581,7 @@
   // the Mac already keeps: the routines' own run records (GET /api/routines and their runs: status, times, the start of
   // the answer), matched to a message by its era and number. No model is called and no stored row is rewritten, so old
   // rows read the same way. A server without these routes, or a message no run names, is drawn as before.
-  var RT = { state: 'idle', at: 0, names: {}, enabled: {}, until: {}, nextRuns: [], runs: [], byKey: {}, running: {}, polls: 0, late: false, timer: null, timerAt: 0, sawAt: 0, shown: false, owed: false, owedAt: 0, loading: false, briefRuns: [], skillRuns: [], retries: 0, retryAt: 0 };
+  var RT = { state: 'idle', at: 0, names: {}, enabled: {}, until: {}, nextRuns: [], runs: [], byKey: {}, running: {}, polls: 0, late: false, timer: null, timerAt: 0, sawAt: 0, shown: false, owed: false, owedAt: 0, loading: false, briefRuns: [], skillRuns: [], retries: 0, retryAt: 0, dueReads: {} };
   var RT_RUNS = 30, RT_LINE_MAX = 120, RT_NAME_MAX = 60, RT_PREVIEW_CHARS = 120, RT_POLL_MS = 60000, RT_POLLS = 30;
   // A read older than RT_STALE_MS is made again when the thread is shown or the page is visible again; a routine's
   // scheduled run is read RT_AFTER_RUN_MS after its time (a brief takes minutes); a new note is read RT_SAW_MS on.
@@ -2772,6 +2772,11 @@
           if (isFinite(next)) nextRuns.push(next);
         });
         RT.names = names; RT.enabled = enabled; RT.until = until; RT.nextRuns = nextRuns;
+        // A next run time the Mac still reports after it passed on this page's clock (a clock ahead of the Mac's): one
+        // more read is counted against it (rtDue).
+        var dueReads = {}, now = Date.now();
+        nextRuns.forEach(function (t) { dueReads[t] = (RT.dueReads[t] || 0) + (t <= now ? 1 : 0); });
+        RT.dueReads = dueReads;
       }
       if (r[1]) RT.briefRuns = rtRunsFrom(r[1], 'morning-brief');
       if (r[2]) RT.skillRuns = rtRunsFrom(r[2], '');
@@ -2842,12 +2847,23 @@
     else if (going) RT.polls++;
     loadRoutines(true);
   }
+  // A run time the last good read reported as next (RT.nextRuns: the Mac's own times, each still to come on the Mac
+  // when it was read) that has passed since: read at once on show or wake, and soon after any read. /api/routines sends
+  // no "now" of the Mac's, so the other end is this page's clock (app.js keeps the Mac's offset for Sessions,
+  // sxServerTime, but does not hand it to panes). A page clock ahead of the Mac's reads early: the Mac then still reports
+  // the same time, and it is read again a minute later, at most RT_DUE_READS times for one time.
+  var RT_DUE_READS = 15;
+  function rtDueOk(t) { return (RT.dueReads[t] || 0) < RT_DUE_READS; }
+  function rtDue() { var now = Date.now(); return RT.nextRuns.some(function (t) { return t <= now && rtDueOk(t); }); }
   /** After a read: the next time to read, if any. */
   function rtNext() {
     if (RT.state !== 'ready') return;
     var now = Date.now(), at = Infinity;
     if (RT.runs.some(rtGoing)) at = RT.polls < RT_POLLS ? now + RT_POLL_MS : RT.late ? Infinity : now + RT_LATE_MS;
-    RT.nextRuns.forEach(function (t) { if (t + RT_AFTER_RUN_MS > now) at = Math.min(at, t + RT_AFTER_RUN_MS); });
+    RT.nextRuns.forEach(function (t) {
+      if (t + RT_AFTER_RUN_MS > now) at = Math.min(at, t + RT_AFTER_RUN_MS);
+      else if (rtDueOk(t)) at = Math.min(at, now + RT_POLL_MS);   // passed with no read after it: soon, never dropped
+    });
     if (RT.sawAt) at = Math.min(at, RT.sawAt);
     if (RT.retryAt > now) at = Math.min(at, RT.retryAt);
     rtSet(at);
@@ -2860,12 +2876,13 @@
     if (!RT.shown) { if (RT.timer) RT.owedAt = RT.owedAt ? Math.min(RT.owedAt, RT.timerAt) : RT.timerAt; rtClear(); return; }
     if (!was) rtWake();
   }
-  /** Shown again, or the page visible again: the read it owes, or one if the last is stale, else the next timer. */
+  /** Shown again, or the page visible again: a read if one is owed, a run time passed since the last read (rtDue), or
+   *  the last read is stale; else the next timer. */
   function rtWake() {
     if (!RT.shown || document.hidden || !timelineOn() || RT.loading) return;
     var owed = RT.owed || (RT.owedAt && RT.owedAt <= Date.now());
     RT.owedAt = 0;
-    if (owed || (RT.at && Date.now() - RT.at > RT_STALE_MS)) { RT.owed = false; loadRoutines(true); return; }
+    if (owed || rtDue() || (RT.at && Date.now() - RT.at > RT_STALE_MS)) { RT.owed = false; loadRoutines(true); return; }
     rtNext();
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden) rtWake(); });
