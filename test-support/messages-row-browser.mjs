@@ -1,6 +1,7 @@
 /** Messages reply box, Anand slides 3–6. Real WebKit serves local fixture responses only.
  * Checks native attachment selection, photo staging, single- and multi-line drafts, resizing, Ask/Drop routing and queued answers.
  * PLAYWRIGHT_MODULE points at an installed Playwright entry. QA_SOURCE selects a checkout or unpacked package.
+ * --keyboard-viewport checks the folded and split-screen keyboards against the measured Duo viewport.
  * QA_OUTPUT saves screenshots. --report collects failures for comparison with a baseline.
  */
 import assert from 'node:assert/strict';
@@ -35,7 +36,77 @@ const mime = { '.css': 'text/css', '.js': 'text/javascript', '.html': 'text/html
 const failures = [];
 function check(ok, what) { if (!ok) { failures.push(what); if (!reportOnly) assert.fail(what); } }
 
-async function run(size, height) {
+// The phone reported 380px visible at offset 407 at 85% page zoom. Safari can
+// retain the layout viewport or shrink innerHeight when its keyboard appears.
+function installKeyboardViewport({height, shrink}) {
+  window.testKeyboardOpen = false;
+  Object.defineProperties(visualViewport, {
+    height: { get: () => window.testKeyboardOpen ? 380 : height },
+    offsetTop: { get: () => window.testKeyboardOpen ? 407 : 0 },
+  });
+  Object.defineProperty(window, 'innerHeight', { get: () => window.testKeyboardOpen && shrink ? 380 : height });
+}
+function showKeyboard(open) {
+  window.testKeyboardOpen = open;
+  visualViewport.dispatchEvent(new Event('resize'));
+  visualViewport.dispatchEvent(new Event('scroll'));
+  window.dispatchEvent(new Event('resize'));
+}
+async function verifyKeyboard(page, form, size, options) {
+  if (options.fullscreen) await page.locator('#navbar').getByRole('button', {name:'Full screen', exact:true}).click();
+  const field = form.locator('textarea');
+  const tag = [size.width, options.fullscreen ? 'fullscreen' : 'normal', options.shrink ? 'shrunk' : 'retained'].join('-');
+  const draft = 'Please confirm that the draft stays above the keyboard as these notes grow. '.repeat(12);
+  await field.fill(draft);
+  const closedHeight = (await field.boundingBox()).height;
+  await field.focus();
+  await page.evaluate(showKeyboard, true);
+  await page.waitForFunction(() => document.documentElement.classList.contains('kb-chat'));
+  // On the folded reader the workspace owns scrolling. Read back while typing
+  // by moving the nearest answer to the top of the visible transcript area.
+  if (size.width < 600) await page.evaluate(() => {
+    const feed = document.querySelector('[data-cos-feed]'), workspace = document.querySelector('#workspace');
+    const x = feed.getBoundingClientRect().left + feed.clientWidth / 2;
+    const viewport = window.visualViewport;
+    let y = viewport.offsetTop;
+    while (y < viewport.offsetTop + viewport.height && !feed.contains(document.elementFromPoint(x, y))) y++;
+    const answers = [...feed.querySelectorAll('.cc-answer')];
+    const closest = answers.reduce((a, b) => Math.abs(a.getBoundingClientRect().top - y) < Math.abs(b.getBoundingClientRect().top - y) ? a : b);
+    workspace.scrollTop += Math.round(closest.getBoundingClientRect().top - y) - 2;
+  });
+  const measured = await form.evaluate(f => {
+    const top = visualViewport.offsetTop, bottom = top + visualViewport.height;
+    const hit = (el, rect) => el.contains(document.elementFromPoint((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2));
+    const inside = rect => rect.width > 0 && rect.height > 0 && rect.top >= top - 1 && rect.bottom <= bottom + 1;
+    const controls = {};
+    for (const [name, selector] of Object.entries({draft:'textarea', send:'[data-cos="ask"]',
+      ask:'[data-as="ask"]', drop:'[data-as="drop"]', model:'[data-cos-model]', effort:'[data-cos-effort]'})) {
+      const node = f.parentElement.querySelector(selector);
+      controls[name] = node && inside(node.getBoundingClientRect()) && hit(node, node.getBoundingClientRect());
+    }
+    const feed = document.querySelector('[data-cos-feed]'), feedRect = feed.getBoundingClientRect();
+    let visibleLines = 0;
+    for (const answer of feed.querySelectorAll('.cc-answer')) {
+      const range = document.createRange();
+      range.selectNodeContents(answer);
+      const lines = [...range.getClientRects()].filter(rect => inside(rect) && rect.top >= feedRect.top - 1 &&
+        rect.bottom <= feedRect.bottom + 1 && hit(answer, rect));
+      visibleLines = Math.max(visibleLines, new Set(lines.map(rect => Math.round(rect.top))).size);
+    }
+    return {controls, visibleLines, feedHeight:feedRect.height, fieldHeight:f.querySelector('textarea').getBoundingClientRect().height};
+  });
+  console.log(JSON.stringify({tag, closedHeight, ...measured}));
+  if (output) await page.screenshot({ path:path.join(output, 'keyboard-' + tag + '.png'), clip:{x:0, y:407, width:size.width, height:380} });
+  check(Object.values(measured.controls).every(Boolean), tag + ': draft, Send, Ask/Drop, model and effort are reachable');
+  check(measured.visibleLines >= 2, tag + ': two complete lines of an answer remain readable');
+  await field.blur();
+  await page.evaluate(showKeyboard, false);
+  await page.waitForFunction(() => !document.documentElement.classList.contains('kb-up'));
+  check(Math.abs((await field.boundingBox()).height - closedHeight) <= 1 && await field.inputValue() === draft,
+    tag + ': dismissing the keyboard restores the expanded field and preserves the entire draft');
+}
+
+async function run(size, height, keyboard) {
   const browser = await webkit.launch();
   try {
     const folded = size.width < 600;
@@ -46,6 +117,7 @@ async function run(size, height) {
       Object.defineProperty(window.visualViewport, 'scale', { get: () => 0.85 });   // the Duo's 85% page zoom
       try { localStorage.setItem('cos.chatDock.messages', h); } catch (_e) { /* storage is optional */ }
     }, height);
+    if (keyboard) await ctx.addInitScript(installKeyboardViewport, {height:size.height, shrink:keyboard.shrink});
     const page = await ctx.newPage();
     const errors = [], writes = [];
     page.setDefaultTimeout(6000);
@@ -79,6 +151,7 @@ async function run(size, height) {
     await handle.press(height === 'full' ? 'End' : 'Home');
     if (height === 'middle') await handle.press('ArrowUp');
     check(await form.getAttribute('data-chat-size') === height, 'Editor restored to '+height);
+    if (keyboard) return await verifyKeyboard(page, form, size, keyboard);
     if (size.width >= 860 && height === 'full') {
       await page.locator('#navbar').getByRole('button', {name:'Full screen',exact:true}).click();
       check(!(await page.locator('#msg-left').isVisible()), 'Full screen hides the inbox');
@@ -219,6 +292,16 @@ const sizes = [
   { width: 951, height: 539 },   // Comet, open
   { width: 951, height: 669 },
 ];
-for (const size of sizes) for (const h of ['middle', 'full']) await run(size, h);
-console.log(failures.length ? 'FAIL ' + failures.length + '\n' + failures.join('\n') : 'PASS messages row: ' + sizes.length * 2 + ' runs');
+let count = 0;
+if (process.argv.includes('--keyboard-viewport')) {
+  for (const size of [{width:548, height:797}, {width:1119, height:787}]) {
+    for (const fullscreen of (size.width >= 860 ? [false, true] : [false])) for (const shrink of [true, false]) {
+      await run(size, 'full', {fullscreen, shrink});
+      count++;
+    }
+  }
+} else {
+  for (const size of sizes) for (const h of ['middle', 'full']) { await run(size, h); count++; }
+}
+console.log(failures.length ? 'FAIL ' + failures.length + '\n' + failures.join('\n') : 'PASS messages row: ' + count + ' runs');
 process.exit(failures.length ? 2 : 0);

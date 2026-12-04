@@ -91,6 +91,12 @@ form.cc-composer.cmp-shell[data-chat-size='full'] .cc-entry > .cmp-field {
   /* The generic touch field has an important 44px minimum. Expand only on an explicit grip action. */
   min-height: clamp(44px, calc(var(--chat-dock-limit, 75dvh) - 72px), 8em) !important;
 }
+/* At 380px of visible height the expanded 8em field left only 20px for the split
+   conversation. Reserve at most one fifth for typing while the keyboard covers the page. */
+html.kb-up form.cc-composer.cc-kb[data-chat-size='full'] .cc-entry > .cmp-field {
+  --cc-keyboard-field: clamp(44px, calc(var(--vv-h, 100dvh) / 5), 8em);
+  min-height: var(--cc-keyboard-field) !important; max-height: var(--cc-keyboard-field);
+}
 form.cc-composer.cmp-shell > .cc-foot:empty { display: none; }
 @media (min-width: 860px) and (pointer: coarse) {
   html.focus .msg-right .cc-reply-dock { padding-inline-end: var(--safe-right); }
