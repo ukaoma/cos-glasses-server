@@ -273,6 +273,9 @@
     var due = !!(W.navActsDue && W.navActsDue(r));
     bar.classList.toggle('nav-name-only', nameOnly && !due);
     document.body.classList.toggle('nav-name-only', nameOnly && !due);
+    // Round four: a bar kept for actions is drawn at the height it will have once they draw (panes/cos-chat.css).
+    bar.classList.toggle('nav-acts-due', due);
+    document.body.classList.toggle('nav-acts-due', due);
     crumbs.innerHTML = nameOnly ? '' : (now.steps || []).map(function (s) {
       return '<li class="crumb dim"><a href="' + esc(s.hash) + '" data-trail-back="' + s.back + '">' + esc(s.label) + '</a></li>';
     }).join('') + '<li class="crumb current' + (detail ? ' detail' : '') + '" aria-current="page">' + esc(now.here) + '</li>';

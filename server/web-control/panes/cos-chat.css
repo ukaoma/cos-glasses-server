@@ -688,6 +688,12 @@ html.focus .cc-composer.chat-divider-dock[data-chat-size='full'] .cc-me { displa
     width: var(--chat-nav-hit); height: max(64px, var(--chat-nav-hit));
   }
   .navbar:has(.nav-chat-actions:not([hidden])) { height: calc(var(--chat-nav-hit) + var(--safe-top) + 5px); }
+  /* Round four (Codex: #/messages drew at y 62, then 65): a bar kept for actions before they draw (shell.js nav-acts-due)
+     already has that height, and the inbox its 8 px top; the bar's own height for pinned tops is the same row
+     (--chat-nav-hit + 5 px, 57 px at 100 percent), drawn or kept. */
+  .navbar.nav-acts-due { height: calc(var(--chat-nav-hit) + var(--safe-top) + 5px); }
+  body.has-navbar.nav-acts-due .workspace { --bar-h: calc(var(--chat-nav-hit) + 5px); --pin-top: calc(var(--chat-nav-hit) + 5px + var(--safe-top) + 18px); }
+  body.has-navbar:has(.navbar .nav-chat-actions:not([hidden])) .workspace { --bar-h: calc(var(--chat-nav-hit) + 5px); --pin-top: calc(var(--chat-nav-hit) + 5px + var(--safe-top) + 18px); }
   .nav-chat-actions:not([hidden]) { display: flex; align-items: center; gap: 8px; }
   .nav-chat-actions .nav-btn {
     height: var(--chat-nav-hit); min-width: var(--chat-nav-hit); padding-inline: 12px;
@@ -733,6 +739,7 @@ html.focus .cc-composer.chat-divider-dock[data-chat-size='full'] .cc-me { displa
   html.messages-inbox:not(.focus) .workspace:has(#pane-messages > .msg-split:not([data-show='all'])) {
     padding: 8px 8px 0 max(12px, var(--safe-left));
   }
+  html.messages-inbox:not(.focus) body.nav-acts-due .workspace { padding: 8px 8px 0 max(12px, var(--safe-left)); }   /* before the split draws */
   html.messages-inbox #pane-messages:has(> .msg-split:not([data-show='all'])) { max-width: none; }
   html.messages-inbox:not(.focus) .msg-split { height: 100%; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
   html.messages-inbox:not(.focus) .msg-left { height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
