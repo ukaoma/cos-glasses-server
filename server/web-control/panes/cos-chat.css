@@ -13,6 +13,10 @@
   .msg-split > .split-handle { display: flex; top: calc(56px + var(--safe-top, 0px)); height: calc(100dvh - 72px - var(--safe-top, 0px)); }
   /* The list column is narrower than the pane: its header's buttons go under the title instead of over it. */
   .msg-left .cx-hero .cx-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  /* Anand slide 18: the Refresh icon stays the last thing at the title row's trailing end; Copy handoff keeps its row. */
+  .msg-left .cx-hero .cx-actions:has(> .pg-refresh) { display: contents; }
+  .msg-left .cx-hero .cx-actions > .pg-refresh { grid-row: 1; grid-column: -2 / -1; align-self: center; justify-self: end; }
+  .msg-left .cx-hero .cx-actions:has(> .pg-refresh) > :not(.pg-refresh) { grid-column: 1 / -1; justify-self: start; }
   /* F1 (Miles 11/13 22:14): the hero's full bleed (control.css, the workspace gutter) is for a pane-wide header. In the
      list column it drew 40 px past both edges, to the rail and over the divider into the chat. Here it ends at the column. */
   .msg-left .cx-hero { margin-inline: 0; padding-inline: 0; }
@@ -45,6 +49,7 @@
 }
 @container message-list (max-width: 360px) {
   .msg-left .cx-hero { grid-template-columns: minmax(0, 1fr); padding-block: 8px; }
+  .msg-left .cx-hero:has(> .cx-actions > .pg-refresh) { grid-template-columns: minmax(0, 1fr) max-content; }   /* slide 18: the icon's column */
   .msg-left .cx-hero > .cx-glyph { display: none; }
   .msg-left .cx-title { font-size: 21px; }
 }

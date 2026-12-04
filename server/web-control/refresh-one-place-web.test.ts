@@ -203,6 +203,44 @@ describe('one icon at the header’s end; not drawn where the page is pulled', (
   })
 })
 
+// ── where the icon sits: the title row's trailing end ───────────────────────────────────────────────────────────────
+describe('the icon is the last thing at the trailing end of the header’s title row, wherever it is drawn', () => {
+  const block = (css: string, query: string) => slice(css, '@media ' + query + ' {', '\n}\n')
+  it('under 600 px with a mouse: Work’s icon leaves the second row beside Add task for the title row’s end (Codex, x111 at 450 px)', () => {
+    const narrow = block(CONTROL_CSS, '(max-width: 599px) and (hover: hover), (max-width: 599px) and (pointer: fine)')
+    expect(narrow).toContain('.cx-hero:has(> .cx-actions > .pg-refresh:not(.pg-said)) { grid-template-columns: auto minmax(0, 1fr) auto; }')
+    expect(narrow).toContain('.cx-actions:has(> .pg-refresh:not(.pg-said)) { display: contents; }')
+    expect(narrow).toContain('.cx-actions > .pg-refresh:not(.pg-said) { grid-row: 1; grid-column: -2 / -1; align-self: center; justify-self: end; }')
+    expect(narrow).toContain('.cx-actions:has(> .pg-refresh:not(.pg-said)) > :not(.pg-refresh) { grid-column: 1 / -1; justify-self: start; }')
+    // Work's header is exactly that case: its own button first, then the icon, in one actions box.
+    expect(read('panes/work.js')).toMatch(/'<div class="cx-actions"><button type="button" class="cx-btn quiet wk-add" data-wk="capture-toggle"[\s\S]*?<\/button>' \+\n\s*'<button type="button" class="cx-btn quiet wk-icon-btn pg-refresh" data-wk="refresh"/)
+    // The old rule moved the icon up only when it was alone, so Add task, Copy handoff, Memory settings and Dictionary
+    // headers kept it on the second row.
+    expect(CONTROL_CSS).not.toContain('.pg-refresh:only-child:not(.pg-said)) { grid-template-columns')
+  })
+  it('the narrow placement is for exactly the screens that draw the icon (not the pull’s), and the folded Duo keeps New task beside the title', () => {
+    const pull = /var PULL_MQ = '([^']+)'/.exec(APP)![1]
+    expect(pull).toBe('(max-width: 599px) and (pointer: coarse) and (hover: none)')
+    expect(block(CONTROL_CSS, pull)).not.toContain('grid-column')
+    expect(read('panes/work.css')).toContain('html.short-screen #pane-work .cx-hero > .cx-actions { grid-column: auto; align-self: start; }')
+  })
+  it('Messages’ list column from 860 px (its actions go under the title there) keeps the icon at the title row’s end too', () => {
+    const chat = read('panes/cos-chat.css')
+    expect(chat).toContain('.msg-left .cx-hero .cx-actions:has(> .pg-refresh) { display: contents; }')
+    expect(chat).toContain('.msg-left .cx-hero .cx-actions > .pg-refresh { grid-row: 1; grid-column: -2 / -1; align-self: center; justify-self: end; }')
+    expect(chat).toContain('.msg-left .cx-hero:has(> .cx-actions > .pg-refresh) { grid-template-columns: minmax(0, 1fr) max-content; }')
+  })
+  it('Speakers’ worded Refresh keeps its own row, at its trailing end; the Sessions list head ends in the icon on every line', () => {
+    expect(block(CONTROL_CSS, '(max-width: 599px)')).toContain('.cx-actions:has(> .pg-refresh.pg-said) { justify-content: flex-end; }')
+    const sx = read('panes/sessions.css')
+    expect(sx).toContain('.sx-lh-top { position: relative; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }')
+    expect(sx).toContain('.sx-lh-top > .sx-view-picker { margin-right: auto; }')
+    expect(sx).not.toContain('.sx-lh-top .sx-start-session { margin-left: auto; }')
+    const head = slice(INDEX, '<div class="sx-lh-top">', '<div class="sx-tools">')
+    expect(head.lastIndexOf('<button')).toBe(head.indexOf('<button type="button" class="cx-btn quiet pg-refresh sx-list-refresh"'))
+  })
+})
+
 // ── Settings: a row for the web app ─────────────────────────────────────────────────────────────────────────────────
 describe('Settings: the web app’s own row (slide 19)', () => {
   const SETTINGS = read('panes/settings.js')
