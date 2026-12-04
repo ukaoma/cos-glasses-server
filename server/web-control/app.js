@@ -12730,15 +12730,16 @@
   var PULL_SKIP = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .rail, dialog, [aria-modal="true"], .sheet-backdrop, .mm-backdrop, .ta-layer, .rm-view, .split-handle, .sx-handle, .mm-graph, canvas, [data-no-pull]';
   /** One pull, from where it started to where the finger is now. Pure. p: { x0, y0, x, y, scrolled (a scroller under the
    *  finger, or the page, was scrolled down when it started), lock ('' undecided, 'pull', 'off'), slop, threshold }.
-   *  Returns { lock, dist, ready, hold }: hold is "take this move from the browser" (its overscroll and its own pull). */
+   *  Returns { lock, dist, ready, hold }: hold is "take this move from the browser" (its overscroll and its own pull),
+   *  only once it is a pull. While undecided (inside the slop) nothing is cancelled: on iOS a cancelled first move can
+   *  block a sideways scroll for the whole gesture (the second review: a tab strip's first sample, dx 3, dy 4). */
   function pullDecide(p) {
     var off = { lock: 'off', dist: 0, ready: false, hold: false };
     if (!p || p.lock === 'off' || p.scrolled) return off;
     var dx = p.x - p.x0, dy = p.y - p.y0, lock = p.lock || '';
     if (!lock) {
-      if (dy <= 0 && Math.abs(dx) < p.slop && Math.abs(dy) < p.slop) return { lock: '', dist: 0, ready: false, hold: false };
+      if (Math.abs(dx) < p.slop && Math.abs(dy) < p.slop) return { lock: '', dist: 0, ready: false, hold: false };
       if (dy <= 0 || Math.abs(dx) > dy) return off;
-      if (dy < p.slop) return { lock: '', dist: 0, ready: false, hold: true };
       lock = 'pull';
     }
     var dist = Math.max(0, dy);
@@ -12757,6 +12758,15 @@
     for (var el = node; el && el.nodeType === 1; el = el.parentElement) if (el.scrollTop > 0) return true;
     var se = document.scrollingElement || document.documentElement;
     return !!(se && se.scrollTop > 0) || (window.scrollY || 0) > 0;
+  }
+  /** The finger is on something that scrolls sideways (a tab strip, a row of chips): its swipe is never a pull. */
+  function pullSideways(node) {
+    for (var el = node; el && el.nodeType === 1; el = el.parentElement) {
+      if (!(el.scrollWidth > el.clientWidth + 1)) continue;
+      var ox = ''; try { ox = String(window.getComputedStyle(el).overflowX || ''); } catch (_e) { ox = ''; }
+      if (ox === 'auto' || ox === 'scroll') return true;
+    }
+    return false;
   }
   function pullStill() { try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_e) { return false; } }
   /** The round arrow: follows the finger and turns (still under Reduce Motion), and turns while the page reads. */
@@ -12806,7 +12816,7 @@
       if (PULL.running || !e.touches || e.touches.length !== 1 || !pullOn() || modalLayer()) return;
       var t = e.target;
       if (t && t.closest && t.closest(PULL_SKIP)) return;
-      if (document.documentElement.classList.contains('focus') || pullScrolled(t)) return;
+      if (document.documentElement.classList.contains('focus') || pullScrolled(t) || pullSideways(t)) return;
       // Never while something is being typed (a field has focus, the keyboard is up): a refresh could redraw under it.
       var ae = document.activeElement; if (ae && ae.matches && ae.matches(PULL_EDIT)) return;
       var btn = pullTarget(); if (!btn) return;

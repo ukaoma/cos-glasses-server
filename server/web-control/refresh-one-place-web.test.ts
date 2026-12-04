@@ -29,9 +29,12 @@ describe('the pull rule (pure)', () => {
   it('a scroller under the finger, or the page, already scrolled down: never a pull, whatever the move', () => {
     expect(at(100, 400, { scrolled: true })).toEqual({ lock: 'off', dist: 0, ready: false, hold: false })
   })
-  it('inside the slop it waits; a first downward move is already taken from the browser', () => {
+  it('inside the slop it waits and cancels nothing, whichever way it leans (second review: a strip’s dx 3, dy 4)', () => {
+    // It used to take a first downward-leaning move from the browser before deciding; on iOS that can block a sideways
+    // scroll for the whole gesture. Now only a decided pull holds its moves.
     expect(at(103, 197)).toEqual({ lock: '', dist: 0, ready: false, hold: false })
-    expect(at(101, 205)).toEqual({ lock: '', dist: 0, ready: false, hold: true })
+    expect(at(101, 205)).toEqual({ lock: '', dist: 0, ready: false, hold: false })
+    expect(at(103, 204)).toEqual({ lock: '', dist: 0, ready: false, hold: false })
   })
   it('down past the slop is a pull; it is ready from the threshold on', () => {
     expect(at(104, 240)).toEqual({ lock: 'pull', dist: 40, ready: false, hold: true })
@@ -50,7 +53,7 @@ describe('the pull rule (pure)', () => {
 
 // ── the wiring, against a fake page ─────────────────────────────────────────────────────────────────────────────────
 type Fn = (e: any) => void
-function page(o: { mq?: boolean; still?: boolean; modal?: string; route?: string; scrolledAt?: number; pageY?: number; disabled?: boolean } = {}) {
+function page(o: { mq?: boolean; still?: boolean; modal?: string; route?: string; scrolledAt?: number; pageY?: number; disabled?: boolean; strip?: boolean } = {}) {
   const on: Record<string, Fn[]> = {}, opts: Record<string, any> = {}
   let clicks = 0
   const btn: any = { disabled: !!o.disabled, isConnected: true, getClientRects: () => [1], click: () => { clicks++ } }
@@ -58,7 +61,8 @@ function page(o: { mq?: boolean; still?: boolean; modal?: string; route?: string
   const pane: any = { classList: mk(), querySelectorAll: (sel: string) => (sel === '.pg-refresh' ? [btn] : []) }
   // A finger on a row inside a list inside the page: the list's scrollTop is o.scrolledAt (0 at its top).
   const root: any = { nodeType: 1, scrollTop: 0, parentElement: null, closest: () => null }
-  const list: any = { nodeType: 1, scrollTop: o.scrolledAt || 0, parentElement: root, closest: () => null }
+  // o.strip: the list scrolls sideways (a tab strip under 600 px): wider than its box, overflow-x auto.
+  const list: any = { nodeType: 1, scrollTop: o.scrolledAt || 0, parentElement: root, closest: () => null, scrollWidth: o.strip ? 640 : 300, clientWidth: 300, overflowX: o.strip ? 'auto' : 'visible' }
   const row: any = { nodeType: 1, scrollTop: 0, parentElement: list, closest: (sel: string) => (sel.includes('input') && row.isField ? row : null) }
   let ind: any = null
   const doc: any = {
@@ -68,7 +72,8 @@ function page(o: { mq?: boolean; still?: boolean; modal?: string; route?: string
     removeEventListener: (name: string, fn: Fn) => { on[name] = (on[name] || []).filter(f => f !== fn) },
     createElement: () => ({ classList: mk(), style: {} as Record<string, string>, setAttribute() {}, innerHTML: '' }),
   }
-  const win: any = { scrollY: o.pageY || 0, matchMedia: (q: string) => ({ matches: q.includes('reduced-motion') ? !!o.still : o.mq !== false }) }
+  const win: any = { scrollY: o.pageY || 0, matchMedia: (q: string) => ({ matches: q.includes('reduced-motion') ? !!o.still : o.mq !== false }),
+    getComputedStyle: (el: any) => ({ overflowX: el.overflowX || 'visible' }) }
   const timers: Function[] = []
   const api = new Function('document', 'window', '$', 'parseRoute', 'modalLayer', 'setTimeout', PULL_SRC + '\nreturn { hook: pullHook, PULL: PULL, MQ: PULL_MQ, target: pullTarget, scrolled: pullScrolled };')(
     doc, win, (id: string) => (id === 'pane-' + (o.route || 'work') ? pane : id === 'pull-ind' ? ind : null),
@@ -94,7 +99,8 @@ describe('the pull, wired (sliced from app.js)', () => {
     const p = page()
     const moves = p.pull(DOWN)
     expect(p.clicks()).toBe(1)
-    expect(moves.every(m => m.prevented)).toBe(true)
+    // The first move is inside the slop (undecided): the browser keeps it. Every move after the pull is decided is held.
+    expect(moves.map(m => m.prevented)).toEqual([false, true, true])
     expect(p.opts.touchmove).toEqual({ passive: false })
     expect(p.opts.touchstart).toEqual({ passive: true })
     // The non-passive move listener is on only while a pull could be starting; after the finger lifts it is off.
@@ -106,6 +112,19 @@ describe('the pull, wired (sliced from app.js)', () => {
     const short = page(); short.pull([[100, 120], [100, 150]]); expect(short.clicks()).toBe(0)
     const side = page(); const m = side.pull([[100, 120], [150, 130], [220, 140]]); expect(side.clicks()).toBe(0); expect(m.some(x => x.prevented)).toBe(false)
     const up = page(); up.pull([[100, 300], [100, 250], [100, 120]]); expect(up.clicks()).toBe(0)
+  })
+  it('a sideways strip (Speakers’ tabs under 600 px): its first sample dx 3, dy 4 is not cancelled, and it is never a pull', () => {
+    const strip = page({ strip: true })
+    const moves = strip.pull([[100, 120], [103, 124], [140, 128], [200, 200]])
+    expect(moves.map(m => m.prevented)).toEqual([false, false, false])
+    expect(strip.clicks()).toBe(0)
+    // Even a straight pull down that starts on the strip is left to the strip: no pull is armed there at all.
+    const down = page({ strip: true }); const dm = down.pull(DOWN)
+    expect([down.clicks(), dm.some(m => m.prevented), (down.on.touchmove || []).length]).toEqual([0, false, 0])
+    // Without the strip the same first sample is not cancelled either (undecided), then a downward pull is held.
+    const plain = page(); const m2 = plain.pull([[100, 120], [103, 124], [104, 200]])
+    expect(m2.map(m => m.prevented)).toEqual([false, true])
+    expect(plain.clicks()).toBe(1)
   })
   it('a list under the finger not at its top, or the page scrolled, is a scroll, never a pull', () => {
     const list = page({ scrolledAt: 40 }); list.pull(DOWN); expect(list.clicks()).toBe(0)
