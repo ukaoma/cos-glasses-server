@@ -1745,7 +1745,13 @@
     if (t && t.closest && (t.closest('[data-clip-menu]') === o.menu || t.closest('[data-clip-open]') === o.btn)) return;
     clipClose(false);
   }, true);
-  document.addEventListener('keydown', function (e) { if (CLIP.open && e.key === 'Escape') { e.preventDefault(); clipClose(true); } }, true);
+  // QA review 6: Escape closes the menu and nothing under it. The Ask sheet (app.js) and Today's sheet (today-actions.js)
+  // also close on Escape, Today's on this same document in the capture phase, registered after this one: so it stops here.
+  document.addEventListener('keydown', function (e) {
+    if (!CLIP.open || e.key !== 'Escape') return;
+    e.preventDefault(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); else if (e.stopPropagation) e.stopPropagation();
+    clipClose(true);
+  }, true);
   // Tab past the last choice leaves the menu: it closes behind the keyboard, as a tap outside does.
   document.addEventListener('focusin', function (e) {
     var o = CLIP.open, t = e.target; if (!o || !t || !t.closest) return;

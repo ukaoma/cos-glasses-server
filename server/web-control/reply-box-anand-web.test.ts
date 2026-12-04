@@ -762,3 +762,27 @@ describe('QA review 5: the clip menu follows the visual viewport while open', ()
     expect([(vvl.resize || []).length, (vvl.scroll || []).length], 'listeners gone once closed').toEqual([0, 0])
   })
 })
+
+describe('QA review 6: Escape in the clip menu closes only the menu', () => {
+  /** A document's keydown as the browser runs it: capture listeners in the order they were added, then bubble ones,
+   *  stopping where a listener stops it. The chat's listener is first: cos-chat.js loads at boot, today-actions.js later. */
+  function dispatch(listeners: Array<(e: any) => void>, key: string) {
+    let stopped = false, prevented = false
+    const e = { key, preventDefault: () => { prevented = true }, stopImmediatePropagation: () => { stopped = true }, stopPropagation: () => { stopped = true } }
+    for (const fn of listeners) { if (stopped) break; fn(e) }
+    return { stopped, prevented }
+  }
+  it('with the menu open in the Ask sheet, Escape closes the menu, hands focus to the clip, and the sheet stays open', () => {
+    const a = loadChat(true), d = clipDom()
+    let sheetOpen = true
+    const ask = (e: any) => { if (e.key === 'Escape' && sheetOpen) { e.preventDefault(); sheetOpen = false } }   // app.js closeAsk, today-actions close
+    a.fire('click', { target: d.btn, detail: 1 })
+    expect(d.menu.hidden).toBe(false)
+    const chatKeydown = (e: any) => a.fire('keydown', e)
+    const r = dispatch([chatKeydown, ask], 'Escape')
+    expect([d.menu.hidden, d.focused(), r.stopped, sheetOpen]).toEqual([true, 'clip', true, true])
+    // With the menu closed, the next Escape is the sheet's.
+    dispatch([chatKeydown, ask], 'Escape')
+    expect(sheetOpen).toBe(false)
+  })
+})
