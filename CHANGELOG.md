@@ -1,3 +1,7 @@
+## 7.0.122-rc.9 (private)
+
+Attach up to ten photos or files in one selection. In Sessions, use New session, show or hide the list, and enter or leave full screen, including from notifications. Messages keeps the reply box compact and leaves room to read the conversation with the keyboard open. This private update from 7.0.122-rc.7 retains Mac and G2 recording support.
+
 ## 7.0.122-rc.8 (private)
 
 Updates to actions in Sessions and the Messages composer. Includes the Mac and G2 recording pipeline from 7.0.122-rc.7.
