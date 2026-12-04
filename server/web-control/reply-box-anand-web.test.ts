@@ -9,6 +9,8 @@
  *    Ask | Drop and the model go on the line under it, so "Ask COS or drop a thought" fits on one line at 382 px.
  *  - slide 6 (Android Chrome phone): no scroll bar line in the field, the icons on one centre line, the clip's ring not
  *    cut off at the top, and the model and effort as one line under the box (slide 5), so no sheet.
+ *  - the lead's 382 px check (Codex, Comet 382x557 with the side rail): the field was 196 px, the hint did not fit and
+ *    the line wrapped to two rows. Now the hint is the short form where the whole one does not fit, and the line is one row.
  *  - slide 23 (the Ask box only): the Today Ask box is 44 px tall with an 8 px corner (was 52 and 14). Every other
  *    corner and button height is lane W-B's.
  * The chat runs for real against a small fake DOM (vm), and the clip's menu runs through its own document listeners.
@@ -50,7 +52,7 @@ function textWidth(text: string, px: number) {
 }
 
 type Listener = (e: any) => void
-function loadChat(coarse: boolean, o: { dropIt?: boolean; dom?: Record<string, any> } = {}) {
+function loadChat(coarse: boolean, o: { dropIt?: boolean; dom?: Record<string, any>; style?: Record<string, string>; canvas?: unknown } = {}) {
   const listeners: Record<string, Listener[]> = {}
   const posts: Array<{ path: string; body: any }> = []
   const inputs: Record<string, { value: string; focus: () => void }> = {}
@@ -69,9 +71,11 @@ function loadChat(coarse: boolean, o: { dropIt?: boolean; dom?: Record<string, a
     addEventListener: (t: string, fn: Listener) => { (listeners[t] ??= []).push(fn) },
     querySelectorAll: (s: string) => dom['all ' + s] || [], querySelector: (s: string) => dom[s] || null,
     getElementById: (id: string) => (inputs[id] ??= { value: '', focus() {} }),
-    activeElement: null as unknown, hidden: false, body: { scrollHeight: 0 }, scrollingElement: { scrollHeight: 2000 }, createElement: () => ({ setAttribute() {}, classList: { add() {} } }),
+    activeElement: null as unknown, hidden: false, body: { scrollHeight: 0 }, scrollingElement: { scrollHeight: 2000 },
+    createElement: (tag: string) => (tag === 'canvas' && o.canvas ? { getContext: () => o.canvas } : { setAttribute() {}, classList: { add() {} } }),
   }
-  const window = { COSWeb: W, matchMedia: media, scrollTo: (_x: number, y: number) => { scrolls.push(y) }, scrollY: 1240, innerWidth: 390, innerHeight: 760, localStorage: { getItem: () => null, setItem: () => {} }, navigator: { userAgent: 'test', maxTouchPoints: coarse ? 5 : 0 } }
+  const window = { COSWeb: W, matchMedia: media, scrollTo: (_x: number, y: number) => { scrolls.push(y) }, scrollY: 1240, innerWidth: 390, innerHeight: 760,
+    getComputedStyle: () => o.style || {}, localStorage: { getItem: () => null, setItem: () => {} }, navigator: { userAgent: 'test', maxTouchPoints: coarse ? 5 : 0 } }
   const ctx = vm.createContext({ window, document, navigator: window.navigator, setTimeout, clearTimeout, console, Date, JSON, Math, Promise, localStorage: window.localStorage, crypto: globalThis.crypto })
   vm.runInContext(CHAT, ctx)
   const chat = W.cosChat as any
@@ -272,7 +276,7 @@ describe('slide 4: Ask | Drop in words, on a line under the box', () => {
     expect([send.textContent, send.disabled]).toEqual(['Ask', false])
   })
   it('the line: a pill switch whose words take 44 px of tap, hidden with the box when the grip folds it or an Answer has the keyboard', () => {
-    expect(CMP).toContain('.cc-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; min-height: 44px;')
+    expect(CMP).toContain('.cc-line { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 44px;')
     expect(CMP).toContain(".cc-line:empty, .chat-divider-dock[data-chat-size='focus'] + .cc-line { display: none; }")
     expect(CMP).toContain('@media (min-width: 860px) { html.kb-rr .msg-right .cc-composer[data-cos-form="chat"] + .cc-line { display: none; } }')
     expect(CMP).toContain(".cc-mode-btn::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }")
@@ -307,7 +311,7 @@ describe('slide 5: only the clip and send stay in the box; Ask | Drop and the mo
     const { line } = chatParts(chat._chatSkeleton())
     expect(line.indexOf('data-cos="send-as"'), 'the switch first').toBeLessThan(line.indexOf('data-cos-model-slot'))
     expect(line).toContain('<span class="cc-picks" data-cos-model-slot title="Model and effort: Claude Sonnet, default">')
-    expect(line).toContain('<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="model" aria-hidden="true">Claude Sonnet</span><select class="cc-pick-sel" data-cos-model aria-label="Model for Ask">')
+    expect(line).toContain('<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="model" aria-hidden="true"><span class="cc-pick-brand">Claude </span>Sonnet</span><select class="cc-pick-sel" data-cos-model aria-label="Model for Ask">')
     expect(line).toContain('<span class="cc-pick-dot" aria-hidden="true">·</span>')
     expect(line).toContain('<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="effort" aria-hidden="true">Default effort</span><select class="cc-pick-sel" data-cos-effort aria-label="Effort for Ask">')
     expect(line).toContain('<svg class="icon cc-pick-chev" aria-hidden="true"><use href="#i-chev"/></svg>')
@@ -342,7 +346,7 @@ describe('slide 5: only the clip and send stay in the box; Ask | Drop and the mo
   })
   it('the keyboard help stays in the box\'s foot, shown with the reply expanded; the line\'s pickers are 44 px and 16 px type', () => {
     expect(CMP).toContain(":is(form, div).cmp-shell.cc-composer:not([data-chat-size='full']) > .cc-foot { display: none; }")
-    expect(CMP).toContain('.cc-pick { position: relative; display: inline-flex; align-items: center; min-width: 0; min-height: 44px; }')
+    expect(CMP).toContain('.cc-pick { position: relative; display: inline-flex; flex: none; align-items: center; min-width: 0; min-height: 44px; }')
     expect(CMP).toMatch(/\.cc-pick-sel \{ position: absolute; inset: 0;[^}]*opacity: 0; font-size: 16px;/)
     expect(CMP).toContain(':is(form, div).cmp-shell.cc-composer > .cmp-field { min-width: min(160px, calc(100% - 92px));')
   })
@@ -389,5 +393,66 @@ describe('slide 23: the Today Ask box is 44 px with an 8 px corner', () => {
     expect(all[0]).toMatch(/border-radius: 8px;/)
     for (const d of all.slice(1)) expect(d).not.toMatch(/height|border-radius/)
     expect(APP_CSS.match(/\.ask-bar[^{]*\{[^}]*(?:min-height: (?:46|52)px|border-radius: 14px)/g), 'the old 52, 46 and 14 are gone').toBeNull()
+  })
+})
+
+describe('the lead\'s 382 px check: the hint shows whole and the line under the box is one row', () => {
+  // Field and line widths per size, from Codex's WebKit run of this lane (the dock is the screen less 32 px of gutters,
+  // and 50 px more with the side rail): Comet 382x557 196 px (rail), 390x450 204 (rail), Home Screen 449x797 313.
+  // 390x844 has no rail (254); the folded Duo 450x640 has it (264).
+  const SIZES: Array<[string, number]> = [['382 rail', 196], ['390 rail', 204], ['390', 254], ['449', 313], ['450 rail', 264]]
+  const field = (width: number, placeholder: string) => {
+    const attrs: Record<string, string> = { placeholder, 'data-hint-long': 'Ask COS or drop a thought', 'data-hint-short': 'Ask or drop a thought' }
+    return { clientWidth: width, value: '', focus() {}, getAttribute: (k: string) => attrs[k] ?? null, setAttribute: (k: string, v: string) => { attrs[k] = v }, attrs }
+  }
+  const canvas = { font: '', measureText: (t: string) => ({ width: textWidth(t, Number(/(\d+(?:\.\d+)?)px/.exec(canvas.font)![1])) }) }
+  const style = { paddingLeft: '8px', paddingRight: '8px', fontStyle: 'normal', fontWeight: '400', fontSize: '16px', fontFamily: "'DM Sans', sans-serif" }
+  it('the box carries both forms of the hint; the short one is "Ask or drop a thought"', () => {
+    const { chat } = loadChat(true)
+    expect(chat._chatSkeleton()).toContain('placeholder="Ask COS or drop a thought" aria-label="Message to COS" data-hint-long="Ask COS or drop a thought" data-hint-short="Ask or drop a thought">')
+    expect(loadChat(true, { dropIt: false }).chat._chatSkeleton(), 'Ask only: one short hint, nothing to swap').not.toContain('data-hint-short')
+  })
+  for (const [name, width] of SIZES) {
+    it('at ' + name + ' (field ' + width + ' px) the hint the box shows fits on one line in it', () => {
+      const a = loadChat(true, { style, canvas })
+      const f = field(width, 'Ask COS or drop a thought')
+      a.inputs['cos-input'] = f
+      a.chat._fitHint()
+      const shown = f.attrs.placeholder!, room = width - 16
+      expect(textWidth(shown, 16) + 2, shown + ' in ' + room + ' px').toBeLessThanOrEqual(room)
+      // The whole hint wherever it fits: only the two rail sizes need the short form.
+      expect(shown).toBe(width - 16 >= textWidth('Ask COS or drop a thought', 16) + 2 ? 'Ask COS or drop a thought' : 'Ask or drop a thought')
+    })
+  }
+  it('at 382 px with the rail it is the short form, and it goes back to the whole hint when the box is wider', () => {
+    const a = loadChat(true, { style, canvas })
+    const f = field(196, 'Ask COS or drop a thought')
+    a.inputs['cos-input'] = f
+    a.chat._fitHint()
+    expect(f.attrs.placeholder).toBe('Ask or drop a thought')
+    f.clientWidth = 254; a.chat._fitHint()
+    expect(f.attrs.placeholder).toBe('Ask COS or drop a thought')
+    f.clientWidth = 0; a.chat._fitHint()
+    expect(f.attrs.placeholder, 'a hidden pane decides nothing').toBe('Ask COS or drop a thought')
+  })
+  it('the line is one row at 382 px: below 330 px it drops "Claude ", and the widest Claude pair still fits; text keeps its size', () => {
+    expect(CMP).toContain('.cc-line { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 44px; padding: 0 4px; container-type: inline-size; }')
+    expect(CMP).toContain('@container (max-width: 330px) { .cc-pick-brand { display: none; } }')
+    expect(CMP).toContain('.cc-pick:first-child { flex: 0 1 auto; }')
+    expect(CMP).toMatch(/\.cc-picks \{[^}]*min-width: 0;[^}]*overflow: hidden;[^}]*font: 500 13px\/1\.2 var\(--body\); \}/)
+    expect(CMP).toContain(".cc-mode-btn { position: relative; min-height: 28px; margin: 0; padding: 0 12px;")
+    // The row's own numbers: Ask | Drop (13 px words, 12 px padding each side, 1 px padding and border), 8 px gap, then the
+    // model, 6 px, the dot, 6 px, the effort, 6 px, the 14 px chevron. The line's content is its width less 8 px.
+    const mode = textWidth('Ask', 13) + textWidth('Drop', 13) + 4 * 12 + 4
+    const row = (model: string, effort: string) => mode + 8 + textWidth(model, 13) + 6 + textWidth('·', 13) + 6 + textWidth(effort, 13) + 6 + 14
+    const content = (dock: number) => dock - 8
+    const comet = content(300)
+    expect(comet, 'the 382 px line is under the 330 px switch').toBeLessThanOrEqual(330)
+    expect(row('Claude Opus', 'Default effort'), 'the long words did not fit at 382 px (they wrapped)').toBeGreaterThan(comet)
+    for (const m of ['Opus', 'Fable', 'Sonnet']) for (const e of ['Default effort', 'Extra high effort', 'Ultracode effort']) expect(row(m, e), m + ' · ' + e).toBeLessThanOrEqual(comet)
+    for (const dock of [358, 368, 417]) {
+      expect(content(dock), dock + ' px dock keeps "Claude "').toBeGreaterThan(330)
+      for (const m of ['Claude Opus', 'Claude Fable', 'Claude Sonnet']) expect(row(m, 'Default effort'), dock + ': ' + m).toBeLessThanOrEqual(content(dock))
+    }
   })
 })

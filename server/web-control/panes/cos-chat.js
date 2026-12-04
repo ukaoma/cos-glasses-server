@@ -326,13 +326,16 @@
     // Anand slides 5 and 6: one line under the box, "Claude Sonnet · Default effort", each half the native picker over
     // its own words (invisible, so a tap opens the phone's own list), so no sheet opens to choose.
     var picks = pickWords();
-    return '<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="model" aria-hidden="true">' + esc(picks.model) + '</span>' +
+    return '<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="model" aria-hidden="true">' + pickHtml(picks.model) + '</span>' +
         '<select class="cc-pick-sel" data-cos-model aria-label="Model for Ask">' + opts.join('') + '</select></span>' +
       '<span class="cc-pick-dot" aria-hidden="true">·</span>' +
       '<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="effort" aria-hidden="true">' + esc(picks.effort) + '</span>' +
         '<select class="cc-pick-sel" data-cos-effort aria-label="Effort for Ask">' + efforts.join('') + '</select></span>' +
       '<svg class="icon cc-pick-chev" aria-hidden="true"><use href="#i-chev"/></svg>';
   }
+  // At 382 px with the side rail the line is about 300 px: there the model says its name without "Claude " (composer.css
+  // .cc-pick-brand), so Ask | Drop, the model and the effort stay one row.
+  function pickHtml(text) { var m = /^(Claude )(.+)$/.exec(String(text)); return m ? '<span class="cc-pick-brand">' + esc(m[1]) + '</span>' + esc(m[2]) : esc(text); }
   // The line's words: the model chosen (or the one Default runs, when the Mac says), then the effort.
   function pickWords() {
     var m = C.model ? (C.models || []).filter(function (x) { return x.value === C.model; })[0] : null;
@@ -351,7 +354,7 @@
     var picks = pickWords();
     document.querySelectorAll('[data-cos-model-slot]').forEach(function (slot) { if (slot.setAttribute) slot.setAttribute('title', meLabel()); });
     document.querySelectorAll('[data-cos-pick]').forEach(function (el) {
-      var t = picks[el.getAttribute('data-cos-pick')] || ''; if (el.textContent !== t) el.textContent = t;
+      var h = pickHtml(picks[el.getAttribute('data-cos-pick')] || ''); if (el.innerHTML !== h) el.innerHTML = h;
     });
   }
   function paintModelMenu() {
@@ -390,7 +393,8 @@
     var hint = keyboardFirst() ? (drop ? 'Return sends. Option-Return drops. Shift-Return starts a new line.' : 'Return asks. Shift-Return starts a new line.') : '';
     return '<form class="cc-composer cmp-shell" data-cos-form="' + esc(k.name) + '" autocomplete="off">' +
       '<div class="cc-chips hidden" data-cos-chips></div>' +
-      '<textarea class="field cc-input cmp-field" id="' + esc(k.inputId) + '" rows="1" maxlength="2000" placeholder="' + esc(o.placeholder) + '" aria-label="' + esc(o.label) + '"></textarea>' +
+      '<textarea class="field cc-input cmp-field" id="' + esc(k.inputId) + '" rows="1" maxlength="2000" placeholder="' + esc(o.placeholder) + '" aria-label="' + esc(o.label) + '"' +
+        (o.short ? ' data-hint-long="' + esc(o.placeholder) + '" data-hint-short="' + esc(o.short) + '"' : '') + '></textarea>' +
       // Anand slide 5: only the clip (its menu holds the camera, slide 3) and the one round send stay in the box. Ask |
       // Drop and Model and Effort are the line under it (lineHtml), so the words keep the row; no tune icon and no sheet.
       // There is no mic: iOS's own keyboard dictation is the one Miles uses (Dec 2 call), and a page cannot start it.
@@ -423,6 +427,31 @@
   }
   // The round button and Return: the chat sends as the line says; every other box asks (a reply has no Drop).
   function sendNow(k) { return k === CHAT && sendAsDrop() ? doDrop() : doAsk(k); }
+  // The lead's 382 px check (Comet 382x557, the side rail on): the field is 196 px and the whole hint needs 201 of its
+  // 180. Where it does not fit on one line, the box says the short form (the house rule, app.js sxPlaceholderFit),
+  // measured with the field's own font and width, again when the width changes and once the fonts are in.
+  var FIT = { ctx: null };
+  function hintFits(field, text) {
+    try {
+      var cs = window.getComputedStyle(field);
+      var room = field.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      if (!(room > 0)) return null;   // not laid out yet (a hidden pane): decided when it is
+      var c = FIT.ctx || (FIT.ctx = document.createElement('canvas').getContext('2d'));
+      if (!c) return null;
+      c.font = [cs.fontStyle, cs.fontWeight, cs.fontSize, cs.fontFamily].join(' ');
+      return c.measureText(text).width + 2 <= room;
+    } catch (_e) { return null; }
+  }
+  function fitHint() {
+    var f = inputOf(CHAT); if (!f || !f.getAttribute) return;
+    var long = f.getAttribute('data-hint-long'), short = f.getAttribute('data-hint-short');
+    if (!long || !short) return;
+    var fits = hintFits(f, long); if (fits === null) return;
+    var ph = fits ? long : short;
+    if (f.getAttribute('placeholder') !== ph) f.setAttribute('placeholder', ph);
+  }
+  if (window.addEventListener) window.addEventListener('resize', fitHint);
+  if (document.fonts && document.fonts.ready && document.fonts.ready.then) document.fonts.ready.then(fitHint, function () {});
   // After the HTML is in the page: the words, the chips and the buttons as the composer holds them.
   function hydrate(k) {
     var input = inputOf(k);
@@ -446,7 +475,7 @@
       '<div class="cc-feed' + (historyOn() ? ' cc-history' : '') + '" data-cos-feed aria-live="polite"></div>' +
       '<div class="cc-reply-dock"><div class="cc-latest-row"><button type="button" class="link-btn cc-latest" data-cos="latest">Jump to latest</button></div>' +
       // Slide 5: with the clip and send alone in the row the whole hint fits on one line (201 px of 230 at 382 px).
-      composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Ask COS or drop a thought' : 'Ask COS', label: 'Message to COS' }) + '</div>' +
+      composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Ask COS or drop a thought' : 'Ask COS', short: drop ? 'Ask or drop a thought' : '', label: 'Message to COS' }) + '</div>' +
       '</section>';
   }
   function mount(host, visible) {
@@ -460,6 +489,7 @@
       if (P) paintPrep(true);
     }
     if (!visible) { stopFollowing(); return; }
+    fitHint();
     var feed = host.querySelector('[data-cos-feed]');
     if (W.chatDivider) W.chatDivider.mount(formOf(CHAT), {
       key: 'messages', label: 'Message reply area',
@@ -4149,7 +4179,7 @@
     prepInstance: function () { return PREP_INST; }, notePrepInstance: function (id) { if (typeof id === 'string' && id) PREP_INST = id; },
     _prep: function () { return P; }, _openPrep: openPrep, _prepHtml: function () { return P ? prepPanelHtml(P) : ''; }, _addPrepFiles: addPrepFiles,
     _runPrep: function () { runPrep(P); }, _sha256Js: sha256Js, _closePrep: closePrep, _onPrepInput: onPrepInput, _savePrepSteer: function () { return P ? savePrepSteer(P) : null; },
-    _errorLine: errorLine, _askAgain: askAgain, _askHtml: askHtml, _paintFeed: paintFeed, _paintAsk: paintAsk, _poll: poll, _finished: finished, _stepsHtml: stepsHtml, _relayHtml: relayHtml, _scrubPaths: scrubPaths, _settle: settleAfterKeyboard, _dockWide: dockWide, _revealComposer: revealComposer, _markKeyboard: markKeyboard, _refreshDefault: refreshDefault, _defaultLabel: defaultLabel, _modelMenuHtml: modelMenuHtml,
+    _errorLine: errorLine, _askAgain: askAgain, _askHtml: askHtml, _paintFeed: paintFeed, _paintAsk: paintAsk, _poll: poll, _finished: finished, _stepsHtml: stepsHtml, _relayHtml: relayHtml, _scrubPaths: scrubPaths, _settle: settleAfterKeyboard, _fitHint: fitHint, _dockWide: dockWide, _revealComposer: revealComposer, _markKeyboard: markKeyboard, _refreshDefault: refreshDefault, _defaultLabel: defaultLabel, _modelMenuHtml: modelMenuHtml,
     _state: C, _rrGroups: rrGroups, _rrHtml: rrHtml, _rrAnswer: rrAnswer, _rrAnswerClose: rrAnswerClose, _rrAnswerSend: rrAnswerSend, _rrGate: rrGate, _rrView: RR_VIEW, _rrPhoneOpts: rrPhoneOpts, _takePhoneReturn: takePhoneReturn, _syncMenus: syncMenus, _composer: composer, _classify: classify, _modelsFrom: modelsFrom, _addFiles: addFiles, _itemHtml: itemHtml, _setCaps: setCaps, _threadLine: threadLine, _postTurn: postTurn,
     _loadHistory: loadHistory, _loadOlder: loadOlder, _loadNewer: loadNewer, _histHtml: histHtml, _dayLabel: dayLabel, _onHistScroll: onHistScroll, _paintFeed: paintFeed, _chatSkeleton: chatSkeleton, _historyOn: historyOn,
     _threadOnlyOn: threadOnlyOn, _submitAsk: submitAsk, _reattach: reattach, _retryEntry: retryEntry, _loadThread: loadThread,

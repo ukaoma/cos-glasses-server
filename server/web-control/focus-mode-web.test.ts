@@ -176,11 +176,12 @@ describe('Model and Effort: one line under the box (Anand slide 5; the 7.0.53 fo
     const line = (o: Parameters<typeof chat>[0]) => {
       const h = chat(o)
       const slot = { attrs: {} as Record<string, string>, setAttribute(k: string, v: string) { this.attrs[k] = v } }
-      const pick = (which: string) => ({ textContent: '', getAttribute: (k: string) => (k === 'data-cos-pick' ? which : null) })
+      const pick = (which: string) => ({ innerHTML: '', getAttribute: (k: string) => (k === 'data-cos-pick' ? which : null) })
       const picks = [pick('model'), pick('effort')]
       h.els.slot = slot; h.els.picks = picks
       h.c._syncMenus()
-      return [slot.attrs.title, picks.map(p => p.textContent).join(' · ')]
+      // The model's "Claude " is its own span (it goes below 330 px of line, the 382 px fix); the words read the same.
+      return [slot.attrs.title, picks.map(p => p.innerHTML.replace(/<[^>]+>/g, '')).join(' · ')]
     }
     const models = [{ value: 'opus', label: 'Opus 5.5', available: true }]
     expect(line({ models })).toEqual(['Model and effort: default', 'Default model · Default effort'])
