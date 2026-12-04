@@ -11,6 +11,10 @@
   var W = window.COSWeb;
   // QA review: the Refresh instruction in this device's words (app.js refreshHintWords: "Pull down to ..." where the page is pulled).
   function rw(rest, mid) { if (W.refreshHintWords) return W.refreshHintWords(rest, mid); var o = 'Refresh' + (rest ? ' ' + rest : ''); return mid ? 'r' + o.slice(1) : o; }
+  // Round two: a Refresh instruction saved into state (an error kept until the next read) is stored as a marker and put
+  // in this device's words when drawn (rwNow), so a fold or unfold after the error shows the new device's words.
+  function rwLater(rest, mid) { return '\u0001' + (mid ? '1' : '0') + (rest || '') + '\u0001'; }
+  function rwNow(text) { return String(text || '').replace(/\u0001([01])([^\u0001]*)\u0001/g, function (_m, mid, rest) { return rw(rest, mid === '1'); }); }
   var $ = W.$, esc = W.esc, api = W.api;
   var pane = $('pane-work');
 
@@ -503,7 +507,7 @@
       S.caps = (d && d.capabilities) || {};
       S.complete = !!(d && d.complete === true);
       S.boardError = '';
-    }, function (err) { S.boardError = err.message || 'Work board is unavailable. ' + rw('before trying again') + '.'; S.complete = false; if (!S.tasks) S.tasks = []; });
+    }, function (err) { S.boardError = err.message || 'Work board is unavailable. ' + rwLater('before trying again') + '.'; S.complete = false; if (!S.tasks) S.tasks = []; });
     var domains = S.domains ? Promise.resolve() : soft(api('/api/domains')).then(function (d) { S.domains = (d && Array.isArray(d.domains)) ? d.domains : []; });
     // Live session state only refines the status words, so the board never waits for it.
     loadSessions().then(function () { ITEMS = null; if (!S.loading) backgroundPaint(); });
@@ -822,7 +826,7 @@
     }
     var notes = '';
     if (S.tasks && !(S.caps.version === 1 && S.caps.writable === true)) notes += '<p class="wk-muted wk-pad-x">Board is read-only. Stage changes and meeting links need the connected Work service.</p>';
-    if (S.boardError) notes += '<div class="cx-notice warn">' + esc(S.boardError) + '</div>';
+    if (S.boardError) notes += '<div class="cx-notice warn">' + esc(rwNow(S.boardError)) + '</div>';
     var mentionedAll = items().filter(function (it) { return inView(it, S.scope, S.domain) && it.stage === 'mentioned'; });
     var mentioned = kept(mentionedAll, res);
     var mlimit = S.mentionedAll ? mentioned.length : 30;
@@ -1126,7 +1130,7 @@
       var req = r.request, done = ['sent', 'refused', 'unresolved', 'unconfirmed', 'expired'].indexOf(req.state) >= 0;
       return '<div class="wk-handoff" data-tone="' + (req.state === 'sent' ? 'green' : req.state === 'refused' || req.state === 'expired' ? 'danger' : 'accent') + '"><p class="wk-state">' +
         esc(requestLine(req)) + '</p>' + (req.reason ? '<p class="wk-small">' + esc(req.reason) + '</p>' : '') +
-        (r.pollStopped ? '<p class="wk-small wk-muted">' + esc(r.pollStopped) + '</p>' : done ? '' : '<p class="wk-fine">This page checks every few seconds.</p>') +
+        (r.pollStopped ? '<p class="wk-small wk-muted">' + esc(rwNow(r.pollStopped)) + '</p>' : done ? '' : '<p class="wk-fine">This page checks every few seconds.</p>') +
         (done || r.pollStopped ? '<div class="wk-row"><button type="button" class="wk-text-btn" data-wk="reply-reset" data-id="' + esc(it.id) + '">Dismiss</button></div>' : '') + '</div>';
     }
     if (!r.open) return '<button type="button" class="cx-btn quiet" data-wk="reply-open" data-id="' + esc(it.id) + '">Not done yet</button>';
@@ -1173,7 +1177,7 @@
         if (W.parseRoute().pane === 'work') pollHandoff(h, onUpdate);   // an answer that lands after leave() does not re-arm
       }, function (err) {
         h.fails = (h.fails || 0) + 1;
-        if ((err && err.status === 401) || h.fails >= 4) { h.pollStopped = 'Stopped checking: COS on your Mac did not answer. ' + rw('to check again') + '.'; onUpdate(); return; }
+        if ((err && err.status === 401) || h.fails >= 4) { h.pollStopped = 'Stopped checking: COS on your Mac did not answer. ' + rwLater('to check again') + '.'; onUpdate(); return; }
         if (W.parseRoute().pane === 'work') pollHandoff(h, onUpdate);
       });
     }, 3000);

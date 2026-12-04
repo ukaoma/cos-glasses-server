@@ -11,6 +11,10 @@
   var W = window.COSWeb;
   // QA review: the Refresh instruction in this device's words (app.js refreshHintWords: "Pull down to ..." where the page is pulled).
   function rw(rest, mid) { if (W.refreshHintWords) return W.refreshHintWords(rest, mid); var o = 'Refresh' + (rest ? ' ' + rest : ''); return mid ? 'r' + o.slice(1) : o; }
+  // Round two: a Refresh instruction saved into state (an error kept until the next read) is stored as a marker and put
+  // in this device's words when drawn (rwNow), so a fold or unfold after the error shows the new device's words.
+  function rwLater(rest, mid) { return '\u0001' + (mid ? '1' : '0') + (rest || '') + '\u0001'; }
+  function rwNow(text) { return String(text || '').replace(/\u0001([01])([^\u0001]*)\u0001/g, function (_m, mid, rest) { return rw(rest, mid === '1'); }); }
   var $ = W.$, esc = W.esc, api = W.api;
   var pane = $('pane-settings');
   var S = { data: null, state: 'idle', refreshing: false, refreshAt: 0, loadedAt: 0, failedAt: 0 };
@@ -219,7 +223,7 @@
       });
     }).catch(function () {
       if (!current()) return;
-      PUSH.reading = false; PUSH.error = 'Phone pings could not be checked. ' + rw('to try again') + '.'; render();
+      PUSH.reading = false; PUSH.error = 'Phone pings could not be checked. ' + rwLater('to try again') + '.'; render();
     });
   }
   function pushBody() {
@@ -241,7 +245,7 @@
       rows += row(d.label, 'Added ' + String(d.addedAt || '').slice(0, 10) + (current && current.id === d.id ? ' · This phone' : ''),
         '<button type="button" class="btn cx-push-action" data-set="push-remove" data-device="' + esc(d.id) + '"' + (PUSH.busy ? ' disabled' : '') + '>Remove</button>');
     });
-    if (PUSH.error) rows += '<p role="status" class="cx-set-blurb">' + esc(PUSH.error) + '</p>';
+    if (PUSH.error) rows += '<p role="status" class="cx-set-blurb">' + esc(rwNow(PUSH.error)) + '</p>';
     return group('Phone pings', 'The Mac sends encrypted notifications through Apple. Apple sees delivery timing, not the words. The Mac must be awake and online.', rows);
   }
   function pushFinish() { ++PUSH.generation; PUSH.busy = false; PUSH.reading = false; render(); }
@@ -257,7 +261,7 @@
         if (!ok) throw new Error('unsubscribe');
         PUSH.subscription = null;
       }, function () { throw new Error('unsubscribe'); });
-    }).then(function () { PUSH.error = 'Device removed. COS will send no more pings to it.'; pushFinish(); }, function () { PUSH.error = 'Delivery has stopped if the device was removed. ' + rw('to check and finish turning off this phone') + '.'; pushFinish(); });
+    }).then(function () { PUSH.error = 'Device removed. COS will send no more pings to it.'; pushFinish(); }, function () { PUSH.error = 'Delivery has stopped if the device was removed. ' + rwLater('to check and finish turning off this phone') + '.'; pushFinish(); });
   }
   function pushClick(act, button) {
     if (!pushOn() || PUSH.busy || !PUSH.known) return;

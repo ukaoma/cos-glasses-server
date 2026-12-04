@@ -6,6 +6,10 @@
   var W = window.COSWeb;
   // QA review: the Refresh instruction in this device's words (app.js refreshHintWords: "Pull down to ..." where the page is pulled).
   function rw(rest, mid) { if (W.refreshHintWords) return W.refreshHintWords(rest, mid); var o = 'Refresh' + (rest ? ' ' + rest : ''); return mid ? 'r' + o.slice(1) : o; }
+  // Round two: a Refresh instruction saved into state (an error kept until the next read) is stored as a marker and put
+  // in this device's words when drawn (rwNow), so a fold or unfold after the error shows the new device's words.
+  function rwLater(rest, mid) { return '\u0001' + (mid ? '1' : '0') + (rest || '') + '\u0001'; }
+  function rwNow(text) { return String(text || '').replace(/\u0001([01])([^\u0001]*)\u0001/g, function (_m, mid, rest) { return rw(rest, mid === '1'); }); }
   var esc = W.esc, api = W.api;
   var KEY = 'cos.usage.planOpen';
   var COMPANION_KEY = 'cos.usage.showInSessions';
@@ -157,7 +161,7 @@
   function headHtml() {
     var p = S.pane, lead = '', fresh = '';
     if (S.loading) lead = '<span class="up-quietw">Reading…</span>';
-    else if (!p) lead = '<span class="up-warn">' + esc(S.error || 'Plan use was not read.') + '</span>';
+    else if (!p) lead = '<span class="up-warn">' + esc(rwNow(S.error) || 'Plan use was not read.') + '</span>';
     else {
       var top = current(p.closest && p.lines.filter(function (l) { return l.provider === p.closest; })[0], Date.now());
       lead = (top ? '<span class="up-seg">' + who(top) + ruler(top, false) + '<span class="up-what ' + wordsClass(top) + '"><span class="up-what-l">' + esc(top.shortLong) + '</span><span class="up-what-s">' + esc(top.short) + '</span></span></span>' : '') +
@@ -168,7 +172,7 @@
       '<span class="up-chev" aria-hidden="true">›</span>Compare plans</button>' + '<span class="up-lead">' + lead + '</span>' +
       // Anand slide 18: no Refresh of its own; the Usage header's one icon (or a pull) reads usage and plans (read(true)).
       '<span class="up-fresh">' + fresh + '</span></div>' +
-      (S.error && p && !S.loading ? '<p class="up-status up-warn" role="status">' + esc(S.error) + ' Showing previous readings.</p>' : '');
+      (S.error && p && !S.loading ? '<p class="up-status up-warn" role="status">' + esc(rwNow(S.error)) + ' Showing previous readings.</p>' : '');
   }
   function projected(line) {
     var f = line.state === 'fresh' && line.estimate && line.estimate.forecast;
@@ -241,7 +245,7 @@
         (S.loading || !Number.isFinite(l.usedPct) ? '' : l.usedPct + '% used ') + '›</span></span>' +
         (S.loading ? '' : ruler(l, true)) + '<span class="up-status">' + (S.loading ? 'Reading…' : esc(status)) + '</span></button></div>';
     }).join('');
-    if (!lines.length) rows = '<p class="up-muted" role="status">' + esc(S.loading ? 'Reading…' : S.error || 'No plan readings yet.') + '</p>';
+    if (!lines.length) rows = '<p class="up-muted" role="status">' + esc(S.loading ? 'Reading…' : rwNow(S.error) || 'No plan readings yet.') + '</p>';
     return '<div class="up-rows' + (chosen ? ' up-selected' : '') + '" id="usage-plan-rows"><div class="up-plans">' + rows +
       '<div class="up-est">' + (lines.some(function (l) { return projected(l); }) && !S.loading ?
         '<span class="up-key"></span> Used · <span class="up-key striped"></span> Expected use · Unfilled: room at reset' : '') + '</div></div>' +
@@ -433,7 +437,7 @@
     return api('/api/usage/plan' + (refresh ? '?refresh=1' : background ? BACKGROUND : ''), { timeoutMs: 40000 }).then(function (d) {
       if (d && Array.isArray(d.lines)) { S.pane = d; S.error = ''; }
       else S.error = 'Plan use was not read.';
-    }, function () { S.error = 'Plan use could not be read. ' + rw('to try again') + '.'; })
+    }, function () { S.error = 'Plan use could not be read. ' + rwLater('to try again') + '.'; })
       .then(function () {
         S.loading = false;
         if (S.error && (S.pane || passive)) {

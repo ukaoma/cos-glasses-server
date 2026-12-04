@@ -84,6 +84,33 @@ describe('the routed lines change with it (three of them, run from their panes)'
   })
 })
 
+describe('round two: a Refresh instruction saved into state is put in words when drawn, so a fold after the error changes it', () => {
+  const kit = (f: string) => {
+    const src = read('panes/' + f + '.js')
+    const lines = ['  function rw(', '  function rwLater(', '  function rwNow('].map(m => { const i = src.indexOf(m); expect(i, f + m).toBeGreaterThan(0); return src.slice(i, src.indexOf('\n', i)) })
+    let pulls = true
+    const W = { refreshHintWords: (rest?: string, mid?: boolean) => { const o = pulls ? (rest && /^(to|for) /.test(rest) ? 'Pull down ' + rest : 'Pull down to refresh' + (rest ? ' ' + rest : '')) : 'Refresh' + (rest ? ' ' + rest : ''); return mid ? o[0]!.toLowerCase() + o.slice(1) : o } }
+    const api = new Function('W', lines.join('\n') + '\nreturn { later: rwLater, now: rwNow };')(W)
+    return { ...api, src, fold: (p: boolean) => { pulls = p } }
+  }
+  it('Settings’ phone pings, Usage’s plan read and Work’s board and handoff: saved as a marker, drawn in this device’s words', () => {
+    for (const [f, saves, draws] of [
+      ['settings', ["PUSH.error = 'Phone pings could not be checked. ' + rwLater('to try again') + '.'", "PUSH.error = 'Delivery has stopped if the device was removed. ' + rwLater("], ['esc(rwNow(PUSH.error))']],
+      ['plan-ruler', ["S.error = 'Plan use could not be read. ' + rwLater('to try again') + '.'"], ["esc(rwNow(S.error) || 'Plan use was not read.')", 'esc(rwNow(S.error)) + \' Showing previous readings.', "rwNow(S.error) || 'No plan readings yet.'"]],
+      ['work', ["S.boardError = err.message || 'Work board is unavailable. ' + rwLater('before trying again') + '.'", "h.pollStopped = 'Stopped checking: COS on your Mac did not answer. ' + rwLater('to check again') + '.'"], ['esc(rwNow(S.boardError))', 'esc(rwNow(r.pollStopped))']],
+    ] as const) {
+      const k = kit(f)
+      for (const s of saves) expect(k.src, f + ': ' + s).toContain(s)
+      for (const s of draws) expect(k.src, f + ': ' + s).toContain(s)
+      const saved = 'Plan use could not be read. ' + k.later('to try again') + '.'
+      k.fold(true); expect(k.now(saved)).toBe('Plan use could not be read. Pull down to try again.')
+      k.fold(false); expect(k.now(saved)).toBe('Plan use could not be read. Refresh to try again.')   // unfolded after the error
+      expect(k.now('Plain words, no marker.')).toBe('Plain words, no marker.')
+      expect(k.now('')).toBe('')
+    }
+  })
+})
+
 describe('Today’s one-time cue: “Pull down to refresh”, until the first pull on this device', () => {
   it('shows where the page is pulled and nothing has been pulled yet; never on a desk', () => {
     const a = app(true); a.cueSync(); expect(a.cue.hidden).toBe(false)
