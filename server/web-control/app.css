@@ -914,7 +914,7 @@ html.nav-back-off #nav-back { display: none; }
     order: 2; flex: none; width: calc(var(--rail-w) + var(--safe-right)); box-sizing: border-box;
     display: flex; flex-direction: column; align-items: center; gap: 0;
     position: sticky; top: 0; height: 100dvh; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
-    padding: calc(var(--safe-top) + 4px) var(--safe-right) calc(var(--safe-bottom) + 6px) 0;
+    padding: calc(var(--safe-top) + 2px) var(--safe-right) calc(var(--safe-bottom) + 2px) 0;
     background: var(--rail); border-left: 1px solid var(--rail-border);
   }
   html.short-screen.sx-frame .rail { position: static; height: auto; min-height: 0; }
@@ -952,9 +952,12 @@ html.nav-back-off #nav-back { display: none; }
   html.short-screen .rail-back:active { background: var(--rail-border); }
   /* 7.0.110 item 1B: one continuous rail. The open pane's actions sit under a rule at the rail's foot, at thumb height,
      above Back, each a 44 pt outlined target like Back so they never read as panes. Today shows its two numbers there
-     instead. The rail runs to the right edge in its own colour, so iOS paints its strip to match (FINDINGS, probe). */
-  html.short-screen .rail-acts { display: grid; justify-items: center; gap: 6px; flex: none; margin-top: auto; padding-top: 8px; position: sticky; bottom: 0; z-index: 1; background: var(--rail); }
-  html.short-screen .rail-acts:has(~ .rail-back:not([hidden])) { bottom: calc(var(--rail-hit, 52px) + 6px); }
+     instead. The rail runs to the right edge in its own colour, so iOS paints its strip to match (FINDINGS, probe).
+     Slide 10 review (12-04): with names under the icons, a reader's foot (Back and one action) took the rail to 657 px on
+     the 640 px folded tab at 52 px targets. The foot's spacing and the rail's own padding are 2 px, so it is 637; no
+     target is smaller. Two actions and Back (a session reader with files) is 691 and the rail scrolls, foot held. */
+  html.short-screen .rail-acts { display: grid; justify-items: center; gap: 2px; flex: none; margin-top: auto; padding-top: 2px; position: sticky; bottom: 0; z-index: 1; background: var(--rail); }
+  html.short-screen .rail-acts:has(~ .rail-back:not([hidden])) { bottom: calc(var(--rail-hit, 52px) + 2px); }
   html.short-screen .rail-acts:not(:has(> :not([hidden]))) { display: none; }
   html.short-screen .rail-acts::before { content: ''; width: 24px; height: 1px; background: var(--rail-border); margin-bottom: 2px; }
   html.short-screen .rail-act:not([hidden]) {
@@ -972,7 +975,7 @@ html.nav-back-off #nav-back { display: none; }
   html.short-screen .rail-counts .rc-run b { color: var(--ink); }
   html.short-screen .rail-counts.needs .rc-need b { color: var(--hot); }
   /* With actions above it, Back is no longer the one thing at the foot: it follows them. */
-  html.short-screen .rail-acts:has(> :not([hidden])) ~ .rail-back:not([hidden]) { margin-top: 6px; }
+  html.short-screen .rail-acts:has(> :not([hidden])) ~ .rail-back:not([hidden]) { margin-top: 2px; }
   /* Item 7B: on a reader the rail's Back is the one Back; the bar does not repeat it (the trail names the way). */
   html.short-screen .topbar-back { display: none !important; }
   /* The focus ring sits inside the button: the rail clips anything past its edge. */
