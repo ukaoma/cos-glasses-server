@@ -92,8 +92,10 @@
    and when an Answer box has the keyboard (as cos-chat.css does). */
 /* The lead's 382 px check (Comet, the side rail on, the line about 300 px): the line never wraps. Ask | Drop keeps its
    words; the model says its name without "Claude " below 330 px of line, then gives way with an ellipsis. */
-.cc-line { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 44px; padding: 0 4px; container-type: inline-size; }
-.cc-line:empty, .chat-divider-dock[data-chat-size='focus'] + .cc-line { display: none; }
+/* Its own class, .cc-sendline: .cc-line is every message line in the COS thread (cos-chat.css), so a rule here on that
+   name reached every bubble and card (QA review). Its own margin too, so nothing else's spacing lands under it. */
+.cc-sendline { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 44px; margin: 0; padding: 0 4px; container-type: inline-size; }
+.cc-sendline:empty, .chat-divider-dock[data-chat-size='focus'] + .cc-sendline { display: none; }
 .cc-mode { display: inline-flex; flex: none; align-items: center; margin: 0; padding: 0; border: 0; background: transparent; }
 .cc-mode-btn { position: relative; height: 18px; min-height: 0; margin: 0; padding: 0 10px; border: 0; border-radius: 0; background: transparent;
   color: var(--sub); font: 500 13px/18px var(--body); }
@@ -102,7 +104,7 @@
 .cc-mode-btn[aria-pressed='true'] { color: var(--ink); font-weight: 600; }
 .cc-mode-btn::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
 .cc-mode-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-@media (min-width: 860px) { html.kb-rr .msg-right .cc-composer[data-cos-form="chat"] + .cc-line { display: none; } }
+@media (min-width: 860px) { html.kb-rr .msg-right .cc-composer[data-cos-form="chat"] + .cc-sendline { display: none; } }
 /* Slide 5: Model and Effort at the line's end, one line of words ("Claude Sonnet · Default effort"); each half is its own
    native picker laid over its words, invisible, 44 px tall (16 px type, so iOS does not zoom into it). */
 .cc-picks { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; min-height: 44px; margin-left: auto; overflow: hidden; color: var(--sub); font: 500 13px/1.2 var(--body); }

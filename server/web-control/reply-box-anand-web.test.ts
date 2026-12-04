@@ -61,7 +61,7 @@ function loadChat(coarse: boolean, o: { dropIt?: boolean; dom?: Record<string, a
   const scrolls: number[] = []
   const W: Record<string, unknown> = {
     $: () => null, esc: (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'),
-    toast: () => {}, autoGrow: () => {}, md: (s: unknown) => String(s), skeletonRows: () => '',
+    toast: () => {}, autoGrow: () => {}, md: (s: unknown) => String(s), structureLensAnswer: (s: string) => s, skeletonRows: () => '',
     toDate: (s: string) => new Date(s), readStore: () => ({}), writeStore: () => {},
     parseRoute: () => ({ pane: 'messages', args: ['cos'] }), go: () => {}, showAuth: () => {},
     // An Ask is admitted and then waits (its answer is not what these tests read).
@@ -224,7 +224,7 @@ describe('slide 4: Ask | Drop in words, on a line under the box', () => {
   it('the line follows the box, outside it: Ask and Drop as words, Ask chosen, Drop says it never sends', () => {
     const { chat } = loadChat(true)
     const { form, line } = chatParts(chat._chatSkeleton())
-    expect(line.startsWith('<div class="cc-line" data-cos-line><span class="cc-mode" role="group" aria-label="Send as">'), line).toBe(true)
+    expect(line.startsWith('<div class="cc-sendline" data-cos-line><span class="cc-mode" role="group" aria-label="Send as">'), line).toBe(true)
     expect(line).toContain('<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="ask" aria-pressed="true">Ask</button>')
     expect(line).toContain('<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="drop" aria-pressed="false" title="A drop never sends anything to anyone.">Drop</button>')
     expect(form, 'no Drop inside the box, by word or by icon').not.toMatch(/data-cos="drop"|cmp-i-drop|Drop it instead/)
@@ -304,9 +304,9 @@ describe('slide 4: Ask | Drop in words, on a line under the box', () => {
     expect([send.textContent, send.disabled]).toEqual(['Ask', false])
   })
   it('the line: two words with a rule between, whose words take 44 px of tap, hidden with the box when the grip folds it or an Answer has the keyboard', () => {
-    expect(CMP).toContain('.cc-line { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 44px;')
-    expect(CMP).toContain(".cc-line:empty, .chat-divider-dock[data-chat-size='focus'] + .cc-line { display: none; }")
-    expect(CMP).toContain('@media (min-width: 860px) { html.kb-rr .msg-right .cc-composer[data-cos-form="chat"] + .cc-line { display: none; } }')
+    expect(CMP).toContain('.cc-sendline { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 44px; margin: 0;')
+    expect(CMP).toContain(".cc-sendline:empty, .chat-divider-dock[data-chat-size='focus'] + .cc-sendline { display: none; }")
+    expect(CMP).toContain('@media (min-width: 860px) { html.kb-rr .msg-right .cc-composer[data-cos-form="chat"] + .cc-sendline { display: none; } }')
     expect(CMP).toContain(".cc-mode-btn::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }")
     // The lead (house rule): not a pill with the chosen side filled. Words, a thin rule, no border, no fill; the chosen
     // word ink and semibold, the other muted, never orange.
@@ -511,7 +511,7 @@ describe('the lead\'s 382 px check: the hint shows whole and the line under the 
     expect([g.attrs.placeholder, g.height]).toEqual(['Ask or drop a thought', 56])
   })
   it('the line is one row at 382 px: below 330 px it drops "Claude ", and the widest Claude pair still fits; text keeps its size', () => {
-    expect(CMP).toContain('.cc-line { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 44px; padding: 0 4px; container-type: inline-size; }')
+    expect(CMP).toContain('.cc-sendline { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 44px; margin: 0; padding: 0 4px; container-type: inline-size; }')
     expect(CMP).toContain('@container (max-width: 330px) { .cc-pick-brand { display: none; } }')
     expect(CMP).toContain('.cc-pick:first-child { flex: 0 1 auto; }')
     expect(CMP).toMatch(/\.cc-picks \{[^}]*min-width: 0;[^}]*overflow: hidden;[^}]*font: 500 13px\/1\.2 var\(--body\); \}/)
@@ -540,7 +540,7 @@ describe('the lead\'s regression check: a numbered Reply has Model and Effort, a
     const dock = html.slice(html.indexOf('<div class="cx-reply-dock">'))
     expect(dock.startsWith('<div class="cx-reply-dock"><form class="cc-composer cmp-shell cx-reply-form" data-cos-form="reply-m7"'), dock.slice(0, 120)).toBe(true)
     const line = dock.slice(dock.indexOf('</form>') + 7)
-    expect(line.startsWith('<div class="cc-line" data-cos-line><span class="cc-picks" data-cos-model-slot'), line.slice(0, 120)).toBe(true)
+    expect(line.startsWith('<div class="cc-sendline" data-cos-line><span class="cc-picks" data-cos-model-slot'), line.slice(0, 120)).toBe(true)
     expect(line).toContain('data-cos-model aria-label="Model for Ask"')
     expect(line).toContain('data-cos-effort aria-label="Effort for Ask"')
     expect(line, 'Ask | Drop is the COS thread\'s alone').not.toContain('data-cos="send-as"')
@@ -581,5 +581,44 @@ describe('the lead\'s regression check: a numbered Reply has Model and Effort, a
     const reply = a.posts.find(p => p.path === '/api/query-jobs')
     expect(reply, 'the Reply went out').toBeTruthy()
     expect(reply!.body).toMatchObject({ query: 'And the follow-up?', model: 'opus', effort: 'max', sessionId: 's1' })
+  })
+})
+
+describe('QA review 1: the line under the box has its own class, so no rule of this lane reaches a thread message', () => {
+  /** Every class a selector in this CSS names. */
+  const classesOf = (css: string) => new Set([...css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{[^}]*\}/g, '{}').matchAll(/\.([A-Za-z_][\w-]*)/g)].map(m => m[1]!))
+  /** Every class a piece of markup carries. */
+  const markupClasses = (html: string) => new Set([...html.matchAll(/class="([^"]*)"/g)].flatMap(m => m[1]!.split(/\s+/).filter(Boolean)))
+  it('the line is .cc-sendline with margin 0; composer.css has no bare .cc-line selector', () => {
+    const { chat } = loadChat(true)
+    expect(chatParts(chat._chatSkeleton()).line.startsWith('<div class="cc-sendline" data-cos-line>')).toBe(true)
+    expect(CMP.replace(/\/\*[\s\S]*?\*\//g, ''), 'no rule on the thread\'s message line class').not.toMatch(/\.cc-line(?![\w-])/)
+    expect(CMP).toMatch(/\.cc-sendline \{[^}]*margin: 0;/)
+  })
+  it('the thread\'s .cc-line.you and .cc-line.cos markup carries no class composer.css targets', () => {
+    const { chat } = loadChat(true)
+    const lines = [
+      chat._itemHtml({ id: 'd1', kind: 'drop', threadId: 'th1', line: 'Call the framer', source: 'web', at: '2026-12-04T08:00:00Z' }),
+      chat._itemHtml({ id: 'c1', kind: 'reply', threadId: 'th1', line: 'Filed under Quilt', state: 'live', needsReply: true, at: '2026-12-04T08:01:00Z' }),
+      chat._histHtml({ id: 't:1', at: '2026-12-04T08:02:00Z', kind: 'chat', question: 'What is on today?', answer: 'Two meetings.', answerChars: null, full: true, threadId: 'th1', status: 'completed' }),
+    ].join('')
+    expect(lines).toContain('class="cc-line you')
+    expect(lines).toContain('class="cc-line cos')
+    // A selector can reach a thread line only if the line carries every class the selector names (tags and attributes
+    // aside): list each composer.css selector whose classes are all on the thread's markup.
+    const carried = markupClasses(lines), reach: string[] = []
+    const css = CMP.replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const m of css.matchAll(/([^{}]+)\{[^{}]*\}/g)) {
+      let depth = 0, cur = ''
+      const sels: string[] = []
+      for (const ch of m[1]!) { if (ch === '(') depth++; if (ch === ')') depth--; if (ch === ',' && depth === 0) { sels.push(cur); cur = '' } else cur += ch }
+      sels.push(cur)
+      for (const sel of sels) {
+        const cls = [...sel.replace(/:not\([^)]*\)/g, '').matchAll(/\.([A-Za-z_][\w-]*)/g)].map(x => x[1]!)
+        if (cls.length && cls.every(c => carried.has(c))) reach.push(sel.trim())
+      }
+    }
+    expect(reach, 'composer.css selectors that can land on a thread message line').toEqual([])
+    expect(classesOf(CMP).has('cc-line'), 'and none names .cc-line').toBe(false)
   })
 })

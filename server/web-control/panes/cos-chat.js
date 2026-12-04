@@ -415,7 +415,8 @@
   function sendAsDrop() { return dropOn() && C.sendAs === 'drop'; }
   function lineHtml(drop) {
     var as = sendAsDrop() ? 'drop' : 'ask';
-    return '<div class="cc-line" data-cos-line>' +
+    // Its own class: .cc-line is every message line in the thread (QA review).
+    return '<div class="cc-sendline" data-cos-line>' +
       (drop ? '<span class="cc-mode" role="group" aria-label="Send as">' +
         '<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="ask" aria-pressed="' + (as === 'ask') + '">Ask</button>' +
         '<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="drop" aria-pressed="' + (as === 'drop') + '" title="A drop never sends anything to anyone.">Drop</button></span>' : '') +
