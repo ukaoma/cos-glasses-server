@@ -243,7 +243,9 @@ select.field {
    that a focused box scrolled to and the closed keyboard left on screen. Two columns from 860 px keep a small margin. */
 .workspace.ws-chat { padding-bottom: 0; }
 @media (min-width: 860px) { .workspace.ws-chat { padding-bottom: calc(var(--safe-bottom) + 16px); } }
-.pane-head { margin: 8px 0 18px; }
+/* The fourth review: no 8 px above Today's header band at any width (it was reset only under 600 px), so its band
+   starts where every other page's does. */
+.pane-head { margin: 0 0 18px; }
 .pane-title { font: 500 40px/1.02 var(--display); letter-spacing: -0.015em; margin: 0; }
 .pane-sub { color: var(--sub); margin: 6px 0 0; font-size: 15px; }
 
@@ -563,7 +565,6 @@ html .toast { left: calc(50% + (var(--edge-left) - var(--edge-right)) / 2); max-
    Today keeps its large title. */
 @media (max-width: 599px) {
   .pane .pane-head .pane-title { display: none; }
-  #pane-today .pane-head { margin-top: 0; }
   #pane-today .today-date { margin-top: 2px; }
   .row { padding: 11px 14px; min-height: 52px; }
   .badge { height: 22px; padding: 0 8px; font-size: 12.5px; border-radius: 6px; }

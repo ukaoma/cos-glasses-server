@@ -36,6 +36,11 @@ describe('Today has the one header (slides 15 and 16)', () => {
     expect(APP_CSS).not.toContain('.pane-head.with-ask { display: flex;')
     expect(APP_CSS).not.toContain('.pane.reading .pane-head.with-ask { display: flex; }')
   })
+  it('Today’s band starts where every page’s does, at every width: no 8 px above it (fourth review)', () => {
+    expect(APP_CSS).toContain('.pane-head { margin: 0 0 18px; }')
+    expect(APP_CSS).not.toMatch(/\.pane-head \{ margin: 8px/)
+    expect(APP_CSS).not.toContain('#pane-today .pane-head { margin-top: 0; }')   // the under-600 reset, now the rule itself
+  })
   const paint = slice(APP, '  function todayHeadPaint(m) {', '\n  }\n') + '\n  }\n'
   const run = (m: unknown, offline = false) => {
     const sum = { textContent: '' }
