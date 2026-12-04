@@ -215,13 +215,13 @@ body:has(#nav-trail:not([hidden])) .mm-trail { display: none; }
 .mm-card h4 { margin: 0 0 4px; font: 600 14px/1.35 var(--body); overflow-wrap: anywhere; }
 .mm-sub-title { margin: 16px 0 6px; font: 600 14px/1.3 var(--body); color: var(--ink); }
 .mm-inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
-.mm-inline > .field { flex: 1 1 200px; min-width: 0; min-height: 40px; padding: 0 12px; font-size: 16px; border-radius: 9px; }
+.mm-inline > .field { flex: 1 1 200px; min-width: 0; min-height: 40px; padding: 0 12px; font-size: 16px; border-radius: var(--radius); }
 .mm-inline > .cx-btn { min-height: 40px; height: 40px; }
 .mm-wrap { align-items: flex-end; }
 .mm-pick { display: inline-flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--sub); min-width: 0; }
 .mm-pick > span { white-space: nowrap; }
 .mm-block > span { white-space: normal; }
-.mm-pick > .field { min-height: 40px; padding: 0 12px; font-size: 16px; border-radius: 9px; color: var(--ink); }
+.mm-pick > .field { min-height: 40px; padding: 0 12px; font-size: 16px; border-radius: var(--radius); color: var(--ink); }
 .mm-pick > select.field { padding-right: 34px; background-position: calc(100% - 18px) 17px, calc(100% - 13px) 17px; }
 .mm-pick > textarea.field { padding: 10px 12px; min-height: 80px; }
 .mm-block { display: flex; margin: 8px 0; }

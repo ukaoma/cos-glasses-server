@@ -243,3 +243,47 @@ describe('slide 22: an on switch is the accent, through one variable', () => {
     expect(dark['--accent']).toBe('#f29a45')
   })
 })
+
+// ── Slide 23: buttons and corners ───────────────────────────────────────────────────────────────────────────────────
+// "One 8 px corner; 44 px for buttons, fields and the Ask box; a switch stays a pill." The corner is the shared --radius
+// token (and --radius-sm, the same corner), used by every button and field rule below. The Ask box and the reply
+// composer belong to lane W-A and keep their own; round things keep theirs (switch, dots, avatars, the send circle).
+describe('slide 23: one 8 px corner for buttons and fields, 44 px calendar arrows', () => {
+  const CONTROLS: Array<[string, string]> = [
+    ['app.css', '.field'], ['app.css', '.btn'], ['app.css', '.btn.small'], ['app.css', '.icon-btn'],
+    ['control.css', '.cx-btn'], ['control.css', '.cx-search .field'], ['control.css', '.cx-find .field'], ['control.css', '.cx-find button'],
+    ['control.css', '.cx-inline-form .field'], ['control.css', '.pf-add-line input'],
+    ['panes/meetings.css', '.mt-nav'], ['panes/meetings.css', '.mt-select'], ['panes/meetings.css', '.mt-iconbtn'], ['panes/meetings.css', '.mt-composer .field'],
+    ['panes/work.css', '.wk-pick select.field'], ['panes/work.css', '.wk-capture .field'], ['panes/work.css', '.wk-reply .field'], ['panes/work.css', '.wk-field .field'],
+    ['panes/work.css', '.wk-cmp-text.field'], ['panes/work.css', '.wk-picker .field'], ['panes/work.css', '.wk-stage'], ['panes/work.css', '.wk-card-foot .wk-text-btn'],
+    ['panes/memories.css', '.mm-inline > .field'], ['panes/memories.css', '.mm-pick > .field'],
+    ['panes/sessions.css', '.sx-select'], ['panes/sessions.css', '.u-step'], ['panes/sessions.css', '.session-start-picks button'],
+    ['panes/cos-chat.css', '.cc-head-acts .link-btn'], ['panes/questions.css', '.sq-acts .cx-btn'],
+  ]
+  it('the corner tokens are 8 px, and the inline critical copy in index.html says the same', () => {
+    const root = decls('app.css', ':root')
+    expect(root['--radius']).toBe('8px')
+    expect(root['--radius-sm']).toBe('8px')
+    const crit = /<style id="critical-css">([\s\S]*?)<\/style>/.exec(read('index.html'))![1]!
+    expect(crit).toContain('--radius: 8px;')
+    expect(crit).not.toMatch(/--radius: (?!8px)/)
+  })
+  it('every button and field rule takes its corner from the token, not a number of its own', () => {
+    const own = CONTROLS.map(([f, s]) => [f, s, decls(f, s)['border-radius']] as const).filter(([, , r]) => !/^var\(--radius(-sm)?\)/.test(r || ''))
+    expect(own).toEqual([])
+  })
+  it('a switch stays a pill', () => {
+    const sw = decls('app.css', '.switch')
+    expect(Number.parseFloat(sw['border-radius'])).toBe(Number.parseFloat(sw.height) / 2)
+  })
+  it('the calendar arrows are 44 px on the phone, the folded Duo and any touch screen; a desk with a mouse keeps 30 px', () => {
+    const rules = parse('panes/meetings.css').filter(r => r.selectors.includes('.mt-nav'))
+    const touch = rules.filter(r => r.media === '@media (max-width: 599px), (pointer: coarse)')
+    expect(touch).toHaveLength(1)
+    expect(touch[0]!.decl).toMatchObject({ width: '44px', height: '44px' })
+    const wide = rules.find(r => r.media === '@media (min-width: 600px)')!
+    expect(wide.decl).toMatchObject({ width: '30px', height: '30px' })
+    // the touch rule comes after the 600 px rule, so on the open Duo (coarse) it wins on order
+    expect(rules.indexOf(touch[0]!)).toBeGreaterThan(rules.indexOf(wide))
+  })
+})
