@@ -215,7 +215,9 @@ html.kb-up .cc-kb .cc-model .field { width: 100%; }
 .cc-attach { position: relative; width: 44px; padding: 0; justify-content: center; cursor: pointer; }
 .cc-buttons .cc-attach { height: 44px; border-radius: 12px; }
 .cc-attach .icon { width: 19px; height: 19px; }
-.cc-attach:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Anand slide 6 (3): the clip's ring is drawn inside it, so the reply box's grip above cannot cut it off, and only for
+   the keyboard: a tap leaves no ring (the clip is a button now; a worded Add file label rings when its input does). */
+.cc-attach:focus-visible, .cc-attach:has(.cc-file:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
 .cc-attach.full { opacity: 0.45; cursor: default; }
 /* The real file input fills the clip, invisible, so a tap on iOS reaches it (Camera, Photo Library, Files). */
 .cc-file { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 0; }

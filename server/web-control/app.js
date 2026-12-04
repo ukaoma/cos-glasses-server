@@ -1001,7 +1001,7 @@
   var RAIL_TABLE = {
     messages: { when: function (r) { return r.args[0] === 'cos'; }, acts: [
       { label: 'Jump to latest', icon: 'down', focus: 'newest' },
-      { label: 'Attach a file', icon: 'clip', go: '#pane-messages .cc-composer label:not(.cc-camera) [data-cos-file]', bar: true },
+      { label: 'Attach a file', icon: 'clip', go: '#pane-messages .cc-composer [data-clip-open]', bar: true },   // slide 3: opens the clip's menu
       { label: 'Full screen', icon: 'expand', focus: 'toggle' }] },
     work: { acts: [
       { label: 'Add task', icon: 'plus', go: '[data-wk="capture-toggle"]', bar: true },
@@ -1117,8 +1117,9 @@
     if (act === 'start') { if (typeof openSessionStart === 'function' && openSessionStart) openSessionStart(); return; }
     if (act === 'latest') { if (typeof sxToNewest === 'function') sxToNewest(); return; }
     if (act === 'attach') {
-      var input = document.querySelector('#session-clip input[type="file"]:not([capture])') || document.querySelector('#session-clip input[type="file"]');
-      if (input && !input.disabled && input.click) input.click();
+      // Slide 3: the clip opens its menu (Take a photo, Choose a photo, Choose a file), as a tap on it does.
+      var clip = document.querySelector('#session-clip [data-clip-open]');
+      if (clip && !clip.disabled && clip.click) clip.click();
     }
   }
   // 7.0.29: the folded Duo's side rail (app.css "the folded Duo's side rail"). theme.js decides from the screen's shape

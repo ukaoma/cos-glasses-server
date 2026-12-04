@@ -4,8 +4,8 @@
      :is(form, div).cmp-shell            the rounded field (radius 26), one row: what is inside lays out left to right
      .cmp-row                 a wrapper the row looks through (display: contents)
      .cmp-field               the words: the field itself, borderless inside the pill
-     .cc-attach (inside)      the camera and the clip, plain 44 px icons at the start (the camera folds into the picker
-                              below 600 px, where iOS's own picker offers it)
+     .cc-attach (inside)      the clip, a plain 44 px icon at the start; its menu holds the camera (Anand slide 3,
+                              cos-chat.js clipHtml)
      .cmp-icon                a secondary action as a small 44 px icon; its word stays its accessible name
      .cmp-go                  the one round primary button; its icon follows its word (app.js sendActSync: arrow, queue)
      .cmp-wide                anything that belongs on its own line under the row (notes, menus, the hint)
@@ -25,10 +25,18 @@
 }
 :is(form, div).cmp-shell .cmp-field:focus-visible { outline: none; }
 :is(form, div).cmp-shell :is(.cc-attach, .cc-camera) {
-  order: 1; flex: none; display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0;
+  order: 1; flex: none; display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 0;
   border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: var(--sub);
 }
-@media (max-width: 599px) { :is(form, div).cmp-shell .cc-camera { display: none; } }
+/* Anand slide 6: in the Messages box the clip sits in its light circle as drawn, on the same foot as the round send, so
+   the two share one centre line with a line of words (each 44 px, the field's one line 44 px). */
+:is(form, div).cmp-shell.cc-composer .cc-attach { background: var(--qopen); }
+/* Anand slide 6 (1): on a touch screen the field's own scroll bar showed as a grey line beside the words (Android
+   Chrome). It still scrolls under a finger past its 140 px. */
+@media (pointer: coarse) {
+  :is(form, div).cmp-shell .cmp-field { scrollbar-width: none; }
+  :is(form, div).cmp-shell .cmp-field::-webkit-scrollbar { display: none; }
+}
 :is(form, div).cmp-shell .cmp-icon {
   order: 3; flex: none; position: relative; display: inline-grid; place-items: center; width: 44px; height: 44px; min-height: 44px;
   min-width: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; box-shadow: none;
@@ -49,24 +57,63 @@
 :is(form, div).cmp-shell .cmp-go:focus-visible { outline: 2px solid var(--on-accent); outline-offset: -4px; }
 :is(form, div).cmp-shell .cmp-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
 :is(form, div).cmp-shell > select.cmp-pick, :is(form, div).cmp-shell .cmp-row > select.cmp-pick { order: 3; flex: none; max-width: 40%; min-height: 44px; border: 0; background-color: transparent; box-shadow: none; color: var(--sub); }
+/* Anand slide 3: the camera lives inside the clip at every width. The clip is a button (cos-chat.js clipHtml); its menu
+   sits right above it, fixed to the screen so a scrolling reply box cannot clip it (cos-chat.js clipPlace), each item a
+   label over its own file input (.cc-file fills it, invisible). */
+.cc-clip { display: contents; }
+.cc-clip-menu { position: fixed; z-index: 40; display: grid; min-width: 184px; margin: 0; padding: 4px 0;
+  border: 1px solid var(--panel-border); border-radius: 8px; background: var(--panel); box-shadow: var(--shadow); }
+.cc-clip-menu[hidden] { display: none; }
+.cc-clip-item { position: relative; display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; padding: 0 14px;
+  font: 500 14px/1.2 var(--body); color: var(--ink); cursor: pointer; }
+.cc-clip-item + .cc-clip-item { border-top: 1px solid var(--hairline); }
+.cc-clip-item .icon { flex: none; width: 18px; height: 18px; color: var(--sub); }
+.cc-clip-item:has(.cc-file:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cc-clip-item:has(.cc-file:disabled) { opacity: 0.45; cursor: default; }
+@media (hover: hover) { .cc-clip-item:hover { background: var(--qopen); } }
 /* The glyphs. */
 .cmp-i-drop { --cmp-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v10M8 10l4 4 4-4'/%3E%3Cpath d='M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3'/%3E%3C/svg%3E"); }
 .cmp-i-tune { --cmp-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h10M18 7h2M4 17h4M12 17h8'/%3E%3Ccircle cx='16' cy='7' r='2'/%3E%3Ccircle cx='10' cy='17' r='2'/%3E%3C/svg%3E"); }
 .cmp-i-x { --cmp-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E"); }
 :is(form, div).cmp-shell .keyboard-dismiss { display: none !important; }
-/* Messages: Model and Effort sit behind the one tune icon (cc-me, data-cos="menus"), with the drop hint. */
-:is(form, div).cmp-shell.cc-composer .cc-me { display: inline-grid; }
-:is(form, div).cmp-shell.cc-composer:not(.menus-open) > .cc-foot { display: none; }
+/* Anand slide 5: Model and Effort left the box for the line under it (no tune icon, no sheet). What stays in the foot is
+   the keyboard help, shown with the reply expanded (the grip's third height). */
+:is(form, div).cmp-shell.cc-composer:not([data-chat-size='full']) > .cc-foot { display: none; }
 :is(form, div).cmp-shell.cc-composer > .cc-foot { order: 5; padding: 4px 6px 2px; flex-wrap: wrap; }
-/* 7.0.118: the Messages row is the Sessions reply box, four items: clip, words, tune, Send. Drop is behind
-   the tune icon, a worded button with its line (cos-chat.js composerHtml). The row never wraps: beside three 44 px icons
+/* 7.0.118, slide 5: the Messages row is three items: clip, words, Send. The row never wraps: beside two 44 px icons
    and their gaps the words give way below 160 px rather than push a button onto a line of its own (382 px, no zoom). */
-/* One line of words is the icons' 44 px at any field size (16 px, or 18.8 px under his 0.85 Safari zoom), so the four
+/* One line of words is the icons' 44 px at any field size (16 px, or 18.8 px under his 0.85 Safari zoom), so the three
    share one top; more lines grow the field upward with the icons at its foot. */
-:is(form, div).cmp-shell.cc-composer > .cmp-field { min-width: min(160px, calc(100% - 138px)); padding-block: calc((44px - 1.4em) / 2); }
-:is(form, div).cmp-shell.cc-composer .cc-drop-row { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
-:is(form, div).cmp-shell.cc-composer .cc-drop { flex: none; min-height: 44px; padding: 0 16px; border-radius: 22px; font-size: 15px; }
-:is(form, div).cmp-shell.cc-composer .cc-drop-note { flex: 1 1 12rem; min-width: 0; font-size: 12px; color: var(--sub); }
+:is(form, div).cmp-shell.cc-composer > .cmp-field { min-width: min(160px, calc(100% - 92px)); padding-block: calc((44px - 1.4em) / 2); }
+/* Anand slide 4: Ask | Drop in words on the line under the Messages box (cos-chat.js lineHtml), outside the box: two
+   words with a thin rule between, no border and no fill (a row of pills with one filled is the house's no). The chosen
+   word is ink and semibold, the other muted; never orange (orange text is a link). Each word takes 44 px of tap height
+   (an invisible layer, centred), and the line holds it. The line goes with the box when the grip folds the reply away,
+   and when an Answer box has the keyboard (as cos-chat.css does). */
+/* The lead's 382 px check (Comet, the side rail on, the line about 300 px): the line never wraps. Ask | Drop keeps its
+   words; the model says its name without "Claude " below 330 px of line, then gives way with an ellipsis. */
+.cc-line { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 44px; padding: 0 4px; container-type: inline-size; }
+.cc-line:empty, .chat-divider-dock[data-chat-size='focus'] + .cc-line { display: none; }
+.cc-mode { display: inline-flex; flex: none; align-items: center; margin: 0; padding: 0; border: 0; background: transparent; }
+.cc-mode-btn { position: relative; height: 18px; min-height: 0; margin: 0; padding: 0 10px; border: 0; border-radius: 0; background: transparent;
+  color: var(--sub); font: 500 13px/18px var(--body); }
+.cc-mode-btn:first-child { padding-left: 2px; }
+.cc-mode-btn + .cc-mode-btn { border-left: 1px solid var(--btn-border); }
+.cc-mode-btn[aria-pressed='true'] { color: var(--ink); font-weight: 600; }
+.cc-mode-btn::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
+.cc-mode-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+@media (min-width: 860px) { html.kb-rr .msg-right .cc-composer[data-cos-form="chat"] + .cc-line { display: none; } }
+/* Slide 5: Model and Effort at the line's end, one line of words ("Claude Sonnet · Default effort"); each half is its own
+   native picker laid over its words, invisible, 44 px tall (16 px type, so iOS does not zoom into it). */
+.cc-picks { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; min-height: 44px; margin-left: auto; overflow: hidden; color: var(--sub); font: 500 13px/1.2 var(--body); }
+.cc-pick { position: relative; display: inline-flex; flex: none; align-items: center; min-width: 0; min-height: 44px; }
+.cc-pick:first-child { flex: 0 1 auto; }
+.cc-pick-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container (max-width: 330px) { .cc-pick-brand { display: none; } }
+.cc-pick-sel { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 16px; cursor: pointer; -webkit-appearance: none; appearance: none; }
+.cc-pick:has(.cc-pick-sel:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
+.cc-pick-dot { flex: none; }
+.cc-pick-chev { flex: none; width: 14px; height: 14px; }
 /* A close as an x in a sheet's corner (the Ask sheet's Cancel, Start a session's Cancel): a 44 px icon, its word its name. */
 .cmp-close { position: relative; display: inline-grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: transparent; font-size: 0; line-height: 0; flex: none; }
 .cmp-close::before { content: ''; width: 20px; height: 20px; background: var(--ink); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat; }

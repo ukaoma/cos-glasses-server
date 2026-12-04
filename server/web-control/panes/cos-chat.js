@@ -61,6 +61,7 @@
     markingAllRead: false,
     asks: [],               // web Asks from this page: { cid, jobId, query, at, status, partial, response, no, sessionId, error, dropId, steering, atts, replyKey }
     moving: '',             // the feed item whose Move list is open
+    sendAs: 'ask',          // Anand slide 4: what the chat's round button does, Ask or Drop (the line under the box)
     models: null,           // [{ value, label, available }]
     host: null,
     onChange: null,         // messages.js: re-render when Drop it or Ask turns on or off
@@ -322,10 +323,27 @@
     var efforts = ['<option value="">Default</option>'].concat(EFFORTS.map(function (e) {
       return '<option value="' + e[0] + '"' + (e[0] === C.effort ? ' selected' : '') + '>' + e[1] + '</option>';
     }));
-    return '<label class="cc-model"><span>Model</span><select class="field" data-cos-model aria-label="Model for Ask">' + opts.join('') + '</select></label>' +
-      '<label class="cc-model"><span>Effort</span><select class="field" data-cos-effort aria-label="Effort for Ask">' + efforts.join('') + '</select></label>';
+    // Anand slides 5 and 6: one line under the box, "Claude Sonnet · Default effort", each half the native picker over
+    // its own words (invisible, so a tap opens the phone's own list), so no sheet opens to choose.
+    var picks = pickWords();
+    return '<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="model" aria-hidden="true">' + pickHtml(picks.model) + '</span>' +
+        '<select class="cc-pick-sel" data-cos-model aria-label="Model for Ask">' + opts.join('') + '</select></span>' +
+      '<span class="cc-pick-dot" aria-hidden="true">·</span>' +
+      '<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="effort" aria-hidden="true">' + esc(picks.effort) + '</span>' +
+        '<select class="cc-pick-sel" data-cos-effort aria-label="Effort for Ask">' + efforts.join('') + '</select></span>' +
+      '<svg class="icon cc-pick-chev" aria-hidden="true"><use href="#i-chev"/></svg>';
+  }
+  // At 382 px with the side rail the line is about 300 px: there the model says its name without "Claude " (composer.css
+  // .cc-pick-brand), so Ask | Drop, the model and the effort stay one row.
+  function pickHtml(text) { var m = /^(Claude )(.+)$/.exec(String(text)); return m ? '<span class="cc-pick-brand">' + esc(m[1]) + '</span>' + esc(m[2]) : esc(text); }
+  // The line's words: the model chosen (or the one Default runs, when the Mac says), then the effort.
+  function pickWords() {
+    var m = C.model ? (C.models || []).filter(function (x) { return x.value === C.model; })[0] : null;
+    var e = C.effort ? EFFORTS.filter(function (x) { return x[0] === C.effort; })[0] : null;
+    return { model: m ? m.label : C.model ? C.model : C.defaultLabel || 'Default model', effort: e ? e[1] + ' effort' : 'Default effort' };
   }
   // 7.0.53 focus mode: what the folded line says. "default" for both unset; else each choice, the unset one as default.
+  // Slide 5: the line under the box's name for a pointer's hover.
   function meLabel() {
     var m = C.model ? (C.models || []).filter(function (x) { return x.value === C.model; })[0] : null;
     var e = C.effort ? EFFORTS.filter(function (x) { return x[0] === C.effort; })[0] : null;
@@ -333,17 +351,11 @@
     return 'Model and effort: ' + (m ? m.label : C.model ? C.model : 'default') + ', ' + (e ? e[1].toLowerCase() : 'default');
   }
   function paintMe() {
-    document.querySelectorAll('[data-cos="menus"]').forEach(function (b) {
-      var t = meLabel(); if (b.textContent !== t) b.textContent = t;
-      var form = b.closest && b.closest('[data-cos-form]'), open = !!(form && form.classList.contains('menus-open'));
-      b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    var picks = pickWords();
+    document.querySelectorAll('[data-cos-model-slot]').forEach(function (slot) { if (slot.setAttribute) slot.setAttribute('title', meLabel()); });
+    document.querySelectorAll('[data-cos-pick]').forEach(function (el) {
+      var h = pickHtml(picks[el.getAttribute('data-cos-pick')] || ''); if (el.innerHTML !== h) el.innerHTML = h;
     });
-  }
-  // The folded line opens Model and Effort under the box, and closes them again; the choice itself is unchanged.
-  function toggleMenus(t) {
-    var form = t.closest && t.closest('[data-cos-form]'); if (!form) return;
-    form.classList.toggle('menus-open');
-    paintMe();
   }
   function paintModelMenu() {
     document.querySelectorAll('[data-cos-model-slot]').forEach(function (slot) {
@@ -378,26 +390,69 @@
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx,video/mp4,.mp4,video/quicktime,.mov';
   function composerHtml(k, o) {
     var drop = !!o.drop;
-    var hint = keyboardFirst() ? (drop ? 'Return asks. Option-Return drops. Shift-Return starts a new line.' : 'Return asks. Shift-Return starts a new line.') : '';
+    var hint = keyboardFirst() ? (drop ? 'Return sends. Option-Return drops. Shift-Return starts a new line.' : 'Return asks. Shift-Return starts a new line.') : '';
     return '<form class="cc-composer cmp-shell" data-cos-form="' + esc(k.name) + '" autocomplete="off">' +
       '<div class="cc-chips hidden" data-cos-chips></div>' +
-      '<textarea class="field cc-input cmp-field" id="' + esc(k.inputId) + '" rows="1" maxlength="2000" placeholder="' + esc(o.placeholder) + '" aria-label="' + esc(o.label) + '"></textarea>' +
-      // 7.0.118: the Sessions reply box, element for element. One row: the clip
-      // (its iOS sheet offers Photo Library, Take Photo or Video and Choose File, so no separate camera), the words, the
-      // tune icon and one round Ask. Drop is not in the row: it sits behind the tune icon with Model and Effort (cc-foot),
-      // its line under it; Option-Return still drops from a keyboard. Every drop and ask path is unchanged.
+      '<textarea class="field cc-input cmp-field" id="' + esc(k.inputId) + '" rows="1" maxlength="2000" placeholder="' + esc(o.placeholder) + '" aria-label="' + esc(o.label) + '"' +
+        (o.short ? ' data-hint-long="' + esc(o.placeholder) + '" data-hint-short="' + esc(o.short) + '"' : '') + '></textarea>' +
+      // Anand slide 5: only the clip (its menu holds the camera, slide 3) and the one round send stay in the box. Ask |
+      // Drop and Model and Effort are the line under it (lineHtml), so the words keep the row; no tune icon and no sheet.
+      // There is no mic: iOS's own keyboard dictation is the one Miles uses (Dec 2 call), and a page cannot start it.
+      // Option-Return still drops from a keyboard. Every drop and ask path is unchanged.
       '<div class="cc-buttons cmp-row">' +
         clipHtml('data-cos-file', { label: 'Attach photos, videos or files' }) +
-        // 7.0.53 focus mode: Model and Effort fold into this one line (shown only in focus; app.css). A tap opens them.
-        (k === CHAT ? '<button type="button" class="link-btn cc-me cmp-icon cmp-i-tune" data-cos="menus" aria-expanded="false">' + esc(meLabel()) + '</button>' : '') +
         '<button type="button" class="cx-btn primary cc-ask cmp-go" data-cos="ask">Ask</button>' + '</div>' +
-      '<div class="cc-foot"><span class="cc-menus" data-cos-model-slot>' + (C.models ? modelMenuHtml() : '') + '</span>' +
-        (drop ? '<span class="cc-drop-row"><button type="button" class="cx-btn cc-drop" data-cos="drop">Drop it instead</button>' +
-          '<span class="cc-drop-note">A drop never sends anything to anyone.</span></span>' : '') +
-        (hint ? '<span class="cc-hint">' + esc(hint) + '</span>' : '') + '</div>' +
+      // The keyboard help, shown with the reply expanded (composer.css).
+      '<div class="cc-foot">' + (hint ? '<span class="cc-hint">' + esc(hint) + '</span>' : '') + '</div>' +
       '<p class="cc-note hidden" data-cos-note role="status"></p>' +
-      '</form>';
+      '</form>' + (k === CHAT ? lineHtml(drop) : '');
   }
+  // Anand slide 4 (Miles on the Dec 2 call: Ask versus Drop in words, liked): the chat's line under the box, outside it,
+  // so the field keeps the row. Ask | Drop picks what the one round button and Return do; Option-Return still drops.
+  // Drop is for one message: a sent drop, or leaving the thread, puts it back on Ask (doDrop, mount).
+  function sendAsDrop() { return dropOn() && C.sendAs === 'drop'; }
+  function lineHtml(drop) {
+    var as = sendAsDrop() ? 'drop' : 'ask';
+    return '<div class="cc-line" data-cos-line>' +
+      (drop ? '<span class="cc-mode" role="group" aria-label="Send as">' +
+        '<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="ask" aria-pressed="' + (as === 'ask') + '">Ask</button>' +
+        '<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="drop" aria-pressed="' + (as === 'drop') + '" title="A drop never sends anything to anyone.">Drop</button></span>' : '') +
+      // Slide 5: Model and Effort at the line's end, always there (Default until the Mac's list is read).
+      '<span class="cc-picks" data-cos-model-slot title="' + esc(meLabel()) + '">' + modelMenuHtml() + '</span>' +
+      '</div>';
+  }
+  function setSendAs(as) {
+    C.sendAs = as === 'drop' ? 'drop' : 'ask';
+    document.querySelectorAll('[data-cos="send-as"]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-as') === C.sendAs)); });
+    paintButtons(CHAT);
+  }
+  // The round button and Return: the chat sends as the line says; every other box asks (a reply has no Drop).
+  function sendNow(k) { return k === CHAT && sendAsDrop() ? doDrop() : doAsk(k); }
+  // The lead's 382 px check (Comet 382x557, the side rail on): the field is 196 px and the whole hint needs 201 of its
+  // 180. Where it does not fit on one line, the box says the short form (the house rule, app.js sxPlaceholderFit),
+  // measured with the field's own font and width, again when the width changes and once the fonts are in.
+  var FIT = { ctx: null };
+  function hintFits(field, text) {
+    try {
+      var cs = window.getComputedStyle(field);
+      var room = field.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      if (!(room > 0)) return null;   // not laid out yet (a hidden pane): decided when it is
+      var c = FIT.ctx || (FIT.ctx = document.createElement('canvas').getContext('2d'));
+      if (!c) return null;
+      c.font = [cs.fontStyle, cs.fontWeight, cs.fontSize, cs.fontFamily].join(' ');
+      return c.measureText(text).width + 2 <= room;
+    } catch (_e) { return null; }
+  }
+  function fitHint() {
+    var f = inputOf(CHAT); if (!f || !f.getAttribute) return;
+    var long = f.getAttribute('data-hint-long'), short = f.getAttribute('data-hint-short');
+    if (!long || !short) return;
+    var fits = hintFits(f, long); if (fits === null) return;
+    var ph = fits ? long : short;
+    if (f.getAttribute('placeholder') !== ph) f.setAttribute('placeholder', ph);
+  }
+  if (window.addEventListener) window.addEventListener('resize', fitHint);
+  if (document.fonts && document.fonts.ready && document.fonts.ready.then) document.fonts.ready.then(fitHint, function () {});
   // After the HTML is in the page: the words, the chips and the buttons as the composer holds them.
   function hydrate(k) {
     var input = inputOf(k);
@@ -420,7 +475,8 @@
         (threadOn() && !only ? '<p class="cc-thread" data-cos-thread role="status">' + esc(threadLine()) + '</p>' : '') + '</header>' +
       '<div class="cc-feed' + (historyOn() ? ' cc-history' : '') + '" data-cos-feed aria-live="polite"></div>' +
       '<div class="cc-reply-dock"><div class="cc-latest-row"><button type="button" class="link-btn cc-latest" data-cos="latest">Jump to latest</button></div>' +
-      composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Message COS' : 'Ask COS', label: 'Message to COS' }) + '</div>' +
+      // Slide 5: with the clip and send alone in the row the whole hint fits on one line (201 px of 230 at 382 px).
+      composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Ask COS or drop a thought' : 'Ask COS', short: drop ? 'Ask or drop a thought' : '', label: 'Message to COS' }) + '</div>' +
       '</section>';
   }
   function mount(host, visible) {
@@ -433,7 +489,9 @@
       hydrate(CHAT);
       if (P) paintPrep(true);
     }
-    if (!visible) { stopFollowing(); return; }
+    // Leaving the thread puts the line back on Ask (a drop is chosen for one message, never left on).
+    if (!visible) { stopFollowing(); if (C.sendAs !== 'ask') setSendAs('ask'); return; }
+    fitHint();
     var feed = host.querySelector('[data-cos-feed]');
     if (W.chatDivider) W.chatDivider.mount(formOf(CHAT), {
       key: 'messages', label: 'Message reply area',
@@ -1508,20 +1566,20 @@
     k = k || CHAT;
     var form = formOf(k); if (!form) return;
     var input = inputOf(k); var text = input ? input.value.trim() : '';
-    var ask = form.querySelector('[data-cos="ask"]'), drop = form.querySelector('[data-cos="drop"]');
+    var ask = form.querySelector('[data-cos="ask"]'), drop = k === CHAT && dropOn();
     var jobs = !C.caps || C.caps.jobs;
     var waiting = uploadsPending(k), failed = uploadsFailed(k);
-    if (ask) { ask.disabled = !text || !!k.busy || !jobs || waiting || failed; ask.textContent = k.busy === 'ask' ? 'Asking…' : waiting ? 'Uploading…' : (k.name === 'chat' ? 'Ask' : 'Reply'); }
-    if (drop) {
-      // 6.99.13: with files on a server that takes them, Drop waits for the uploads as Ask does. Files with no words keep
-      // Drop tappable so the tap can say what is missing.
+    if (ask && k === CHAT && sendAsDrop()) {
+      // Slide 4: Drop chosen on the line, the round button drops. 6.99.13: with files on a server that takes them, it
+      // waits for the uploads as Ask does. Files with no words keep it tappable so the tap can say what is missing.
       var withFiles = k.atts.length > 0 && dropFiles();
-      drop.disabled = !!k.busy || (!text && !withFiles) || (withFiles && (waiting || failed));
-      drop.textContent = k.busy === 'drop' ? 'Dropping…' : withFiles && waiting ? 'Uploading…' : 'Drop it instead';
-    }
-    var attach = form.querySelector('.cc-attach'), picker = form.querySelector('[data-cos-file]');
-    if (attach) attach.classList.toggle('full', k.atts.length >= MAX_ATTS);
-    if (picker) picker.disabled = k.atts.length >= MAX_ATTS || !!k.busy;
+      ask.disabled = !!k.busy || (!text && !withFiles) || (withFiles && (waiting || failed));
+      ask.textContent = k.busy === 'drop' ? 'Dropping…' : withFiles && waiting ? 'Uploading…' : 'Drop';
+    } else if (ask) { ask.disabled = !text || !!k.busy || !jobs || waiting || failed; ask.textContent = k.busy === 'ask' ? 'Asking…' : waiting ? 'Uploading…' : (k.name === 'chat' ? 'Ask' : 'Reply'); }
+    // Slide 3: the clip is a button over three inputs (clipHtml); all of them, and the clip with them, close together.
+    var attach = form.querySelector('.cc-attach'), shut = k.atts.length >= MAX_ATTS || !!k.busy;
+    if (attach) { attach.classList.toggle('full', k.atts.length >= MAX_ATTS); attach.disabled = shut; }
+    Array.prototype.forEach.call(form.querySelectorAll('[data-cos-file]'), function (picker) { picker.disabled = shut; });
     if (!jobs) setNote(k, 'Ask needs the durable query jobs switch on your Mac.' + (drop ? ' Drop still works.' : ''));
     else if (failed && !k.note) setNote(k, 'A file did not upload. Retry it or remove it, then Ask.');
   }
@@ -1584,21 +1642,86 @@
   // (paintProgress, by the chip's id). Nothing here sends: each caller sends the ready ids its own way, and only once
   // pending() and failed() are both false.
   // opts.any (a session turn): no accept list, so any file, and the label says the limits.
+  // Anand slide 3 (Miles on the Dec 2 call: "take a photo, choose a photo, choose a file"): the camera lives inside the
+  // clip at every width. The clip is a button; a tap opens a small menu right above it (clipToggle, below) with the three
+  // ways in. Each item is a label over its own file input, which keeps the caller's attribute, so every composer's change,
+  // disable and full paths read all three as they read the clip and the camera before.
+  var PHOTO_ACCEPT = 'image/*,.heic,.heif,video/mp4,.mp4,video/quicktime,.mov';
+  function clipItem(icon, words, attrs, fileAttr) {
+    return '<label class="cc-clip-item"><svg class="icon" aria-hidden="true"><use href="#i-' + icon + '"/></svg><span>' + esc(words) + '</span>' +
+      '<input type="file" class="cc-file" ' + attrs + ' ' + fileAttr + ' aria-label="' + esc(words) + '"></label>';
+  }
   function clipHtml(fileAttr, opts) {
     var any = !!(opts && opts.any);
     var label = any ? 'Attach photos or files, up to 5, ' + mb(opts.any) + ' each' : (opts && opts.label) || 'Attach photos or files';
-    return '<label class="cx-btn cc-attach" title="' + esc(label) + '"><svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg><span class="sr-only">' + esc(label) + '</span>' +
-      // No capture attribute: iOS then offers Photo Library, Take Photo and Choose File.
-      '<input type="file" class="cc-file" multiple' + (any ? '' : ' accept="' + ACCEPT + '"') + ' ' + fileAttr + ' aria-label="' + esc(label) + '"></label>';
+    return '<span class="cc-clip"><button type="button" class="cx-btn cc-attach" data-clip-open aria-expanded="false" title="' + esc(label) + '">' +
+      '<svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg><span class="sr-only">' + esc(label) + '</span></button>' +
+      '<span class="cc-clip-menu" data-clip-menu role="group" aria-label="' + esc(label) + '" hidden>' +
+        // 6.99.27: Take a photo only where `capture` opens a camera (a phone or tablet): a desktop browser ignores it and
+        // would open a second file picker under that name.
+        (cameraOn() ? clipItem('camera', 'Take a photo', 'accept="image/*" capture="environment"', fileAttr) : '') +
+        clipItem('photo', 'Choose a photo', 'multiple accept="' + PHOTO_ACCEPT + '"', fileAttr) +
+        clipItem('doc', 'Choose a file', 'multiple' + (any ? '' : ' accept="' + ACCEPT + '"'), fileAttr) +
+      '</span></span>';
   }
-  // 6.99.27 (Miles: "take picture"): the camera itself, one tap. On a phone or tablet only: a desktop browser ignores
-  // `capture` and would open a second file picker labelled Take photo.
   function cameraOn() { return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); }
-  function cameraHtml(fileAttr) {
-    if (!cameraOn()) return '';
-    return '<label class="cx-btn cc-attach cc-camera" title="Take photo"><svg class="icon" aria-hidden="true"><use href="#i-camera"/></svg><span class="sr-only">Take photo</span>' +
-      '<input type="file" class="cc-file" accept="image/*" capture="environment" ' + fileAttr + ' aria-label="Take photo"></label>';
+  // Slide 3: no camera beside the clip at any width; it is the clip menu's Take a photo. Kept for its callers.
+  function cameraHtml() { return ''; }
+  // The clip's menu: one open at a time, fixed to the screen so a scrolling reply box cannot clip it, right above its
+  // clip (below it when there is no room above). A tap outside, Escape, or a choice closes it; the picker a choice
+  // opens is the browser's own. A clip whose inputs are all disabled (full, or sending) opens nothing.
+  var CLIP = { open: null };
+  function clipClose(focusBack) {
+    var o = CLIP.open; if (!o) return;
+    CLIP.open = null;
+    o.menu.hidden = true; o.btn.setAttribute('aria-expanded', 'false');
+    if (focusBack && o.btn.focus) o.btn.focus();
   }
+  function clipPlace() {
+    var o = CLIP.open; if (!o) return;
+    if (!o.btn.isConnected || !o.btn.getClientRects().length) { clipClose(false); return; }
+    var r = o.btn.getBoundingClientRect(), vw = window.innerWidth || 0, vh = window.innerHeight || 0, m = o.menu;
+    m.style.left = '0px'; m.style.top = '0px';
+    // Where 0,0 lands (a transformed sheet moves a fixed box), then the box's own size.
+    var at = m.getBoundingClientRect(), w = at.width, h = at.height;
+    var top = r.top - h - 6 >= 8 ? r.top - h - 6 : Math.max(8, Math.min(r.bottom + 6, vh - h - 8));
+    var left = Math.max(8, Math.min(r.left, vw - w - 8));
+    m.style.left = Math.round(left - at.left) + 'px'; m.style.top = Math.round(top - at.top) + 'px';
+  }
+  function clipToggle(btn) {
+    var wrap = btn.closest('.cc-clip'), menu = wrap && wrap.querySelector('[data-clip-menu]');
+    var same = !!(CLIP.open && CLIP.open.menu === menu);
+    clipClose(false);
+    if (!menu || same) return false;
+    var live = Array.prototype.some.call(menu.querySelectorAll('input[type="file"]'), function (i) { return !i.disabled; });
+    if (!live) return false;
+    menu.hidden = false; btn.setAttribute('aria-expanded', 'true');
+    CLIP.open = { btn: btn, menu: menu };
+    clipPlace();
+    return true;
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target, btn = t && t.closest ? t.closest('[data-clip-open]') : null;
+    if (btn) {
+      // From a key (detail 0), the first choice takes focus, so the arrow and Tab keys read the menu.
+      if (clipToggle(btn) && e.detail === 0) { var first = CLIP.open.menu.querySelector('input:not([disabled])'); if (first) first.focus(); }
+      return;
+    }
+    if (CLIP.open && t && t.closest && t.closest('[data-clip-menu]') === CLIP.open.menu) setTimeout(function () { clipClose(false); }, 0);
+  }, true);
+  document.addEventListener('pointerdown', function (e) {
+    var o = CLIP.open, t = e.target; if (!o) return;
+    if (t && t.closest && (t.closest('[data-clip-menu]') === o.menu || t.closest('[data-clip-open]') === o.btn)) return;
+    clipClose(false);
+  }, true);
+  document.addEventListener('keydown', function (e) { if (CLIP.open && e.key === 'Escape') { e.preventDefault(); clipClose(true); } }, true);
+  // Tab past the last choice leaves the menu: it closes behind the keyboard, as a tap outside does.
+  document.addEventListener('focusin', function (e) {
+    var o = CLIP.open, t = e.target; if (!o || !t || !t.closest) return;
+    if (t.closest('[data-clip-menu]') !== o.menu && t.closest('[data-clip-open]') !== o.btn) clipClose(false);
+  }, true);
+  document.addEventListener('scroll', function () { if (CLIP.open) clipPlace(); }, { capture: true, passive: true });
+  if (window.addEventListener) window.addEventListener('resize', function () { if (CLIP.open) clipPlace(); });
   // The limits in plain words, under the chips of a session turn.
   function limitLine(box) {
     return box && box.anyBytes ? 'Up to 5 files, ' + mb(box.anyBytes) + ' each (videos up to ' + mb(MAX_VIDEO) + '). The session gets where each one is on your Mac.' : 'Up to 5 photos or files.';
@@ -2074,6 +2197,8 @@
     send(true).then(function (ans) {
       k.busy = ''; k.draft = ''; saveDraft(k);
       var box = inputOf(k); if (box) { box.value = ''; W.autoGrow(box); }
+      // The lead: Drop is one shot, as "Drop it instead" was. Left on Drop, the next question would be filed as a thought.
+      setSendAs('ask');
       if (ready.length) clearAtts(k);
       mergeItems(ans.items);
       paintFeed(true); paintButtons(k);
@@ -3929,11 +4054,11 @@
   function onClick(t) {
     var what = t.getAttribute('data-cos');
     if (/^prep-/.test(what || '')) return onPrepClick(t, what);
-    if (what === 'ask') return doAsk(kOf(t));
+    if (what === 'ask') return sendNow(kOf(t));
     if (what === 'drop') return doDrop();
+    if (what === 'send-as') return setSendAs(t.getAttribute('data-as'));
     if (what === 'all') return W.go('messages', ['all']);
     if (what === 'latest') return latest();
-    if (what === 'menus') return toggleMenus(t);
     if (what === 'read-all') return markAllRead();
     if (what === 'new-thread') return newThread();
     if (what === 'hist-full') return loadFull(t.getAttribute('data-id'));
@@ -3997,7 +4122,7 @@
     e.preventDefault();
     var k = kOf(e.target);
     if (e.altKey) { if (k === CHAT && dropOn()) doDrop(); return; }
-    doAsk(k);
+    sendNow(k);
   }
   function onInput(e) {
     if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-cos-prep-steer')) return onPrepInput(e.target);
@@ -4072,8 +4197,9 @@
     if (!se) return false;
     var max = Math.max(0, Math.round((se.scrollHeight || 0) - (window.innerHeight || 0))), y = Math.round(window.scrollY || 0);
     if (y > max) { window.scrollTo(0, max); return true; }
-    var form = formOf(CHAT);
-    if (LAST.composer && form && form.getBoundingClientRect && (window.innerHeight || 0) - form.getBoundingClientRect().bottom > 1) { window.scrollTo(0, max); return true; }
+    // Slide 4: the line under the box is the dock's foot now, so the dock's bottom is the one that meets the screen's.
+    var form = formOf(CHAT), dock = form && form.closest && form.closest('.cc-reply-dock') || form;
+    if (LAST.composer && dock && dock.getBoundingClientRect && (window.innerHeight || 0) - dock.getBoundingClientRect().bottom > 1) { window.scrollTo(0, max); return true; }
     return false;
   }
   // 7.0.2 (A4): two columns (860 px and up, the unfolded Duo) with the keyboard up for a field in the chat column.
@@ -4273,7 +4399,7 @@
     prepInstance: function () { return PREP_INST; }, notePrepInstance: function (id) { if (typeof id === 'string' && id) PREP_INST = id; },
     _prep: function () { return P; }, _openPrep: openPrep, _prepHtml: function () { return P ? prepPanelHtml(P) : ''; }, _addPrepFiles: addPrepFiles,
     _runPrep: function () { runPrep(P); }, _sha256Js: sha256Js, _closePrep: closePrep, _onPrepInput: onPrepInput, _savePrepSteer: function () { return P ? savePrepSteer(P) : null; },
-    _errorLine: errorLine, _askAgain: askAgain, _askHtml: askHtml, _paintFeed: paintFeed, _paintAsk: paintAsk, _poll: poll, _finished: finished, _stepsHtml: stepsHtml, _relayHtml: relayHtml, _scrubPaths: scrubPaths, _settle: settleAfterKeyboard, _dockWide: dockWide, _revealComposer: revealComposer, _markKeyboard: markKeyboard, _refreshDefault: refreshDefault, _defaultLabel: defaultLabel, _modelMenuHtml: modelMenuHtml,
+    _errorLine: errorLine, _askAgain: askAgain, _askHtml: askHtml, _paintFeed: paintFeed, _paintAsk: paintAsk, _poll: poll, _finished: finished, _stepsHtml: stepsHtml, _relayHtml: relayHtml, _scrubPaths: scrubPaths, _settle: settleAfterKeyboard, _fitHint: fitHint, _dockWide: dockWide, _revealComposer: revealComposer, _markKeyboard: markKeyboard, _refreshDefault: refreshDefault, _defaultLabel: defaultLabel, _modelMenuHtml: modelMenuHtml,
     _state: C, _rrGroups: rrGroups, _rrHtml: rrHtml, _rrAnswer: rrAnswer, _rrAnswerClose: rrAnswerClose, _rrAnswerSend: rrAnswerSend, _rrGate: rrGate, _rrView: RR_VIEW, _rrPhoneOpts: rrPhoneOpts, _takePhoneReturn: takePhoneReturn, _syncMenus: syncMenus, _composer: composer, _classify: classify, _modelsFrom: modelsFrom, _addFiles: addFiles, _itemHtml: itemHtml, _setCaps: setCaps, _threadLine: threadLine, _postTurn: postTurn,
     _loadHistory: loadHistory, _loadOlder: loadOlder, _loadNewer: loadNewer, _histHtml: histHtml, _dayLabel: dayLabel, _onHistScroll: onHistScroll, _paintFeed: paintFeed, _chatSkeleton: chatSkeleton, _historyOn: historyOn,
     _threadOnlyOn: threadOnlyOn, _submitAsk: submitAsk, _reattach: reattach, _retryEntry: retryEntry, _loadThread: loadThread,

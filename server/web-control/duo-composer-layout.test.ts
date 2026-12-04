@@ -51,7 +51,7 @@ describe('Duo composers: the placeholder sits on one line', () => {
     for (const m of CHAT_JS.matchAll(/placeholder: drop \? '([^']*)' : '([^']*)'/g)) found.push(m[1], m[2])
     for (const m of APP_JS.matchAll(/id="session-input"[^>]*placeholder="([^"]*)"/g)) found.push(m[1])
     for (const m of APP_JS.matchAll(/setAttribute\('placeholder', [^?']*\? '([^']*)' : '([^']*)'\)/g)) found.push(m[1], m[2])
-    expect(found).toContain('Message COS')   // 7.0.118: one line in the folded Messages row
+    expect(found).toContain('Ask COS or drop a thought')   // Anand slide 5: one line with the clip and send alone in the row
     expect(found).toContain('Ask about this or steer a session')
     expect(found).toContain('Ask COS or find a session')
     expect(found).toContain('Continue this session…')

@@ -1,0 +1,491 @@
+/**
+ * Anand's priority fixes (Dec 2 call with Miles; COS_priority_fixes.pdf, wk49_2026), the reply box in Messages, the COS
+ * thread and Ask, and the Today Ask box:
+ *  - slide 3: the camera lives inside the clip at every width; a tap on the clip opens a small menu right above it
+ *    (Take a photo, Choose a photo, Choose a file).
+ *  - slide 4: Ask | Drop in words, on a line under the box (Drop's tray icon read as download, its word only for screen
+ *    readers).
+ *  - slide 5: only the clip and send stay in the box (no mic: Miles uses iOS's own dictation, and the base has none);
+ *    Ask | Drop and the model go on the line under it, so "Ask COS or drop a thought" fits on one line at 382 px.
+ *  - slide 6 (Android Chrome phone): no scroll bar line in the field, the icons on one centre line, the clip's ring not
+ *    cut off at the top, and the model and effort as one line under the box (slide 5), so no sheet.
+ *  - the lead's 382 px check (Codex, Comet 382x557 with the side rail): the field was 196 px, the hint did not fit and
+ *    the line wrapped to two rows. Now the hint is the short form where the whole one does not fit, and the line is one row.
+ *  - slide 23 (the Ask box only): the Today Ask box is 44 px tall with an 8 px corner (was 52 and 14). Every other
+ *    corner and button height is lane W-B's.
+ * The chat runs for real against a small fake DOM (vm), and the clip's menu runs through its own document listeners.
+ * A source test cannot see the rendered page: the menu's place on screen and the row's look need a picture check.
+ */
+import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const read = (f: string) => readFileSync(join(HERE, f), 'utf8')
+const CHAT = read('panes/cos-chat.js'), CMP = read('panes/composer.css'), APP = read('app.js'), APP_CSS = read('app.css'), CHAT_CSS = read('panes/cos-chat.css')
+const FONT = readFileSync(join(HERE, 'fonts', 'DMSans.ttf'))
+/** A line's advance width in DM Sans (the field's face) at `px`, from the font's own cmap and hmtx (no kerning). */
+function textWidth(text: string, px: number) {
+  const u16 = (o: number) => FONT.readUInt16BE(o), i16 = (o: number) => FONT.readInt16BE(o), u32 = (o: number) => FONT.readUInt32BE(o)
+  const tables: Record<string, number> = {}
+  for (let i = 0; i < u16(4); i++) tables[FONT.toString('latin1', 12 + 16 * i, 16 + 16 * i)] = u32(12 + 16 * i + 8)
+  const upm = u16(tables.head! + 18), metrics = u16(tables.hhea! + 34), cmap = tables.cmap!
+  let sub = -1
+  for (let i = 0; i < u16(cmap + 2); i++) { const at = cmap + u32(cmap + 4 + 8 * i + 4); if (u16(at) === 4) { sub = at; break } }
+  const seg = u16(sub + 6) / 2, ends = sub + 14, starts = ends + 2 * seg + 2, deltas = starts + 2 * seg, offs = deltas + 2 * seg
+  const glyph = (c: number) => {
+    for (let s = 0; s < seg; s++) {
+      if (u16(ends + 2 * s) < c) continue
+      if (u16(starts + 2 * s) > c) return 0
+      const ro = u16(offs + 2 * s)
+      if (!ro) return (c + i16(deltas + 2 * s)) & 0xffff
+      const g = u16(offs + 2 * s + ro + 2 * (c - u16(starts + 2 * s)))
+      return g ? (g + i16(deltas + 2 * s)) & 0xffff : 0
+    }
+    return 0
+  }
+  let w = 0
+  for (const ch of text) w += u16(tables.hmtx! + 4 * Math.min(glyph(ch.codePointAt(0)!), metrics - 1))
+  return w * px / upm
+}
+
+type Listener = (e: any) => void
+function loadChat(coarse: boolean, o: { dropIt?: boolean; dom?: Record<string, any>; style?: Record<string, string>; canvas?: unknown } = {}) {
+  const listeners: Record<string, Listener[]> = {}
+  const posts: Array<{ path: string; body: any }> = []
+  const inputs: Record<string, { value: string; focus: () => void }> = {}
+  const scrolls: number[] = []
+  const W: Record<string, unknown> = {
+    $: () => null, esc: (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'),
+    toast: () => {}, autoGrow: () => {}, md: (s: unknown) => String(s), skeletonRows: () => '',
+    toDate: (s: string) => new Date(s), readStore: () => ({}), writeStore: () => {},
+    parseRoute: () => ({ pane: 'messages', args: ['cos'] }), go: () => {}, showAuth: () => {},
+    // An Ask is admitted and then waits (its answer is not what these tests read).
+    api: (path: string, opts?: { method?: string; body?: unknown }) => { if (opts?.method === 'POST') posts.push({ path, body: opts.body }); return path === '/api/query-jobs' ? new Promise(() => {}) : Promise.resolve({}) },
+  }
+  const dom = o.dom || {}
+  const media = (q: string) => ({ matches: coarse && /pointer: coarse/.test(q), addEventListener: () => {} })
+  const document = {
+    addEventListener: (t: string, fn: Listener) => { (listeners[t] ??= []).push(fn) },
+    querySelectorAll: (s: string) => dom['all ' + s] || [], querySelector: (s: string) => dom[s] || null,
+    getElementById: (id: string) => (inputs[id] ??= { value: '', focus() {} }),
+    activeElement: null as unknown, hidden: false, body: { scrollHeight: 0 }, scrollingElement: { scrollHeight: 2000 },
+    createElement: (tag: string) => (tag === 'canvas' && o.canvas ? { getContext: () => o.canvas } : { setAttribute() {}, classList: { add() {} } }),
+  }
+  const window = { COSWeb: W, matchMedia: media, scrollTo: (_x: number, y: number) => { scrolls.push(y) }, scrollY: 1240, innerWidth: 390, innerHeight: 760,
+    getComputedStyle: () => o.style || {}, localStorage: { getItem: () => null, setItem: () => {} }, navigator: { userAgent: 'test', maxTouchPoints: coarse ? 5 : 0 } }
+  const ctx = vm.createContext({ window, document, navigator: window.navigator, setTimeout, clearTimeout, console, Date, JSON, Math, Promise, localStorage: window.localStorage, crypto: globalThis.crypto })
+  vm.runInContext(CHAT, ctx)
+  const chat = W.cosChat as any
+  chat._state.caps = { dropIt: o.dropIt ?? true, jobs: true, steer: false }
+  const fire = (type: string, e: any) => (listeners[type] || []).forEach(fn => fn(e))
+  return { chat, kit: chat.attach, fire, document, posts, inputs, scrolls }
+}
+const flush = () => new Promise(r => setTimeout(r, 0))
+/** A tap on an element the chat reads by its attributes (messages.js hands each [data-cos] tap to onClick). */
+const tapOn = (attrs: Record<string, string>) => ({ getAttribute: (n: string) => attrs[n] ?? null, closest: () => null, tagName: 'BUTTON' })
+/** The Messages composer's form, the line after it, and what is in the row. */
+function chatParts(html: string) {
+  const form = html.slice(html.indexOf('<form class="cc-composer cmp-shell" data-cos-form="chat"'), html.indexOf('</form>') + 7)
+  const after = html.slice(html.indexOf('</form>') + 7)
+  const line = after.slice(0, after.indexOf('</section>'))
+  const row = form.slice(form.indexOf('<div class="cc-buttons cmp-row">'), form.indexOf('<div class="cc-foot">'))
+  return { form, line, row }
+}
+
+/** A clip, its menu and three inputs, as clipHtml draws them, with the boxes clipPlace reads. */
+function clipDom(o: { top?: number; offset?: [number, number]; disabled?: boolean } = {}) {
+  const attrs: Record<string, string> = { 'aria-expanded': 'false' }
+  let focused = ''
+  const menu: any = { hidden: true, style: {} as Record<string, string> }
+  const wrap: any = { querySelector: (s: string) => (s === '[data-clip-menu]' ? menu : null) }
+  const btn: any = {
+    isConnected: true, getClientRects: () => [1], focus: () => { focused = 'clip' },
+    getBoundingClientRect: () => ({ top: o.top ?? 600, bottom: (o.top ?? 600) + 44, left: 20, right: 64 }),
+    setAttribute: (k: string, v: string) => { attrs[k] = v }, getAttribute: (k: string) => attrs[k] ?? null,
+    closest: (s: string) => (s === '[data-clip-open]' ? btn : s === '.cc-clip' ? wrap : null),
+  }
+  const inputs = ['Take a photo', 'Choose a photo', 'Choose a file'].map(name => ({
+    name, disabled: !!o.disabled, focus: () => { focused = name },
+    closest: (s: string) => (s === '[data-clip-menu]' ? menu : null),
+  }))
+  const [ox, oy] = o.offset ?? [0, 0]
+  menu.querySelectorAll = (s: string) => (s === 'input[type="file"]' ? inputs : [])
+  menu.querySelector = (s: string) => (s === 'input:not([disabled])' ? inputs.find(i => !i.disabled) ?? null : null)
+  // A transformed sheet moves a fixed box: 0,0 lands at ox,oy.
+  menu.getBoundingClientRect = () => ({ left: ox + (parseFloat(menu.style.left) || 0), top: oy + (parseFloat(menu.style.top) || 0), width: 184, height: 140 })
+  const outside = { closest: () => null }
+  return { btn, menu, inputs, outside, attrs, focused: () => focused }
+}
+
+describe('slide 3: the camera lives inside the clip, at every width', () => {
+  it('on a phone or the Duo the clip holds Take a photo, Choose a photo and Choose a file, in that order', () => {
+    const { kit } = loadChat(true)
+    const html = kit.clipHtml('data-x-file')
+    expect(html.match(/data-clip-open/g) || [], 'one clip button').toHaveLength(1)
+    expect(html).toContain('<button type="button" class="cx-btn cc-attach" data-clip-open aria-expanded="false"')
+    expect(html, 'the menu starts closed').toContain('class="cc-clip-menu" data-clip-menu role="group" aria-label="Attach photos or files" hidden>')
+    const items = [...html.matchAll(/<label class="cc-clip-item">.*?<span>([^<]+)<\/span><input ([^>]*)><\/label>/g)].map(m => [m[1], m[2]])
+    expect(items.map(i => i[0])).toEqual(['Take a photo', 'Choose a photo', 'Choose a file'])
+    expect(items[0]![1]).toBe('type="file" class="cc-file" accept="image/*" capture="environment" data-x-file aria-label="Take a photo"')
+    expect(items[1]![1]).toBe('type="file" class="cc-file" multiple accept="image/*,.heic,.heif,video/mp4,.mp4,video/quicktime,.mov" data-x-file aria-label="Choose a photo"')
+    expect(items[2]![1]).toBe('type="file" class="cc-file" multiple accept="' + kit.accept + '" data-x-file aria-label="Choose a file"')
+    expect(html, 'the icons are in the sprite').toContain('#i-camera')
+    expect(html).toContain('#i-photo')
+    expect(html).toContain('#i-doc')
+  })
+  it('a desk with a mouse has no Take a photo (a desktop browser would open a second file picker under that name)', () => {
+    const { kit } = loadChat(false)
+    const html = kit.clipHtml('data-x-file')
+    expect(html).not.toContain('capture=')
+    expect([...html.matchAll(/<span>([^<]+)<\/span><input /g)].map(m => m[1])).toEqual(['Choose a photo', 'Choose a file'])
+  })
+  it('a session turn takes any file: Choose a file has no accept list, the photo picker keeps its own', () => {
+    const { kit } = loadChat(true)
+    const html = kit.clipHtml('data-sx-file', { any: 64 * 1048576 })
+    expect(html).toContain('aria-label="Attach photos or files, up to 5, 64 MB each"')
+    expect(html).toContain('class="cc-file" multiple data-sx-file aria-label="Choose a file"')
+  })
+  it('no camera beside the clip, at any width: cameraHtml draws nothing for its callers', () => {
+    for (const coarse of [true, false]) expect(loadChat(coarse).kit.cameraHtml('data-ask-file')).toBe('')
+    const { chat } = loadChat(true)
+    const form = chat._chatSkeleton()
+    expect(form).not.toContain('cc-camera')
+    expect(form.match(/data-clip-open/g) || []).toHaveLength(1)
+    expect(CMP, 'no width rule hides a camera any more').not.toContain('.cc-camera { display: none; }')
+  })
+  it('a tap opens the menu right above the clip, a second tap closes it', () => {
+    const { fire } = loadChat(true), d = clipDom()
+    fire('click', { target: d.btn, detail: 1 })
+    expect(d.menu.hidden).toBe(false)
+    expect(d.attrs['aria-expanded']).toBe('true')
+    expect([d.menu.style.left, d.menu.style.top], 'left on the clip, 6 px above it').toEqual(['20px', 600 - 140 - 6 + 'px'])
+    expect(d.focused(), 'a tap leaves focus where it was').toBe('')
+    fire('click', { target: d.btn, detail: 1 })
+    expect(d.menu.hidden).toBe(true)
+    expect(d.attrs['aria-expanded']).toBe('false')
+  })
+  it('with no room above, it opens below the clip; inside a moved sheet it still lands on the clip', () => {
+    const a = loadChat(true), low = clipDom({ top: 60 })
+    a.fire('click', { target: low.btn, detail: 1 })
+    expect(low.menu.style.top).toBe(60 + 44 + 6 + 'px')
+    const b = loadChat(true), moved = clipDom({ offset: [10, 50] })
+    b.fire('click', { target: moved.btn, detail: 1 })
+    expect([moved.menu.style.left, moved.menu.style.top]).toEqual([20 - 10 + 'px', 600 - 140 - 6 - 50 + 'px'])
+  })
+  it('a tap outside or Escape closes it (Escape hands focus back to the clip); a tap inside keeps it until the choice', async () => {
+    const { fire } = loadChat(true), d = clipDom()
+    fire('click', { target: d.btn, detail: 1 })
+    fire('pointerdown', { target: d.inputs[1] })
+    expect(d.menu.hidden, 'a press on a choice keeps it').toBe(false)
+    fire('click', { target: d.inputs[1], detail: 1 })
+    await new Promise(r => setTimeout(r, 0))
+    expect(d.menu.hidden, 'the choice opened the browser picker; the menu goes').toBe(true)
+    fire('click', { target: d.btn, detail: 1 })
+    fire('pointerdown', { target: d.outside })
+    expect(d.menu.hidden).toBe(true)
+    fire('click', { target: d.btn, detail: 1 })
+    let prevented = false
+    fire('keydown', { key: 'Escape', preventDefault: () => { prevented = true } })
+    expect([d.menu.hidden, prevented, d.focused()]).toEqual([true, true, 'clip'])
+    fire('click', { target: d.btn, detail: 1 })
+    fire('focusin', { target: d.inputs[2] })
+    expect(d.menu.hidden, 'focus on a choice keeps it').toBe(false)
+    fire('focusin', { target: d.outside })
+    expect(d.menu.hidden, 'Tab past the last choice closes it').toBe(true)
+  })
+  it('from a key, the first choice takes focus; a full clip opens nothing', () => {
+    const a = loadChat(true), d = clipDom()
+    a.fire('click', { target: d.btn, detail: 0 })
+    expect(d.focused()).toBe('Take a photo')
+    const b = loadChat(true), full = clipDom({ disabled: true })
+    b.fire('click', { target: full.btn, detail: 1 })
+    expect([full.menu.hidden, full.attrs['aria-expanded']]).toEqual([true, 'false'])
+  })
+  it('the menu is fixed to the screen, so a scrolling reply box cannot clip it, and its closed state is hidden', () => {
+    expect(CMP).toContain('.cc-clip { display: contents; }')
+    expect(CMP).toContain('.cc-clip-menu { position: fixed; z-index: 40; display: grid;')
+    expect(CMP).toContain('.cc-clip-menu[hidden] { display: none; }')
+    expect(CMP, 'each choice is a 44 px row').toMatch(/\.cc-clip-item \{ position: relative; display: flex; align-items: center; gap: 10px; min-height: 44px;/)
+  })
+  it('the rail\'s Attach opens the same menu, in Messages and in a Sessions reader', () => {
+    expect(APP).toContain("{ label: 'Attach a file', icon: 'clip', go: '#pane-messages .cc-composer [data-clip-open]', bar: true },")
+    expect(APP).toContain("var clip = document.querySelector('#session-clip [data-clip-open]');")
+    expect(APP).not.toContain('label:not(.cc-camera) [data-cos-file]')
+  })
+})
+
+describe('slide 4: Ask | Drop in words, on a line under the box', () => {
+  it('the line follows the box, outside it: Ask and Drop as words, Ask chosen, Drop says it never sends', () => {
+    const { chat } = loadChat(true)
+    const { form, line } = chatParts(chat._chatSkeleton())
+    expect(line.startsWith('<div class="cc-line" data-cos-line><span class="cc-mode" role="group" aria-label="Send as">'), line).toBe(true)
+    expect(line).toContain('<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="ask" aria-pressed="true">Ask</button>')
+    expect(line).toContain('<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="drop" aria-pressed="false" title="A drop never sends anything to anyone.">Drop</button>')
+    expect(form, 'no Drop inside the box, by word or by icon').not.toMatch(/data-cos="drop"|cmp-i-drop|Drop it instead/)
+    expect(line, 'the words are on screen, not only for screen readers').not.toContain('sr-only')
+  })
+  it('no Drop on this Mac (Ask only), no switch; a message reader\'s Reply box has no line at all', () => {
+    const { chat } = loadChat(true, { dropIt: false })
+    expect(chatParts(chat._chatSkeleton()).line).not.toContain('data-cos="send-as"')
+    expect(CHAT.slice(CHAT.indexOf('  function replyHtml(key, turn) {'), CHAT.indexOf('  function replyFeedHtml(key) {'))).toContain("composerHtml(k, { drop: false")
+    expect(CHAT).toContain("'</form>' + (k === CHAT ? lineHtml(drop) : '');")
+  })
+  it('Drop chosen: the round button and Return drop; Option-Return always drops; Ask chosen again, Return asks', async () => {
+    const pressed: Record<string, string> = {}
+    const mode = (as: string) => ({ getAttribute: (n: string) => (n === 'data-as' ? as : null), setAttribute: (_k: string, v: string) => { pressed[as] = v } })
+    const a = loadChat(true, { dom: { 'all [data-cos="send-as"]': [mode('ask'), mode('drop')] } })
+    a.chat._chatSkeleton()
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    expect(pressed).toEqual({ ask: 'false', drop: 'true' })
+    a.inputs['cos-input'] = { value: 'Call the framer on Friday', focus() {} }
+    a.chat.onClick(tapOn({ 'data-cos': 'ask' }))
+    await flush()
+    expect(a.posts.map(p => p.path)).toEqual(['/api/drops'])
+    expect(a.posts[0]!.body).toMatchObject({ text: 'Call the framer on Friday', source: 'web' })
+    const b = loadChat(true)
+    const field = { classList: { contains: (c: string) => c === 'cc-input' }, closest: () => ({ getAttribute: () => 'chat' }), getAttribute: () => null }
+    b.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    b.inputs['cos-input'] = { value: 'Return drops this', focus() {} }
+    b.chat.onKey({ target: field, key: 'Enter', preventDefault() {} })
+    await flush()
+    expect(b.posts.map(p => p.path)).toEqual(['/api/drops'])
+    const c = loadChat(true)
+    c.inputs['cos-input'] = { value: 'Option-Return drops this', focus() {} }
+    c.chat.onKey({ target: field, key: 'Enter', altKey: true, preventDefault() {} })
+    await flush()
+    expect(c.posts.map(p => p.path)).toEqual(['/api/drops'])
+    c.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'ask' }))
+    c.inputs['cos-input'] = { value: 'What is on today?', focus() {} }
+    c.chat.onKey({ target: field, key: 'Enter', preventDefault() {} })
+    await flush()
+    expect(c.posts.map(p => p.path), 'Return asks').toEqual(['/api/drops', '/api/query-jobs'])
+  })
+  it('Drop is for one message (the lead): once a drop is sent the next send asks, and leaving the thread puts it back on Ask', async () => {
+    const pressed: Record<string, string> = {}
+    const mode = (as: string) => ({ getAttribute: (n: string) => (n === 'data-as' ? as : null), setAttribute: (_k: string, v: string) => { pressed[as] = v } })
+    const a = loadChat(true, { dom: { 'all [data-cos="send-as"]': [mode('ask'), mode('drop')] } })
+    a.chat._chatSkeleton()
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    a.inputs['cos-input'] = { value: 'Call the framer on Friday', focus() {} }
+    a.chat.onClick(tapOn({ 'data-cos': 'ask' }))
+    await flush(); await flush()
+    expect(a.posts.map(p => p.path)).toEqual(['/api/drops'])
+    expect([a.chat._state.sendAs, pressed]).toEqual(['ask', { ask: 'true', drop: 'false' }])
+    a.inputs['cos-input'] = { value: 'What is on today?', focus() {} }
+    a.chat.onClick(tapOn({ 'data-cos': 'ask' }))
+    await flush()
+    expect(a.posts.map(p => p.path), 'the next send is an ask, not a second drop').toEqual(['/api/drops', '/api/query-jobs'])
+    // Drop chosen, then he leaves the thread (the chat is mounted hidden): back on Ask.
+    const b = loadChat(true)
+    b.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    expect(b.chat._state.sendAs).toBe('drop')
+    b.chat.mount({ innerHTML: '', querySelector: () => null }, false)
+    expect(b.chat._state.sendAs).toBe('ask')
+    // A drop that fails keeps Drop chosen, so Retry drops.
+    expect(CHAT.slice(CHAT.indexOf('  function doDrop() {'), CHAT.indexOf('  function doDrop() {') + 2600).match(/setSendAs\('ask'\)/g) || []).toHaveLength(1)
+  })
+  it('the round button says what it does: Drop with Drop chosen (waiting for words), Ask otherwise', () => {
+    const send = { disabled: false, textContent: '' }
+    const form = { querySelector: (s: string) => (s === '[data-cos="ask"]' ? send : null), querySelectorAll: () => [] }
+    const a = loadChat(true, { dom: { '[data-cos-form="chat"]': form } })
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    expect([send.textContent, send.disabled]).toEqual(['Drop', true])
+    a.inputs['cos-input'] = { value: 'A thought', focus() {} }
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    expect([send.textContent, send.disabled]).toEqual(['Drop', false])
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'ask' }))
+    expect([send.textContent, send.disabled]).toEqual(['Ask', false])
+  })
+  it('the line: two words with a rule between, whose words take 44 px of tap, hidden with the box when the grip folds it or an Answer has the keyboard', () => {
+    expect(CMP).toContain('.cc-line { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 44px;')
+    expect(CMP).toContain(".cc-line:empty, .chat-divider-dock[data-chat-size='focus'] + .cc-line { display: none; }")
+    expect(CMP).toContain('@media (min-width: 860px) { html.kb-rr .msg-right .cc-composer[data-cos-form="chat"] + .cc-line { display: none; } }')
+    expect(CMP).toContain(".cc-mode-btn::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }")
+    // The lead (house rule): not a pill with the chosen side filled. Words, a thin rule, no border, no fill; the chosen
+    // word ink and semibold, the other muted, never orange.
+    expect(CMP).toContain(".cc-mode { display: inline-flex; flex: none; align-items: center; margin: 0; padding: 0; border: 0; background: transparent; }")
+    expect(CMP).toContain('.cc-mode-btn + .cc-mode-btn { border-left: 1px solid var(--btn-border); }')
+    expect(CMP).toContain(".cc-mode-btn[aria-pressed='true'] { color: var(--ink); font-weight: 600; }")
+    expect(CMP).toContain('color: var(--sub); font: 500 13px/18px var(--body); }')
+    const mode = CMP.slice(CMP.indexOf('.cc-mode {'), CMP.indexOf('.cc-mode-btn:focus-visible'))
+    expect(mode, 'no pill, no fill, no orange').not.toMatch(/border-radius: 999px|background: var\(--ink\)|color: var\(--(?:accent|link|hot)\)/)
+    expect(CMP).toContain('.cc-mode-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }')
+  })
+  it('after the keyboard, the dock (box and line) is what meets the bottom of the screen, so a reader up the page stays put', () => {
+    const dock = { getBoundingClientRect: () => ({ bottom: 760 }) }
+    const form = { getBoundingClientRect: () => ({ bottom: 716 }), closest: (s: string) => (s === '.cc-reply-dock' ? dock : null) }
+    const a = loadChat(true, { dom: { '[data-cos-form="chat"]': form } })
+    a.fire('focusin', { target: { closest: () => ({ getAttribute: () => 'chat' }) } })
+    expect(a.chat._settle()).toBe(false)
+    expect(a.scrolls).toEqual([])
+  })
+})
+
+describe('slide 5: only the clip and send stay in the box; Ask | Drop and the model go on the line under it', () => {
+  for (const coarse of [true, false]) {
+    it('the box: the clip, the words and one round send, nothing else (' + (coarse ? 'a phone' : 'a desk') + ')', () => {
+      const { chat } = loadChat(coarse)
+      const { form, row } = chatParts(chat._chatSkeleton())
+      const menu = row.slice(row.indexOf('<span class="cc-clip-menu"'), row.indexOf('</span></span>') + 14)
+      const controls = [...row.replace(menu, '').matchAll(/<(?:button|label)\b[^>]*>/g)].map(m => m[0])
+      expect(controls).toEqual(['<button type="button" class="cx-btn cc-attach" data-clip-open aria-expanded="false" title="Attach photos, videos or files">',
+        '<button type="button" class="cx-btn primary cc-ask cmp-go" data-cos="ask">'])
+      expect(form, 'no tune icon, no Model or Effort, no mic in the box').not.toMatch(/cmp-i-tune|data-cos="menus"|data-cos-model|data-cos-effort|mic/i)
+    })
+  }
+  it('the line: Ask | Drop at its start, then the model and the effort, each a picker over its own words', () => {
+    const { chat } = loadChat(true)
+    chat._state.models = [{ value: 'sonnet', label: 'Claude Sonnet', available: true }]
+    chat._state.model = 'sonnet'
+    const { line } = chatParts(chat._chatSkeleton())
+    expect(line.indexOf('data-cos="send-as"'), 'the switch first').toBeLessThan(line.indexOf('data-cos-model-slot'))
+    expect(line).toContain('<span class="cc-picks" data-cos-model-slot title="Model and effort: Claude Sonnet, default">')
+    expect(line).toContain('<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="model" aria-hidden="true"><span class="cc-pick-brand">Claude </span>Sonnet</span><select class="cc-pick-sel" data-cos-model aria-label="Model for Ask">')
+    expect(line).toContain('<span class="cc-pick-dot" aria-hidden="true">·</span>')
+    expect(line).toContain('<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="effort" aria-hidden="true">Default effort</span><select class="cc-pick-sel" data-cos-effort aria-label="Effort for Ask">')
+    expect(line).toContain('<svg class="icon cc-pick-chev" aria-hidden="true"><use href="#i-chev"/></svg>')
+  })
+  it('Model and Effort are on the line before the Mac\'s list is read (Default), and with no Drop on this Mac', () => {
+    const { chat } = loadChat(true, { dropIt: false })
+    expect(chat._state.models).toBeNull()
+    const { line } = chatParts(chat._chatSkeleton())
+    expect(line).not.toContain('data-cos="send-as"')
+    expect(line).toContain('data-cos-pick="model" aria-hidden="true">Default model</span><select class="cc-pick-sel" data-cos-model aria-label="Model for Ask"><option value="">Default</option></select>')
+    expect(line).toContain('<option value="high">High</option>')
+  })
+  it('the hint: "Ask COS or drop a thought" with Drop on this Mac, "Ask COS" without', () => {
+    const ph = (dropIt: boolean) => /id="cos-input" rows="1" maxlength="2000" placeholder="([^"]*)"/.exec(loadChat(true, { dropIt }).chat._chatSkeleton())![1]
+    expect([ph(true), ph(false)]).toEqual(['Ask COS or drop a thought', 'Ask COS'])
+  })
+  it('the whole hint fits on one line in the field at 382 px: the box\'s own padding, two 44 px icons and their gaps', () => {
+    const gutter = Number(/--gutter: (\d+)px;/.exec(APP_CSS)![1])
+    const shell = /:is\(form, div\)\.cmp-shell \{\n\s*display: flex; flex-wrap: wrap; align-items: flex-end; gap: (\d+)px; flex-direction: row; padding: (\d+)px;[^}]*border: (\d+)px solid/.exec(CMP)!
+    const fieldPad = Number(/\.cmp-field \{\n[^}]*padding: 11px (\d+)px;/.exec(CMP)![1])
+    const { chat } = loadChat(true)
+    const { row } = chatParts(chat._chatSkeleton())
+    const menu = row.slice(row.indexOf('<span class="cc-clip-menu"'), row.indexOf('</span></span>') + 14)
+    const icons = (row.replace(menu, '').match(/<button\b/g) || []).length
+    const [gap, pad, border] = [Number(shell[1]), Number(shell[2]), Number(shell[3])]
+    const field = 382 - 2 * gutter - 2 * (pad + border) - icons * 44 - icons * gap
+    const room = field - 2 * fieldPad, words = textWidth('Ask COS or drop a thought', 16)
+    expect(icons).toBe(2)
+    expect(Math.round(words), 'the hint at 16 px').toBe(201)
+    expect(room, 'room in the field for the hint at 382 px').toBeGreaterThanOrEqual(words)
+    expect(field, 'the field keeps its 160 px floor').toBeGreaterThanOrEqual(160)
+  })
+  it('the keyboard help stays in the box\'s foot, shown with the reply expanded; the line\'s pickers are 44 px and 16 px type', () => {
+    expect(CMP).toContain(":is(form, div).cmp-shell.cc-composer:not([data-chat-size='full']) > .cc-foot { display: none; }")
+    expect(CMP).toContain('.cc-pick { position: relative; display: inline-flex; flex: none; align-items: center; min-width: 0; min-height: 44px; }')
+    expect(CMP).toMatch(/\.cc-pick-sel \{ position: absolute; inset: 0;[^}]*opacity: 0; font-size: 16px;/)
+    expect(CMP).toContain(':is(form, div).cmp-shell.cc-composer > .cmp-field { min-width: min(160px, calc(100% - 92px));')
+  })
+})
+
+describe('slide 6: the reply row on a phone', () => {
+  it('1: the field\'s scroll bar is hidden on a touch screen (the grey line); the field still scrolls past 140 px', () => {
+    const touch = CMP.slice(CMP.indexOf('@media (pointer: coarse) {'))
+    expect(touch).toMatch(/^@media \(pointer: coarse\) \{\n  :is\(form, div\)\.cmp-shell \.cmp-field \{ scrollbar-width: none; \}\n  :is\(form, div\)\.cmp-shell \.cmp-field::-webkit-scrollbar \{ display: none; \}\n\}/)
+    expect(CMP).toContain('min-height: 44px; max-height: 140px;')
+    expect(CMP, 'not turned off').not.toMatch(/\.cmp-field \{[^}]*overflow: hidden/)
+  })
+  it('2: the row is two 44 px icons on the box\'s foot with no margin to lift one, and one line of words is 44 px too', () => {
+    expect(CMP).toContain(':is(form, div).cmp-shell {\n  display: flex; flex-wrap: wrap; align-items: flex-end;')
+    expect(CMP).toContain(':is(form, div).cmp-shell :is(.cc-attach, .cc-camera) {\n  order: 1; flex: none; display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 0;')
+    expect(CMP).toContain(':is(form, div).cmp-shell .cmp-go {\n  order: 4; flex: none; position: relative; width: 44px; height: 44px; min-height: 44px; min-width: 0; padding: 0; margin: 0;')
+    expect(CMP).toContain('padding-block: calc((44px - 1.4em) / 2); }')
+    expect(CMP, 'the clip in its light circle, as drawn').toContain(':is(form, div).cmp-shell.cc-composer .cc-attach { background: var(--qopen); }')
+    expect(CHAT, 'no icon besides the clip and send in the row').not.toMatch(/cmp-icon cmp-i-(?:tune|drop)/)
+  })
+  it('3: the clip\'s ring is drawn inside it, for the keyboard only, so the grip above the box cannot cut it off', () => {
+    expect(CHAT_CSS).toContain('.cc-attach:focus-visible, .cc-attach:has(.cc-file:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }')
+    expect(CHAT_CSS).not.toContain('.cc-attach:focus-within')
+    for (const css of [CHAT_CSS, CMP]) expect(css).not.toMatch(/\.cc-attach[^{]*\{[^}]*outline-offset: [1-9]/)
+  })
+  it('4: Model and Effort are the line under the box, so nothing opens a sheet without them', () => {
+    expect(CHAT).not.toContain('data-cos="menus"')
+    expect(CHAT).not.toContain('toggleMenus')
+    expect(CMP).not.toContain('.cc-me')
+    const { chat } = loadChat(true)
+    const { line } = chatParts(chat._chatSkeleton())
+    expect(line).toContain('data-cos-model aria-label="Model for Ask"')
+    expect(line).toContain('data-cos-effort aria-label="Effort for Ask"')
+  })
+})
+
+describe('slide 23: the Today Ask box is 44 px with an 8 px corner', () => {
+  const rules = (sel: string) => [...APP_CSS.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(new RegExp('(?:^|[}\\s])' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]*)\\}', 'g'))].map(m => m[1]!)
+  it('44 px tall and an 8 px corner, and no shorter-screen or wider rule sets another height or corner', () => {
+    // The base rule, the short-screen step and the two wide-head widths (a later one can only narrow or move it).
+    const all = rules('.ask-bar')
+    expect(all.length).toBe(4)
+    expect(all[0]).toMatch(/min-height: 44px;/)
+    expect(all[0]).toMatch(/border-radius: 8px;/)
+    for (const d of all.slice(1)) expect(d).not.toMatch(/height|border-radius/)
+    expect(APP_CSS.match(/\.ask-bar[^{]*\{[^}]*(?:min-height: (?:46|52)px|border-radius: 14px)/g), 'the old 52, 46 and 14 are gone').toBeNull()
+  })
+})
+
+describe('the lead\'s 382 px check: the hint shows whole and the line under the box is one row', () => {
+  // Field and line widths per size, from Codex's WebKit run of this lane (the dock is the screen less 32 px of gutters,
+  // and 50 px more with the side rail): Comet 382x557 196 px (rail), 390x450 204 (rail), Home Screen 449x797 313.
+  // 390x844 has no rail (254); the folded Duo 450x640 has it (264).
+  const SIZES: Array<[string, number]> = [['382 rail', 196], ['390 rail', 204], ['390', 254], ['449', 313], ['450 rail', 264]]
+  const field = (width: number, placeholder: string) => {
+    const attrs: Record<string, string> = { placeholder, 'data-hint-long': 'Ask COS or drop a thought', 'data-hint-short': 'Ask or drop a thought' }
+    return { clientWidth: width, value: '', focus() {}, getAttribute: (k: string) => attrs[k] ?? null, setAttribute: (k: string, v: string) => { attrs[k] = v }, attrs }
+  }
+  const canvas = { font: '', measureText: (t: string) => ({ width: textWidth(t, Number(/(\d+(?:\.\d+)?)px/.exec(canvas.font)![1])) }) }
+  const style = { paddingLeft: '8px', paddingRight: '8px', fontStyle: 'normal', fontWeight: '400', fontSize: '16px', fontFamily: "'DM Sans', sans-serif" }
+  it('the box carries both forms of the hint; the short one is "Ask or drop a thought"', () => {
+    const { chat } = loadChat(true)
+    expect(chat._chatSkeleton()).toContain('placeholder="Ask COS or drop a thought" aria-label="Message to COS" data-hint-long="Ask COS or drop a thought" data-hint-short="Ask or drop a thought">')
+    expect(loadChat(true, { dropIt: false }).chat._chatSkeleton(), 'Ask only: one short hint, nothing to swap').not.toContain('data-hint-short')
+  })
+  for (const [name, width] of SIZES) {
+    it('at ' + name + ' (field ' + width + ' px) the hint the box shows fits on one line in it', () => {
+      const a = loadChat(true, { style, canvas })
+      const f = field(width, 'Ask COS or drop a thought')
+      a.inputs['cos-input'] = f
+      a.chat._fitHint()
+      const shown = f.attrs.placeholder!, room = width - 16
+      expect(textWidth(shown, 16) + 2, shown + ' in ' + room + ' px').toBeLessThanOrEqual(room)
+      // The whole hint wherever it fits: only the two rail sizes need the short form.
+      expect(shown).toBe(width - 16 >= textWidth('Ask COS or drop a thought', 16) + 2 ? 'Ask COS or drop a thought' : 'Ask or drop a thought')
+    })
+  }
+  it('at 382 px with the rail it is the short form, and it goes back to the whole hint when the box is wider', () => {
+    const a = loadChat(true, { style, canvas })
+    const f = field(196, 'Ask COS or drop a thought')
+    a.inputs['cos-input'] = f
+    a.chat._fitHint()
+    expect(f.attrs.placeholder).toBe('Ask or drop a thought')
+    f.clientWidth = 254; a.chat._fitHint()
+    expect(f.attrs.placeholder).toBe('Ask COS or drop a thought')
+    f.clientWidth = 0; a.chat._fitHint()
+    expect(f.attrs.placeholder, 'a hidden pane decides nothing').toBe('Ask COS or drop a thought')
+  })
+  it('the line is one row at 382 px: below 330 px it drops "Claude ", and the widest Claude pair still fits; text keeps its size', () => {
+    expect(CMP).toContain('.cc-line { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 44px; padding: 0 4px; container-type: inline-size; }')
+    expect(CMP).toContain('@container (max-width: 330px) { .cc-pick-brand { display: none; } }')
+    expect(CMP).toContain('.cc-pick:first-child { flex: 0 1 auto; }')
+    expect(CMP).toMatch(/\.cc-picks \{[^}]*min-width: 0;[^}]*overflow: hidden;[^}]*font: 500 13px\/1\.2 var\(--body\); \}/)
+    expect(CMP).toContain(".cc-mode-btn { position: relative; height: 18px; min-height: 0; margin: 0; padding: 0 10px;")
+    // The row's own numbers: Ask | Drop (13 px words, 10 px each side but 2 px at the start, the 1 px rule, 3 px for the
+    // chosen word's semibold), 8 px gap, then the model, 6 px, the dot, 6 px, the effort, 6 px, the 14 px chevron. The
+    // line's content is its width less 8 px.
+    const mode = textWidth('Ask', 13) + textWidth('Drop', 13) + 2 + 3 * 10 + 1 + 3
+    const row = (model: string, effort: string) => mode + 8 + textWidth(model, 13) + 6 + textWidth('·', 13) + 6 + textWidth(effort, 13) + 6 + 14
+    const content = (dock: number) => dock - 8
+    const comet = content(300)
+    expect(comet, 'the 382 px line is under the 330 px switch').toBeLessThanOrEqual(330)
+    expect(row('Claude Sonnet', 'Default effort'), 'the long words do not fit at 382 px (they wrapped)').toBeGreaterThan(comet)
+    for (const m of ['Opus', 'Fable', 'Sonnet']) for (const e of ['Default effort', 'Extra high effort', 'Ultracode effort']) expect(row(m, e), m + ' · ' + e).toBeLessThanOrEqual(comet)
+    for (const dock of [358, 368, 417]) {
+      expect(content(dock), dock + ' px dock keeps "Claude "').toBeGreaterThan(330)
+      for (const m of ['Claude Opus', 'Claude Fable', 'Claude Sonnet']) expect(row(m, 'Default effort'), dock + ': ' + m).toBeLessThanOrEqual(content(dock))
+    }
+  })
+})
