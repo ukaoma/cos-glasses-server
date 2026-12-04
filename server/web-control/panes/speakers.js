@@ -8,6 +8,8 @@
 (function () {
   'use strict';
   var W = window.COSWeb;
+  // QA review: the Refresh instruction in this device's words (app.js refreshWords: "Pull down to ..." where the page is pulled).
+  function rw(rest, mid) { if (W.refreshWords) return W.refreshWords(rest, mid); var o = 'Refresh' + (rest ? ' ' + rest : ''); return mid ? 'r' + o.slice(1) : o; }
   if (!W) return;
   var $ = W.$, esc = W.esc;
   var pane = $('pane-speakers');
@@ -499,7 +501,7 @@
     return (probed ? Promise.resolve() : requireNaming()).then(function () {
       return call('GET', '/api/voice/held-groups/batches');
     }).then(function (r) {
-      if (r.status !== 200 || !r.body) throw new Error('Interrupted naming history could not be read. Refresh to retry.');
+      if (r.status !== 200 || !r.body) throw new Error('Interrupted naming history could not be read. ' + rw('to retry') + '.');
       H.batches = (Array.isArray(r.body.batches) ? r.body.batches : []).map(parseBatch).filter(Boolean);
       H.historyError = '';
     }).catch(function (err) { H.historyError = err.message; });
@@ -584,7 +586,7 @@
       var message = str(r.body.message) || str(r.body.error) || (r.status === 200 ? 'Naming receipt ready' : 'Naming refused (' + r.status + ')');
       return { message: message, receipt: parseReceipt(r.body, r.status) };
     }, function (err) {
-      if (err && err.code === 'offline') throw new Error('Could not reach COS on your Mac. Check that it is awake and on Tailscale, then refresh to review any interrupted naming before retrying.');
+      if (err && err.code === 'offline') throw new Error('Could not reach COS on your Mac. Check that it is awake and on Tailscale, then ' + rw('to review any interrupted naming before retrying', true) + '.');
       throw err;
     });
   }
@@ -1647,7 +1649,7 @@
     var H = S.H;
     if (!H || H.state == null) return 'Asking the server what it is holding.';
     if (H.state === 'error') return 'Held voices could not be grouped. The card says why.';
-    if (H.extLoadFailed && !heldUsable(H)) return 'Held audio could not be read. Refresh to try again.';
+    if (H.extLoadFailed && !heldUsable(H)) return 'Held audio could not be read. ' + rw('to try again') + '.';
     if (heldUsable(H)) {
       var v = H.groups.length, l = H.loose.length;
       if (!v && !l) return 'Unrecognized voices wait here for 72 hours.';
@@ -1658,7 +1660,7 @@
   }
   function heldLead(H) {
     var v = H.groups.length, l = H.loose.length, p = H.pending;
-    if (!v && !l) return p > 0 ? 'Reading ' + p + ' held sample' + s(p) + '. Refresh in a moment.' : 'No unrecognized audio is being held. Record a meeting, then come back within 72 hours.';
+    if (!v && !l) return p > 0 ? 'Reading ' + p + ' held sample' + s(p) + '. ' + rw('in a moment') + '.' : 'No unrecognized audio is being held. Record a meeting, then come back within 72 hours.';
     var parts = [];
     if (v > 0) parts.push(v + ' voice' + s(v) + ' the server is holding, grouped by who they sound like across meetings.');
     if (l > 0) {
@@ -1810,7 +1812,7 @@
     } else {
       if (H.state === 'error' && H.error) body += notice('Voices could not be grouped: ' + H.error);
       else if (H.state === 'ready' && H.embedded === 0 && H.samples > 0) {
-        body += notice(H.speakerModel ? H.samples + ' held samples are still being read for grouping. Refresh in a moment.'
+        body += notice(H.speakerModel ? H.samples + ' held samples are still being read for grouping. ' + rw('in a moment') + '.'
           : H.samples + ' held samples cannot be grouped yet: the speaker model is not loaded on this Mac (Run checks shows it). The sessions are listed below.');
       }
       if (!H.extSessions.length) body += '<p class="sp-muted">' + esc(H.extError || 'No unrecognized audio is being held. Record a meeting, then come back within 72 hours.') + '</p>';

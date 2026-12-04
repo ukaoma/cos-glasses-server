@@ -274,6 +274,8 @@
               <!-- Anand slides 18 and 19: Refresh is the header's one icon (control.css .pg-refresh); on a phone, a pull. -->
               <div class="cx-actions"><button type="button" id="today-refresh" class="cx-btn quiet pg-refresh today-refresh" data-today-refresh aria-label="Refresh" title="Refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button></div>
             </header>
+            <!-- QA review: shown once on a touch-only screen until the first pull (app.js pullCueSync). -->
+            <p id="today-pull-cue" class="today-pull-cue" hidden>Pull down to refresh</p>
             <button type="button" class="ask-bar" data-open-ask>
               <svg class="icon"><use href="#i-ask"/></svg>
               <span class="ask-text">Ask COS or find a session</span>

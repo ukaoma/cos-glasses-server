@@ -11,6 +11,8 @@
 (function () {
   'use strict';
   var W = window.COSWeb;
+  // QA review: the Refresh instruction in this device's words (app.js refreshWords: "Pull down to ..." where the page is pulled).
+  function rw(rest, mid) { if (W.refreshWords) return W.refreshWords(rest, mid); var o = 'Refresh' + (rest ? ' ' + rest : ''); return mid ? 'r' + o.slice(1) : o; }
   var $ = W.$, esc = W.esc, api = W.api;
   var pane = $('pane-messages');
   var cos = W.cosChat;
@@ -312,7 +314,7 @@
     else if (S.recentState === 'error') detail = S.recentError === 'signed-out' ? 'Signed out' : 'Could not load messages';
     else if (S.recent && S.recent.length) detail = S.recent.length + ' ' + W.plural(S.recent.length, 'message', 'messages') + ', newest first';
     else if (S.recent) detail = 'No messages today';
-    else detail = 'Refresh to load';
+    else detail = rw('to load');
     return '<header class="cx-hero" data-tint="messages">' +
       '<span class="cx-glyph"><svg class="icon"><use href="#i-messages"/></svg></span>' +
       // Anand slides 15 and 16: the header names the place; Recent and Archive say which list it is.
@@ -379,7 +381,7 @@
     if (S.recentState === 'error') {
       return '<div class="cx-list"><p class="cx-empty">' + (S.recentError === 'signed-out'
         ? 'This browser is signed out. Connect it again.'
-        : 'Messages could not be loaded. Check that the Mac is awake, then refresh.') + '</p></div>';
+        : 'Messages could not be loaded. Check that the Mac is awake, then ' + rw('', true) + '.') + '</p></div>';
     }
     var list = S.recent || [];
     var q = S.q.trim();
@@ -395,7 +397,7 @@
   function archiveBody() {
     var q = S.q.trim();
     if (S.daysState === 'absent') return '<div class="cx-notice"><svg class="icon"><use href="#i-refresh"/></svg><span>Update the COS server to browse the archive.</span></div>';
-    if (S.daysState === 'error') return '<div class="cx-notice warn"><span>The archive could not be read. Refresh to try again.</span></div>';
+    if (S.daysState === 'error') return '<div class="cx-notice warn"><span>The archive could not be read. ' + esc(rw('to try again')) + '.</span></div>';
     if (S.archiveBusy) return '<p class="cx-note">Reading the archive…</p>';
     if (q.length >= 2 && S.archiveRan === q) {
       var hits = S.archiveHits || [];

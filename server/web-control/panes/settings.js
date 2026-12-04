@@ -9,6 +9,8 @@
 (function () {
   'use strict';
   var W = window.COSWeb;
+  // QA review: the Refresh instruction in this device's words (app.js refreshWords: "Pull down to ..." where the page is pulled).
+  function rw(rest, mid) { if (W.refreshWords) return W.refreshWords(rest, mid); var o = 'Refresh' + (rest ? ' ' + rest : ''); return mid ? 'r' + o.slice(1) : o; }
   var $ = W.$, esc = W.esc, api = W.api;
   var pane = $('pane-settings');
   var S = { data: null, state: 'idle', refreshing: false, refreshAt: 0, loadedAt: 0, failedAt: 0 };
@@ -217,14 +219,14 @@
       });
     }).catch(function () {
       if (!current()) return;
-      PUSH.reading = false; PUSH.error = 'Phone pings could not be checked. Refresh to try again.'; render();
+      PUSH.reading = false; PUSH.error = 'Phone pings could not be checked. ' + rw('to try again') + '.'; render();
     });
   }
   function pushBody() {
     if (!pushOn()) return '';
     pushLoad();
     // Until the first complete reconciliation, neither the boot gate nor this phone's subscription is known.
-    if (!PUSH.known) return group('Phone pings', '', row('This phone', PUSH.reading ? 'Checking phone pings…' : 'Phone pings could not be checked. Refresh to try again.', value(PUSH.reading ? 'Checking' : 'Unavailable')));
+    if (!PUSH.known) return group('Phone pings', '', row('This phone', PUSH.reading ? 'Checking phone pings…' : 'Phone pings could not be checked. ' + rw('to try again') + '.', value(PUSH.reading ? 'Checking' : 'Unavailable')));
     var current = PUSH.current, on = current && current.production, problem = pushProblem();
     var control = on ? '<button type="button" class="btn cx-push-action" data-set="push-off"' + (PUSH.busy ? ' disabled' : '') + '>Stop pings to this phone</button>' :
       '<button type="button" class="btn cx-push-action" data-set="push-on"' + (PUSH.busy || problem ? ' disabled' : '') + '>' + (PUSH.key ? 'Allow pings on this phone' : 'Send pings to this phone') + '</button>';
@@ -255,7 +257,7 @@
         if (!ok) throw new Error('unsubscribe');
         PUSH.subscription = null;
       }, function () { throw new Error('unsubscribe'); });
-    }).then(function () { PUSH.error = 'Device removed. COS will send no more pings to it.'; pushFinish(); }, function () { PUSH.error = 'Delivery has stopped if the device was removed. Refresh to check and finish turning off this phone.'; pushFinish(); });
+    }).then(function () { PUSH.error = 'Device removed. COS will send no more pings to it.'; pushFinish(); }, function () { PUSH.error = 'Delivery has stopped if the device was removed. ' + rw('to check and finish turning off this phone') + '.'; pushFinish(); });
   }
   function pushClick(act, button) {
     if (!pushOn() || PUSH.busy || !PUSH.known) return;

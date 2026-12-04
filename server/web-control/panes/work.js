@@ -9,6 +9,8 @@
 (function () {
   'use strict';
   var W = window.COSWeb;
+  // QA review: the Refresh instruction in this device's words (app.js refreshWords: "Pull down to ..." where the page is pulled).
+  function rw(rest, mid) { if (W.refreshWords) return W.refreshWords(rest, mid); var o = 'Refresh' + (rest ? ' ' + rest : ''); return mid ? 'r' + o.slice(1) : o; }
   var $ = W.$, esc = W.esc, api = W.api;
   var pane = $('pane-work');
 
@@ -94,7 +96,7 @@
     card_creation_unavailable: 'This server can’t create Work cards yet. Update the server.',
     task_bridge_unavailable: 'The task bridge didn’t answer. Try again in a moment.',
     intake_text_collision: 'The same words are on closed or archived work. Reopen that task instead, or dismiss this item.',
-    intake_busy: 'That item is already being saved.', intake_not_found: 'That item is no longer in Intake. Refresh.',
+    intake_busy: 'That item is already being saved.', get intake_not_found() { return 'That item is no longer in Intake. ' + rw() + '.'; },
     invalid_intake_action: 'Refresh Intake and try again.', invalid_intake_id: 'Refresh Intake and try again.',
     intake_store_full: 'Intake is full. Dismiss older items, then try again.',
     intake_store_closed: 'Intake is unavailable while the server restarts. Try again shortly.',
@@ -501,7 +503,7 @@
       S.caps = (d && d.capabilities) || {};
       S.complete = !!(d && d.complete === true);
       S.boardError = '';
-    }, function (err) { S.boardError = err.message || 'Work board is unavailable. Refresh before trying again.'; S.complete = false; if (!S.tasks) S.tasks = []; });
+    }, function (err) { S.boardError = err.message || 'Work board is unavailable. ' + rw('before trying again') + '.'; S.complete = false; if (!S.tasks) S.tasks = []; });
     var domains = S.domains ? Promise.resolve() : soft(api('/api/domains')).then(function (d) { S.domains = (d && Array.isArray(d.domains)) ? d.domains : []; });
     // Live session state only refines the status words, so the board never waits for it.
     loadSessions().then(function () { ITEMS = null; if (!S.loading) backgroundPaint(); });
@@ -1171,7 +1173,7 @@
         if (W.parseRoute().pane === 'work') pollHandoff(h, onUpdate);   // an answer that lands after leave() does not re-arm
       }, function (err) {
         h.fails = (h.fails || 0) + 1;
-        if ((err && err.status === 401) || h.fails >= 4) { h.pollStopped = 'Stopped checking: COS on your Mac did not answer. Refresh to check again.'; onUpdate(); return; }
+        if ((err && err.status === 401) || h.fails >= 4) { h.pollStopped = 'Stopped checking: COS on your Mac did not answer. ' + rw('to check again') + '.'; onUpdate(); return; }
         if (W.parseRoute().pane === 'work') pollHandoff(h, onUpdate);
       });
     }, 3000);

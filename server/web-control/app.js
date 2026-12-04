@@ -5769,12 +5769,12 @@
       }
       receipt.textContent = job.status === 'completed' ? 'Session finished.' : 'Session requested. Waiting for the assistant…';
       if (job.status === 'completed') return;
-      if (pass >= 8) { receipt.textContent = 'Session requested. Refresh the list to check its progress.'; return; }
+      if (pass >= 8) { receipt.textContent = 'Session requested. ' + refreshWords('the list to check its progress') + '.'; return; }
       setTimeout(function () {
         if (lastJob !== id) return;
         api('/api/query-jobs/by-client/' + id + '?generation=1').then(function (data) {
           showJob(data.job, id, pass + 1);
-        }, function () { if (lastJob === id) receipt.textContent = 'Session requested. Refresh the list to check its progress.'; });
+        }, function () { if (lastJob === id) receipt.textContent = 'Session requested. ' + refreshWords('the list to check its progress') + '.'; });
       }, Math.min(1000 * (pass + 1), 5000));
     }
     // What Start would send now. The key is the admission's identity: the same key re-sends the same clientJobId.
@@ -12748,6 +12748,27 @@
     return { lock: 'pull', dist: dist, ready: dist >= p.threshold, hold: true };
   }
   function pullOn() { try { return !!(window.matchMedia && window.matchMedia(PULL_MQ).matches); } catch (_e) { return false; } }
+  /** QA review: the words for Refresh on this device. Where the page is pulled (the icon is not drawn) they say so:
+   *  refreshWords() "Pull down to refresh", refreshWords('to try again') "Pull down to try again", refreshWords('Work')
+   *  "Pull down to refresh Work"; elsewhere the header's Refresh: "Refresh", "Refresh to try again", "Refresh Work".
+   *  mid: lower case first, for the middle of a sentence. Read each time it is drawn, so a fold changes it. */
+  function refreshWords(rest, mid) {
+    var r = rest ? String(rest) : '', out;
+    if (!pullOn()) out = 'Refresh' + (r ? ' ' + r : '');
+    else out = /^(to|for) /.test(r) ? 'Pull down ' + r : 'Pull down to refresh' + (r ? ' ' + r : '');
+    return mid ? out.charAt(0).toLowerCase() + out.slice(1) : out;
+  }
+  if (typeof window !== 'undefined' && window.COSWeb) window.COSWeb.refreshWords = refreshWords;
+  // QA review: the hidden icon tells a sighted touch user nothing, so Today says it once, quietly, under its header, until
+  // the first pull that refreshes on this device (remembered in this browser, never shown again). The slide draws only
+  // the arrow while pulling; this one muted line is the first-open cue.
+  var PULL_LEARNED_KEY = 'cos.pull.learned';
+  function pullLearned() { try { return window.localStorage && window.localStorage.getItem(PULL_LEARNED_KEY) === '1'; } catch (_e) { return true; } }
+  function pullCueSync() {
+    var el = $('today-pull-cue'); if (!el) return;
+    var show = pullOn() && !pullLearned();
+    if (el.hidden === show) el.hidden = !show;
+  }
   /** The open page's own Refresh, if it has one on screen (the phone keeps it for a screen reader: a 1 px box). */
   function pullTarget() {
     var pane = $('pane-' + parseRoute().pane);
@@ -12790,6 +12811,8 @@
   function pullRun(btn) {
     var started = Date.now();
     PULL.running = true;
+    try { if (window.localStorage) window.localStorage.setItem(PULL_LEARNED_KEY, '1'); } catch (_e) { /* the cue may show again */ }
+    pullCueSync();
     pullShow(0, false, true);
     btn.click();
     var check = function () {
@@ -12817,6 +12840,7 @@
   function pullHook() {
     if (PULL.hooked || typeof document === 'undefined' || !document.addEventListener) return;
     PULL.hooked = true;
+    if (window.addEventListener) window.addEventListener('resize', pullCueSync);   // a fold changes whether the page pulls
     // The move listener cannot be passive (a pull takes its moves from the browser), so it is attached only while a pull
     // could be starting and taken off again: every other scroll on the page stays on passive listeners.
     var clear = function () { PULL.g = null; if (document.removeEventListener) document.removeEventListener('touchmove', move, { passive: false }); };
@@ -12862,6 +12886,7 @@
   function boot() {
     if (typeof railSync === 'function') railSync();   // 7.0.29: before the shell shows, so the rail never moves the page
     if (typeof pullHook === 'function') pullHook();   // Anand slides 18 and 19: pull down to refresh on a phone
+    if (typeof pullCueSync === 'function') pullCueSync();
     // The open-time report's clock (ms since navigation start, -1 where there is none) and the two numbers boot gives it:
     // when boot started (every script had run) and the sign-in check's round trip. Kept inside boot, and FIRST_PAINT
     // looked up, never assumed, because the harnesses that run boot alone have neither.
