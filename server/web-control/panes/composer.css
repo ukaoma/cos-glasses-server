@@ -79,7 +79,8 @@
 :is(form, div).cmp-shell.cc-composer:not([data-chat-size='full']) > .cc-foot { display: none; }
 :is(form, div).cmp-shell.cc-composer > .cc-foot { order: 5; padding: 4px 6px 2px; flex-wrap: wrap; }
 /* 7.0.118, slide 5: the Messages row is three items: clip, words, Send. The row never wraps: beside two 44 px icons
-   and their gaps the words give way below 160 px rather than push a button onto a line of its own (382 px, no zoom). */
+   and their gaps the words give way below 160 px rather than push a button onto a line of its own (the field is 246 px
+   at 382 without the rail, 196 with it: cos-chat.js FIELD WIDTHS). */
 /* One line of words is the icons' 44 px at any field size (16 px, or 18.8 px under his 0.85 Safari zoom), so the three
    share one top; more lines grow the field upward with the icons at its foot. */
 :is(form, div).cmp-shell.cc-composer > .cmp-field { min-width: min(160px, calc(100% - 92px)); padding-block: calc((44px - 1.4em) / 2); }
@@ -88,7 +89,7 @@
    word is ink and semibold, the other muted; never orange (orange text is a link). Each word takes 44 px of tap height
    (an invisible layer, centred), and the line holds it. The line goes with the box when the grip folds the reply away,
    and when an Answer box has the keyboard (as cos-chat.css does). */
-/* The lead's 382 px check (Comet, the side rail on, the line about 300 px): the line never wraps. Ask | Drop keeps its
+/* 382 with the rail (the line about 300 px; cos-chat.js FIELD WIDTHS): the line never wraps. Ask | Drop keeps its
    words; the model says its name without "Claude " below 330 px of line, then gives way with an ellipsis. */
 /* Its own class, .cc-sendline: .cc-line is every message line in the COS thread (cos-chat.css), so a rule here on that
    name reached every bubble and card (QA review). Its own margin too, so nothing else's spacing lands under it. */

@@ -334,8 +334,8 @@
         '<svg class="icon cc-pick-chev" aria-hidden="true"><use href="#i-chev"/></svg>' +
         '<select class="cc-pick-sel" data-cos-effort aria-label="Effort for Ask">' + efforts.join('') + '</select></span>';
   }
-  // At 382 px with the side rail the line is about 300 px: there the model says its name without "Claude " (composer.css
-  // .cc-pick-brand), so Ask | Drop, the model and the effort stay one row.
+  // 382 with the rail (FIELD WIDTHS, chatSkeleton): the line is about 300 px, so the model says its name without
+  // "Claude " (composer.css .cc-pick-brand) and Ask | Drop, the model and the effort stay one row.
   function pickHtml(text) { var m = /^(Claude )(.+)$/.exec(String(text)); return m ? '<span class="cc-pick-brand">' + esc(m[1]) + '</span>' + esc(m[2]) : esc(text); }
   // The line's words: the model chosen (or the one Default runs, when the Mac says), then the effort.
   function pickWords() {
@@ -438,9 +438,9 @@
   if (W.onRoute) W.onRoute(function (r) { if (C.sendAs !== 'ask' && !(r && r.pane === 'messages' && r.args && r.args[0] === 'cos')) setSendAs('ask'); });
   // The round button and Return: the chat sends as the line says; every other box asks (a reply has no Drop).
   function sendNow(k) { return k === CHAT && sendAsDrop() ? doDrop() : doAsk(k); }
-  // The lead's 382 px check (Comet 382x557, the side rail on): the field is 196 px and the whole hint needs 201 of its
-  // 180. Where it does not fit on one line, the box says the short form (the house rule, app.js sxPlaceholderFit),
-  // measured with the field's own font and width, again when the width changes and once the fonts are in.
+  // 382 with the rail (FIELD WIDTHS, chatSkeleton): the field's 180 px of room is short of the whole hint's 201. Where a
+  // form does not fit on one line, the box says the next one (the house rule, app.js sxPlaceholderFit), measured with
+  // the field's own font and width, again when the width changes and once the fonts are in.
   var FIT = { ctx: null };
   function hintFits(field, text) {
     try {
@@ -497,7 +497,13 @@
         (threadOn() && !only ? '<p class="cc-thread" data-cos-thread role="status">' + esc(threadLine()) + '</p>' : '') + '</header>' +
       '<div class="cc-feed' + (historyOn() ? ' cc-history' : '') + '" data-cos-feed aria-live="polite"></div>' +
       '<div class="cc-reply-dock"><div class="cc-latest-row"><button type="button" class="link-btn cc-latest" data-cos="latest">Jump to latest</button></div>' +
-      // Slide 5: with the clip and send alone in the row the whole hint fits on one line (201 px of 230 at 382 px).
+      // FIELD WIDTHS, the one statement of them (every other comment and test points here). The side rail is on when the
+      // screen's short side is under 600 px and its long side under 1.6 times it (theme.js): the folded Duo has it; a
+      // phone held upright and a desktop window (Comet at 382x557 on a Mac) do not. The dock is the window less 32 px of
+      // gutters, less 50 px more with the rail; the field is the dock less 104 px (the box's 12, the clip and send at
+      // 44 each, their gaps), and its words get 16 px less. So the field is, without the rail and with it: 382 wide,
+      // 246 and 196; 390, 254 and 204; 449 or 450, 313 or 314 and 264. The whole hint (201 px at 16 px) fits without
+      // the rail at every one of these; with it, fitHint steps down to a shorter form.
       composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Ask COS or drop a thought' : 'Ask COS', hints: drop ? ['Ask or drop a thought', 'Ask or drop'] : null,
         // QA review 3: what a drop is, said where touch can see it, while Drop is chosen (fitHint picks the form).
         dropHints: drop ? ['Drop a thought. It is not sent to anyone.', 'Drop a thought. Not sent to anyone.', 'Drop it. Not sent to anyone.', 'Not sent to anyone'] : null,

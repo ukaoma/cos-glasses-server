@@ -6,10 +6,10 @@
  *  - slide 4: Ask | Drop in words, on a line under the box (Drop's tray icon read as download, its word only for screen
  *    readers).
  *  - slide 5: only the clip and send stay in the box (no mic: Miles uses iOS's own dictation, and the base has none);
- *    Ask | Drop and the model go on the line under it, so "Ask COS or drop a thought" fits on one line at 382 px.
+ *    Ask | Drop and the model go on the line under it, so "Ask COS or drop a thought" fits on one line at 382 without the rail.
  *  - slide 6 (Android Chrome phone): no scroll bar line in the field, the icons on one centre line, the clip's ring not
  *    cut off at the top, and the model and effort as one line under the box (slide 5), so no sheet.
- *  - the lead's 382 px check (Codex, Comet 382x557 with the side rail): the field was 196 px, the hint did not fit and
+ *  - 382 with the rail (field widths: cos-chat.js FIELD WIDTHS, the one statement): the field was 196 px, the hint did not fit and
  *    the line wrapped to two rows. Now the hint is the short form where the whole one does not fit, and the line is one row.
  *  - the lead's regression check: a numbered Reply lost Model and Effort with slide 5. It has them on its line again, and
  *    the model and the effort chosen there reach the request, from the COS thread and from a Reply.
@@ -370,7 +370,7 @@ describe('slide 5: only the clip and send stay in the box; Ask | Drop and the mo
     const ph = (dropIt: boolean) => /id="cos-input" rows="1" maxlength="2000" placeholder="([^"]*)"/.exec(loadChat(true, { dropIt }).chat._chatSkeleton())![1]
     expect([ph(true), ph(false)]).toEqual(['Ask COS or drop a thought', 'Ask COS'])
   })
-  it('the whole hint fits on one line in the field at 382 px: the box\'s own padding, two 44 px icons and their gaps', () => {
+  it('382 without the rail: the whole hint fits on one line in the field (the box\'s own padding, two 44 px icons and their gaps)', () => {
     const gutter = Number(/--gutter: (\d+)px;/.exec(APP_CSS)![1])
     const shell = /:is\(form, div\)\.cmp-shell \{\n\s*display: flex; flex-wrap: wrap; align-items: flex-end; gap: (\d+)px; flex-direction: row; padding: (\d+)px;[^}]*border: (\d+)px solid/.exec(CMP)!
     const fieldPad = Number(/\.cmp-field \{\n[^}]*padding: 11px (\d+)px;/.exec(CMP)![1])
@@ -383,7 +383,9 @@ describe('slide 5: only the clip and send stay in the box; Ask | Drop and the mo
     const room = field - 2 * fieldPad, words = textWidth('Ask COS or drop a thought', 16)
     expect(icons).toBe(2)
     expect(Math.round(words), 'the hint at 16 px').toBe(201)
-    expect(room, 'room in the field for the hint at 382 px').toBeGreaterThanOrEqual(words)
+    expect(room, 'room in the field for the hint at 382 without the rail').toBeGreaterThanOrEqual(words)
+    expect(field, '246 px, as FIELD WIDTHS says').toBe(246)
+    expect(CHAT).toContain("// 246 and 196; 390, 254 and 204; 449 or 450, 313 or 314 and 264.")
     expect(field, 'the field keeps its 160 px floor').toBeGreaterThanOrEqual(160)
   })
   it('the keyboard help stays in the box\'s foot, shown with the reply expanded; the line\'s pickers are 44 px and 16 px type', () => {
@@ -441,11 +443,10 @@ describe('slide 23: the Today Ask box is 44 px with an 8 px corner', () => {
   })
 })
 
-describe('the lead\'s 382 px check: the hint shows whole and the line under the box is one row', () => {
-  // Field and line widths per size, from Codex's WebKit run of this lane (the dock is the screen less 32 px of gutters,
-  // and 50 px more with the side rail): Comet 382x557 196 px (rail), 390x450 204 (rail), Home Screen 449x797 313.
-  // 390x844 has no rail (254); the folded Duo 450x640 has it (264).
-  const SIZES: Array<[string, number]> = [['382 rail', 196], ['390 rail', 204], ['390', 254], ['449', 313], ['450 rail', 264]]
+describe('382 with the rail and the other widths: the hint shows whole and the line under the box is one row', () => {
+  // Field widths as cos-chat.js FIELD WIDTHS states them (the one statement; Codex's WebKit runs measured 196, 204, 313).
+  const SIZES: Array<[string, number]> = [['382 without the rail', 246], ['382 with the rail', 196], ['390 without the rail', 254], ['390 with the rail', 204],
+    ['449 without the rail', 313], ['450 with the rail', 264]]
   const FORMS = ['Ask COS or drop a thought', 'Ask or drop a thought', 'Ask or drop']
   const field = (width: number, placeholder: string) => {
     const attrs: Record<string, string> = { placeholder, 'data-hints': FORMS.join('|') }
@@ -472,7 +473,7 @@ describe('the lead\'s 382 px check: the hint shows whole and the line under the 
       expect(shown).toBe(width - 16 >= textWidth('Ask COS or drop a thought', 16) + 2 ? 'Ask COS or drop a thought' : 'Ask or drop a thought')
     })
   }
-  it('at 382 px with the rail it is the short form, and it goes back to the whole hint when the box is wider', () => {
+  it('382 with the rail: the short form, and back to the whole hint when the box is wider', () => {
     const a = loadChat(true, { style, canvas })
     const f = field(196, 'Ask COS or drop a thought')
     a.inputs['cos-input'] = f
@@ -520,7 +521,7 @@ describe('the lead\'s 382 px check: the hint shows whole and the line under the 
     b.chat._fitHint()
     expect([g.attrs.placeholder, g.height]).toEqual(['Ask or drop a thought', 56])
   })
-  it('the line is one row at 382 px: below 330 px it drops "Claude ", and the widest Claude pair still fits; text keeps its size', () => {
+  it('382 with the rail: the line is one row; below 330 px it drops "Claude ", and the widest Claude pair still fits; text keeps its size', () => {
     expect(CMP).toContain('.cc-sendline { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 44px; margin: 0; padding: 0 4px; container-type: inline-size; }')
     expect(CMP).toContain('@container (max-width: 330px) { .cc-pick-brand { display: none; } }')
     expect(CMP).toContain('.cc-pick:first-child { flex: 0 1 auto; }')
@@ -532,9 +533,9 @@ describe('the lead\'s 382 px check: the hint shows whole and the line under the 
     const mode = textWidth('Ask', 13) + textWidth('Drop', 13) + 2 + 3 * 10 + 1 + 3
     const row = (model: string, effort: string) => mode + 8 + textWidth(model, 13) + 6 + textWidth('·', 13) + 6 + textWidth(effort, 13) + 6 + 14
     const content = (dock: number) => dock - 8
-    const comet = content(300)
-    expect(comet, 'the 382 px line is under the 330 px switch').toBeLessThanOrEqual(330)
-    expect(row('Claude Sonnet', 'Default effort'), 'the long words do not fit at 382 px (they wrapped)').toBeGreaterThan(comet)
+    const comet = content(300)   // 382 with the rail
+    expect(comet, 'the line at 382 with the rail is under the 330 px switch').toBeLessThanOrEqual(330)
+    expect(row('Claude Sonnet', 'Default effort'), 'the long words do not fit at 382 with the rail (they wrapped)').toBeGreaterThan(comet)
     for (const m of ['Opus', 'Fable', 'Sonnet']) for (const e of ['Default effort', 'Extra high effort', 'Ultracode effort']) expect(row(m, e), m + ' · ' + e).toBeLessThanOrEqual(comet)
     for (const dock of [358, 368, 417]) {
       expect(content(dock), dock + ' px dock keeps "Claude "').toBeGreaterThan(330)
