@@ -2640,7 +2640,9 @@
       (line ? '<span class="cc-rt-line">' + esc(line) + '</span>' : '') + (acts ? '<span class="cc-rt-acts">' + acts + '</span>' : '') +
       '</span><span class="cc-note-t">' + esc(clockOnly(time)) + '</span></p>';
   }
-  /** Failed runs no message note names (a failed run leaves no message): their own rows, inside the stretch shown. */
+  /** Failed runs that no message note names get rows of their own, inside the stretch shown. A run refused before it
+   *  was admitted never had a message; one that failed after it has its turn removed when it ends, so it has a note
+   *  only if the timeline's sweep caught the turn while it ran (that note is drawn by rtNoteHtml, not here). */
   function rtGapRows() {
     if (!timelineOn() || RT.state !== 'ready' || C.hist.state !== 'ready') return [];
     var have = {}, oldest = '';
@@ -2658,7 +2660,10 @@
       return !C.hist.older || (!!oldest && new Date(t).toISOString() >= oldest);
     }).map(function (r) { return { at: new Date(Date.parse(r.firedAt)).toISOString(), html: rtNoteHtml(null, r) }; });
   }
-  /** The routines and their recent runs, read with the thread's history (and again while a run is still going). */
+  /** The routines and their recent runs. Read when the thread's history first loads; after that only on the one timer
+   *  (rtNext: a run still going, a routine's next scheduled run plus RT_AFTER_RUN_MS, a new note no run names), when
+   *  the thread is shown or the page is visible again with the last read over RT_STALE_MS old or owed (rtWake), and
+   *  after Run it now (answered, or not answered in time). */
   function loadRoutines(force) {
     if (RT.state === 'loading' || (!force && RT.state !== 'idle')) return;
     RT.state = 'loading';
