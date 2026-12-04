@@ -1027,10 +1027,11 @@
     r = r || parseRoute();
     var key = railPaneKey(r), acts = key ? RAIL_TABLE[key].acts : [];
     for (var i = 0; i < acts.length; i++) if (acts[i].bar && (!acts[i].due || acts[i].due(r))) return true;
-    // Messages' list: only beside a COS chat (round two: no chat, no Jump to latest or Full screen, no bar).
+    // Messages' list: beside a COS chat. Round three: until /api/health answers the chat is not known yet, and it keeps
+    // the bar (no 26 to 40 px drop on his open Duo when it answers); only a chat known to be off loses it.
     var chat = typeof window !== 'undefined' && window.COSWeb ? window.COSWeb.cosChat : null;
     return r.pane === 'messages' && !r.args.length && typeof openChatFits === 'function' && openChatFits() &&
-      !!(chat && chat.known && chat.known() && chat.on && chat.on());
+      !!(chat && (!(chat.known && chat.known()) || (chat.on && chat.on())));
   }
   function railPaneButton(cls, words, key) {
     return function (a, i) {
