@@ -476,6 +476,13 @@ html.kb-reply .cx-reply-form { bottom: var(--vv-below, 0px); padding-bottom: 8px
 .cc .cc-note-link.quiet, .cc .cc-note-no { color: var(--tertiary); }
 @media (any-pointer: coarse) { .cc .cc-note-link::after { content: ''; position: absolute; inset: -12px -6px; } }
 
+/* Anand slide 7: a routine's note as drawn. Its name on the first line with the time at the right, what the run found
+   under it, then Open (or Run it now on today's failed run). The same quiet column as every note. */
+.cc .cc-rt .cc-note-text { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.cc .cc-rt-name { font: 600 14px/1.4 var(--body); color: var(--ink); }
+.cc .cc-rt-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 2px; }
+@media (any-pointer: coarse) { .cc .cc-rt-acts .cx-btn { min-height: 44px; } }
+
 /* 7.0.53 Part A (Miles 20:52 on F1's partR "a1" frames): a Reply ready row is the session speaking, one row per session,
    on the thread's hairline with no card around its words. Tokens only (amber.css restyles them); no glass, held. */
 .rr { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; align-items: start; margin: 0; padding: 12px 0; border-top: 1px solid var(--row-border); }

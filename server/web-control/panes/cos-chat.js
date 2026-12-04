@@ -1355,6 +1355,7 @@
           if (/^b:/.test(e.id)) { if (!(e.kind === 'notification' && e.ref && cards[e.ref.id])) rows.push({ at: e.at, html: noteHtml(e) }); return; }
           rows.push({ at: e.at, html: histHtml(e) });
         });
+        rtGapRows().forEach(function (g) { rows.push(g); });
       }
       // 7.0.52: Ask mode's earlier asks from today's web conversation, as history cards; a number an Ask on this page
       // shows is that Ask. With any drawn, the chat takes the history's day lines.
@@ -2145,6 +2146,7 @@
     if (!TAIL) { watchTail(C.host && C.host.querySelector('[data-cos-feed]')); followLatest(); }
     histListen();
     if (timelineOn()) loadEra();
+    if (timelineOn()) loadRoutines();
     C.hist.state = 'loading';
     var H = C.hist;   // an answer for a history that was reset since (the timeline turned on or off) is dropped
     api(histUrl('')).then(function (d) {
@@ -2195,7 +2197,7 @@
       if (H !== C.hist) return;
       var got = d && Array.isArray(d.entries) ? d.entries : [];
       if (d && typeof d.newest === 'string' && d.newest) C.hist.newest = d.newest;
-      if (got.length || (d && Array.isArray(d.updated) && d.updated.length)) { histMerge(got.concat(d.updated || []), 'newer'); paintFeed(false); reattach(); }
+      if (got.length || (d && Array.isArray(d.updated) && d.updated.length)) { histMerge(got.concat(d.updated || []), 'newer'); rtSaw(got); paintFeed(false); reattach(); }
       // S1 5632c3fb: when the byte cap cuts `updated`, `more` is true with no new chats, so a page of ends alone also
       // reads on (bounded by HIST_NEWER_PAGES; `newest` moves with each page).
       if (d && d.more === true && (got.length || (Array.isArray(d.updated) && d.updated.length))) return loadNewer(n + 1);
@@ -2330,6 +2332,8 @@
   function noteWords(v) { return typeof v === 'string' && W.harnessStrip ? W.harnessStrip(v) : (v == null ? '' : String(v)); }
   function noteHtml(e) {
     var r = e.ref || {}, s = '';
+    // Anand slide 7: a routine's message reads as the routine (rtNoteHtml, routine titles below).
+    if (e.kind === 'message') { var run = rtRunOf(e); if (run) return rtNoteHtml(e, run); }
     // 7.0.111 (Codex 7.0.110 #4): only words an agent or COS wrote are cleaned. His own are shown as he wrote them: his
     // answer to a session's question, and the question he asked in Messages or on the glasses (a message note's line).
     // 7.0.113 (Codex delta review): and a meeting's title, which he can write himself. Only these two lines are an
@@ -2368,6 +2372,217 @@
       else if (C.focusItem) { C.focusItem = ''; W.toast('That notification is no longer kept in this chat.'); }
     }
   }
+  // ── BEGIN routine titles (Anand slide 7, 2026-12-04) ──
+  // A routine's message was drawn as its whole request: Asked in Messages: “Morning brief for Anand. Friday, November
+  // 27, 2026, 07:00 A…” #7, three lines that repeat the date the day line above it already shows. It now reads as the
+  // routine's name, what the run found, its time and Open; a run that failed says so, with Run it now on today's.
+  // Messages' Recent rows take the same name and line (panes/messages.js, W.routineTitles.view). Display only, from what
+  // the Mac already keeps: the routines' own run records (GET /api/routines and their runs: status, times, the start of
+  // the answer), matched to a message by its era and number. No model is called and no stored row is rewritten, so old
+  // rows read the same way. A server without these routes, or a message no run names, is drawn as before.
+  var RT = { state: 'idle', at: 0, names: {}, enabled: {}, runs: [], byKey: {}, running: {}, polls: 0, timer: null, sawTimer: null };
+  var RT_RUNS = 30, RT_LINE_MAX = 120, RT_NAME_MAX = 60, RT_PREVIEW_CHARS = 120, RT_POLL_MS = 60000, RT_POLLS = 30;
+  var RT_FAILED = { failed: 1, interrupted: 1, submit_failed: 1 };
+  var RT_ENDED = { completed: 1, failed: 1, interrupted: 1, canceled: 1, submit_failed: 1, unknown: 1 };
+  var RT_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+  var RT_DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+  // The morning brief's own section labels (lib/morning-brief-prompt.ts). In the start of an answer whose line breaks
+  // were folded away (a run's preview) they run into the words: one at the start is dropped, and the next one ends it.
+  var RT_LABELS = 'CALENDAR|FROM RECENT MEETINGS|DUE|WAITING ON YOU|MOVING|CARRY THIS|BODY|OPENING|PULSE|ALSO|SKILL \\/[\\w:.-]+';
+  var RT_LEAD = new RegExp('^(?:' + RT_LABELS + ')(?::|\\s|$)\\s*'), RT_NEXT = new RegExp('\\s(?:' + RT_LABELS + ')(?=:|\\s|$)');
+  function rtBound(s, n) {
+    s = String(s || '').replace(/\s+/g, ' ').trim();
+    if (s.length <= n) return s;
+    var cut = s.slice(0, n - 1), sp = cut.lastIndexOf(' ');
+    return (sp > n / 2 ? cut.slice(0, sp) : cut).replace(/[\s,;:.]+$/, '') + '\u2026';
+  }
+  function rtTrimLead(s) { return s.replace(/^[\s,.;:|\u00b7\u2013\u2014-]+/, ''); }
+  // One line as it reads: no Markdown marks, no link targets, one space between words.
+  function rtClean(s) {
+    return String(s).replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/^\s*(?:#{1,6}|>|[-*+\u2022]|\d{1,3}[.)])\s+/, '').replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
+  }
+  // A section label on its own line: no small letters ("CALENDAR", "DUE"), or a few words ending in a colon ("Calendar:").
+  function rtLabelLine(s) { return (s.length <= 40 && !/[a-z]/.test(s) && /[A-Z]{2}/.test(s)) || (/:$/.test(s) && s.split(' ').length <= 4); }
+  // The day the row's day line shows, where a line opens with it: "Friday, November 27, 2026, 07:00 America/Chicago",
+  // "Fri Nov 27", "November 27th", "2026-11-27", "11/27". Only at the start of a line, never inside a sentence.
+  function rtDateRe(d) {
+    var wd = RT_DAYS[d.getDay()], mo = RT_MONTHS[d.getMonth()], day = d.getDate(), y = d.getFullYear(), m = d.getMonth() + 1;
+    var md = '(?:' + mo + '|' + mo.slice(0, 3) + ')\\.?\\s+' + day + '(?:st|nd|rd|th)?(?:,?\\s+' + y + ')?';
+    var iso = y + '-' + ('0' + m).slice(-2) + '-' + ('0' + day).slice(-2), us = m + '\\/' + day + '(?:\\/' + y + ')?';
+    var clock = '(?:,?\\s+(?:at\\s+)?\\d{1,2}:\\d{2}(?:\\s*[ap]\\.?m\\.?(?![a-z]))?(?:\\s+[A-Za-z]+\\/[A-Za-z_]+)?)?';
+    return new RegExp('^(?:(?:' + wd + '|' + wd.slice(0, 3) + ')\\.?,?\\s+)?(?:' + md + '|' + iso + '|' + us + ')(?!\\d)' + clock, 'i');
+  }
+  /** What a routine's answer found, in one bounded line: its first line that is not a label, its own heading only when
+   *  that says more than the routine's name and the day, and never an "unavailable" line while a real one follows. */
+  function routineFinding(text, name, when) {
+    var d = when && W.toDate ? W.toDate(when) : null, date = d ? rtDateRe(d) : null;
+    var named = name ? new RegExp('^' + String(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w])', 'i') : null;
+    var lines = String(text == null ? '' : text).split(/\r?\n/), spare = '';
+    for (var i = 0; i < lines.length; i++) {
+      var s = rtClean(lines[i]);
+      if (!s || rtLabelLine(s)) continue;
+      if (named && named.test(s)) s = rtTrimLead(rtTrimLead(s.replace(named, '')).replace(/^for\s+[^,.:;]{1,40}[,.:;]\s*/i, ''));
+      if (date) s = rtTrimLead(s.replace(date, ''));
+      s = rtTrimLead(s.replace(RT_LEAD, ''));
+      var cut = RT_NEXT.exec(s);
+      if (cut) s = s.slice(0, cut.index).trim();
+      if (!s || rtLabelLine(s)) continue;
+      if (/^[^:]{1,40}:\s*unavailable\b/i.test(s)) { spare = spare || s; continue; }
+      return rtBound(s, RT_LINE_MAX);
+    }
+    return spare ? rtBound(spare, RT_LINE_MAX) : '';
+  }
+  /** The routine's name: its own (GET /api/routines), the morning brief's, or the one its request was written with. */
+  function routineName(id, query) {
+    var n = (id && RT.names[id]) || (id === 'morning-brief' ? 'Morning brief' : '');
+    if (!n) { var m = /^Scheduled COS routine "([^"\n]{1,80})"/.exec(String(query || '')); n = m ? m[1] : ''; }
+    return rtBound(n, RT_NAME_MAX) || 'Routine';
+  }
+  /** A Recent row's title and line (panes/messages.js): null for a row no routine made. */
+  function routineView(t) {
+    if (!t || t.origin !== 'routine') return null;
+    var name = routineName(t.originId, t.query);
+    if (!String(t.text || '').trim()) return { title: name, line: 'This run came back empty.', empty: true };
+    return { title: name, line: routineFinding(t.text, name, t.queryTimestamp || t.timestamp) };
+  }
+  function rtKey(era, no) { return String(era || 'legacy') + ':' + no; }
+  /** The run that made this message note, or null. */
+  function rtRunOf(e) {
+    var r = e && e.ref;
+    return r && r.type === 'message' && Number.isInteger(r.no) && Object.prototype.hasOwnProperty.call(RT.byKey, rtKey(r.era, r.no)) ? RT.byKey[rtKey(r.era, r.no)] : null;
+  }
+  function rtDay(v) { var d = W.toDate(v); return d ? d.toDateString() : ''; }
+  /** A later run of the same routine on the same day that finished or is still going: the day was not left without one. */
+  function rtLater(run) {
+    var t = Date.parse(run.firedAt);
+    return RT.runs.some(function (o) {
+      return o !== run && o.routineId === run.routineId && o.day === run.day && Date.parse(o.firedAt) > t && (o.status === 'completed' || !RT_ENDED[o.status]);
+    });
+  }
+  /** What the run found, from the start of its answer the Mac keeps (null: it finished with no answer; '': not kept). */
+  function rtFound(run, name, at) {
+    var src = typeof run.preview === 'string' ? run.preview : '';
+    if (!src.trim()) return run.status === 'completed' && run.completedAt ? null : '';
+    var line = routineFinding(src, name, at);
+    // The preview stops at RT_PREVIEW_CHARS: a line that runs to its end was cut there.
+    var tail = src.replace(/\s+/g, ' ').trim();
+    if (line && src.length >= RT_PREVIEW_CHARS && !/\u2026$/.test(line) && tail.slice(-line.length) === line) {
+      var sp = line.lastIndexOf(' ');
+      line = (sp > 0 ? line.slice(0, sp) : line).replace(/[\s,;:.]+$/, '') + '\u2026';
+    }
+    return line;
+  }
+  /** A routine's note in the thread (e: its message note, or null for a failed run no note names). */
+  function rtNoteHtml(e, run) {
+    var name = routineName(run.routineId, ''), st = String(run.status || ''), at = e ? e.at : run.firedAt;
+    var fired = clockOnly(run.firedAt || at), title = name, line = '', acts = '', time = at;
+    var r = (e && e.ref) || {}, no = Number.isInteger(r.no) && r.no > 0 ? r.no : 0;
+    var open = !no ? '' : C.msgEra && r.era === C.msgEra ? noteLink('Open #' + no, 'data-kind="message" data-no="' + no + '"', true, hashOf('messages', ['m', no])) : '<span class="cc-note-no">#' + no + '</span>';
+    if (RT_FAILED[st] || st === 'canceled') {
+      var stopped = st === 'canceled', today = rtDay(run.firedAt || at) === new Date().toDateString(), later = rtLater(run);
+      var what = run.routineId === 'morning-brief' ? 'brief' : 'result';
+      title = name + (stopped ? ' was stopped' : ' didn\u2019t run');
+      line = 'The ' + fired + ' run ' + (stopped ? 'was stopped before it finished' : 'failed') + (later || stopped ? '.' : ', so there is no ' + what + (today ? ' today.' : ' for that day.'));
+      if (!stopped && today && !later && RT.names[run.routineId] && RT.enabled[run.routineId] !== false) {
+        var busy = !!RT.running[run.routineId];
+        acts = '<button type="button" class="cx-btn quiet cc-rt-run" data-cos="rt-run" data-id="' + esc(run.routineId) + '"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Starting\u2026' : 'Run it now') + '</button>';
+      }
+      time = run.firedAt || at;
+    } else if (st === 'completed') {
+      var found = rtFound(run, name, at);
+      if (found === null) { title = name + ' came back empty'; line = 'The ' + fired + ' run finished with no answer.'; }
+      else line = found;
+      acts = open;
+      time = run.completedAt || at;
+    } else if (RT_ENDED[st]) acts = open;   // ended, and what it found is no longer kept
+    else line = 'Running now.';
+    return '<p class="cc-note cc-rt" data-hist="' + esc(e ? e.id : 'rt:' + run.id) + '"><span></span><span class="cc-note-text"><span class="cc-rt-name">' + esc(title) + '</span>' +
+      (line ? '<span class="cc-rt-line">' + esc(line) + '</span>' : '') + (acts ? '<span class="cc-rt-acts">' + acts + '</span>' : '') +
+      '</span><span class="cc-note-t">' + esc(clockOnly(time)) + '</span></p>';
+  }
+  /** Failed runs no message note names (a failed run leaves no message): their own rows, inside the stretch shown. */
+  function rtGapRows() {
+    if (!timelineOn() || RT.state !== 'ready' || C.hist.state !== 'ready') return [];
+    var have = {}, oldest = '';
+    C.hist.entries.forEach(function (e) {
+      if (e.kind === 'message' && e.ref) have[rtKey(e.ref.era, e.ref.no)] = 1;
+      if (!oldest || String(e.at) < oldest) oldest = String(e.at);
+    });
+    // One row a day per routine: the scheduler's retries of a failed admission are each a run (runs come newest first).
+    var said = {};
+    return RT.runs.filter(function (r) {
+      var t = Date.parse(r.firedAt);
+      if (!RT_FAILED[r.status] || !isFinite(t) || (Number.isInteger(r.globalMsgNum) && have[rtKey(r.messageEra, r.globalMsgNum)]) || rtLater(r)) return false;
+      if (said[r.routineId + '|' + r.day]) return false;
+      said[r.routineId + '|' + r.day] = 1;
+      return !C.hist.older || (!!oldest && new Date(t).toISOString() >= oldest);
+    }).map(function (r) { return { at: new Date(Date.parse(r.firedAt)).toISOString(), html: rtNoteHtml(null, r) }; });
+  }
+  /** The routines and their recent runs, read with the thread's history (and again while a run is still going). */
+  function loadRoutines(force) {
+    if (RT.state === 'loading' || (!force && RT.state !== 'idle')) return;
+    RT.state = 'loading';
+    var soft = function (p) { return p.then(function (d) { return d; }, function () { return null; }); };
+    Promise.all([soft(api('/api/routines')), soft(api('/api/routines/morning-brief/runs?limit=' + RT_RUNS)), soft(api('/api/routines/runs?limit=' + RT_RUNS))]).then(function (r) {
+      RT.at = Date.now();
+      // Nothing answered (an older server, or the Mac out of reach): drawn as before, and read again with the history.
+      if (!r[0] && !r[1] && !r[2]) { RT.state = 'idle'; return; }
+      var names = {}, enabled = {}, runs = [], byKey = {};
+      (r[0] && Array.isArray(r[0].routines) ? r[0].routines : []).forEach(function (x) {
+        if (x && typeof x.id === 'string' && typeof x.name === 'string' && x.name.trim()) { names[x.id] = x.name; enabled[x.id] = x.enabled !== false; }
+      });
+      [[r[1], 'morning-brief'], [r[2], '']].forEach(function (p) {
+        (p[0] && Array.isArray(p[0].runs) ? p[0].runs : []).forEach(function (x) {
+          if (!x || typeof x !== 'object' || typeof x.firedAt !== 'string') return;
+          var run = Object.assign({}, x, { routineId: p[1] || (typeof x.routineId === 'string' ? x.routineId : '') });
+          if (!run.routineId) return;
+          runs.push(run);
+          if (Number.isInteger(run.globalMsgNum) && !byKey[rtKey(run.messageEra, run.globalMsgNum)]) byKey[rtKey(run.messageEra, run.globalMsgNum)] = run;
+        });
+      });
+      RT.names = names; RT.enabled = enabled; RT.runs = runs; RT.byKey = byKey; RT.state = 'ready';
+      rtPollIfRunning();
+      if (timelineOn() && C.hist.state === 'ready') paintFeed(false);
+    });
+  }
+  // A run still going is read again every minute, at most RT_POLLS times in a row, so its note turns into what it found.
+  // Hidden, it waits without reading and without counting.
+  function rtPollIfRunning(hidden) {
+    var soon = Date.now() - 12 * 3600000;
+    if (!RT.runs.some(function (x) { return !RT_ENDED[x.status] && Date.parse(x.firedAt) > soon; })) { RT.polls = 0; return; }
+    if (RT.timer || RT.polls >= RT_POLLS) return;
+    if (!hidden) RT.polls++;
+    RT.timer = setTimeout(function () {
+      RT.timer = null;
+      if (!timelineOn()) return;
+      if (document.hidden) return rtPollIfRunning(true);
+      loadRoutines(true);
+    }, RT_POLL_MS);
+  }
+  // New message notes that no run names yet (a routine that fired while the chat was open): the runs are read again,
+  // at most every 30 seconds.
+  function rtSaw(list) {
+    if (RT.state === 'idle' || RT.sawTimer) return;
+    if (!(list || []).some(function (e) { return e && e.kind === 'message' && /^b:/.test(String(e.id)) && !rtRunOf(e); })) return;
+    RT.sawTimer = setTimeout(function () { RT.sawTimer = null; loadRoutines(true); }, Math.max(0, 30000 - (Date.now() - RT.at)));
+  }
+  /** Run it now, on today's failed run (POST /api/routines/:id/run, the routine's own Run now and its limits). */
+  function rtRun(id) {
+    if (!id || RT.running[id]) return;
+    RT.running[id] = true; paintFeed(false);
+    api('/api/routines/' + encodeURIComponent(id) + '/run', { method: 'POST', body: {} }).then(function () {
+      RT.running[id] = false; RT.polls = 0;
+      W.toast(routineName(id, '') + ' started. It shows here when it is done.');
+      loadRoutines(true);
+    }, function (err) {
+      RT.running[id] = false;
+      W.toast((err && err.message) || 'It did not start. Try again in a moment.');
+      paintFeed(false);
+    });
+  }
+  W.routineTitles = { view: routineView, finding: routineFinding, name: routineName, _state: function () { return RT; } };
+  // ── END routine titles ──
   /** Scroll to the card C.focusItem names, if it is drawn (his tap asked for it). True when it was. */
   function showFocusItem() {
     // First: an expired or overtaken Back placement is dropped (returnPending), so C.focusTop is only ever this card's,
@@ -3727,6 +3942,7 @@
     if (what === 'asks-retry') { C.back.state = 'idle'; loadBack(); return paintFeed(false); }
     if (what === 'hist-again') return retryEntry(t.getAttribute('data-id'));
     if (what === 'tl-open') return openNote(t);
+    if (what === 'rt-run') return rtRun(t.getAttribute('data-id'));
     if (what === 'rr-open') return rrOpen(t.getAttribute('data-rr'));
     if (what === 'rr-more') return rrToggle(t.getAttribute('data-rr'), t.tagName === 'BUTTON' ? 'count' : 'words');
     if (what === 'rr-answer') return rrAnswer(t.getAttribute('data-rr'));
