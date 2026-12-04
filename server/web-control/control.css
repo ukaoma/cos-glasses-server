@@ -181,7 +181,7 @@
 /* Quiet bordered button (Control's .bordered small). */
 .cx-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--radius); border: 1px solid var(--btn-border); background: var(--btn-bg); color: var(--ink); font: 500 13.5px/1 var(--body); white-space: nowrap; }
 .cx-btn .icon { width: 15px; height: 15px; stroke-width: 1.8; }
-.cx-btn:disabled { opacity: 0.45; }
+.cx-btn:disabled, .cx-btn[aria-disabled='true'] { opacity: 0.45; }   /* aria-disabled: still focusable (Settings' update check) */
 .cx-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .cx-btn.quiet { border-color: var(--panel-border); }
 @media (max-width: 599px) { .cx-btn { font-size: 14.5px; } }

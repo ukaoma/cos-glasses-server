@@ -526,15 +526,22 @@ describe('Settings: the web app’s own row (slide 19)', () => {
   it('the result is said in a polite live region beside the row when the check ends; Checking is not said; focus stays', async () => {
     const k = kit(html())
     expect(k.api.wrap()).toContain('</div><p id="set-webapp-said" class="sr-only" role="status" aria-live="polite"></p>')
-    k.api.check()
+    k.api.check(true)   // the person pressed Check for update
     expect(k.said.said).toEqual([])
     await flush()
     expect(k.said.said).toEqual(['Up to date.'])
     for (const [theirs, words] of [[html({ ...LISTS, 'boot-scripts': LISTS['boot-scripts'].replace('c1', 'c9') }), 'Update ready. Reload to start using the new version.'],
       [html({ ...LISTS, 'lazy-panes': null }), 'The update check is unavailable here.'], [new TypeError('x'), 'Could not check for an update.']] as const) {
-      const r = kit(theirs as any); r.api.check(); await flush()
+      const r = kit(theirs as any); r.api.check(true); await flush()
       expect(r.said.said).toEqual([words])
     }
+    // Round two: the automatic check on open says only an update or a failure, never "Up to date" on every visit.
+    for (const [theirs, words] of [[html(), []], [html({ ...LISTS, 'lazy-panes': null }), []],
+      [html({ ...LISTS, 'boot-scripts': LISTS['boot-scripts'].replace('c1', 'c9') }), ['Update ready. Reload to start using the new version.']], [new TypeError('x'), ['Could not check for an update.']]] as const) {
+      const r = kit(theirs as any); r.api.check(); await flush()
+      expect(r.said.said).toEqual(words)
+    }
+    expect(SETTINGS).toContain("if (act === 'webapp-check') return webAppCheck(true);")
     expect(BLOCK).not.toMatch(/set-webapp-said[^\n]*focus\(/)
   })
   it('a failed read says it could not check; a 503 too', async () => {
@@ -561,7 +568,7 @@ describe('Settings: the web app’s own row (slide 19)', () => {
     expect(browser.indexOf("group('Experiments'")).toBeLessThan(browser.indexOf('webAppGroup()'))
     expect(browser.indexOf('webAppGroup()')).toBeLessThan(browser.indexOf("group('Sign-in'"))
     expect(SETTINGS).toContain("if (WEBAPP.state !== 'ready' && Date.now() - WEBAPP.at > 60000) webAppCheck();")
-    expect(SETTINGS).toContain("if (act === 'webapp-check') return webAppCheck();")
+    expect(SETTINGS).toContain("if (act === 'webapp-check') return webAppCheck(true);")
     expect(SETTINGS).toContain("if (act === 'webapp-reload') return webAppReload();")
   })
 })
