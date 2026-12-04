@@ -588,3 +588,84 @@ describe('slide 7 review: failure breadcrumbs (W.layoutCrumb), fixed labels and 
     }
   })
 })
+
+describe('slide 7 round two: a failed read never erases the rows, and is retried on a bounded backoff', () => {
+  afterEach(() => { vi.useRealTimers() })
+  const tick = async (n = 60) => { for (let i = 0; i < n; i++) await Promise.resolve() }
+  const DAY = (h: number, m = 0) => new Date(2026, 11, 4, h, m)
+  const failedAt7 = briefRun({ globalMsgNum: 8, day: '2026-12-04', firedAt: iso(DAY(7)), status: 'failed' })
+  const down = () => Object.assign(new Error('x'), { code: 'unreachable' })
+  function setup() {
+    vi.useFakeTimers({ now: DAY(7, 30), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const mode = { routines: 'ok', brief: 'ok', skills: 'ok' } as Record<string, 'ok' | 'down' | 'hang'>
+    let release: () => void = () => {}
+    const answer = (key: string, ok: unknown) => () => mode[key] === 'down' ? down() : mode[key] === 'hang' ? new Promise(r => { release = () => r(ok) }) : ok
+    const ROUT = { protocolVersion: 1, routines: [{ id: 'morning-brief', name: 'Morning brief', enabled: true, nextRunAt: iso(new Date(2026, 11, 5, 7)) }] }
+    const h = load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': answer('routines', ROUT),
+      [BRIEF_RUNS]: answer('brief', { runs: [failedAt7] }), [SKILL_RUNS]: answer('skills', { runs: [] }) }, { fake: true })
+    const reads = () => h.calls.filter(c => c.path === BRIEF_RUNS).length
+    const rowShown = () => h.feed.innerHTML.includes('Morning brief didn’t run')
+    return { h, mode, reads, rowShown, release: () => release() }
+  }
+  it('every read failing keeps the rows and Run it now as they were', async () => {
+    const { h, mode, reads, rowShown } = setup()
+    h.RT._shown(true); h.chat._loadHistory(); await tick()
+    expect(rowShown()).toBe(true)
+    mode.routines = mode.brief = mode.skills = 'down'
+    h.setHidden(true); await vi.advanceTimersByTimeAsync(11 * 60000); h.setHidden(false); await tick()   // a stale wake
+    expect(reads()).toBe(2)
+    expect(rowShown(), 'still drawn').toBe(true)
+    expect(h.feed.innerHTML).toContain('Run it now')
+    expect(h.RT._state().state).toBe('ready')
+  })
+  it('a partial failure replaces only the lists that answered', async () => {
+    const { h, mode, rowShown } = setup()
+    h.RT._shown(true); h.chat._loadHistory(); await tick()
+    mode.brief = 'down'
+    h.setHidden(true); await vi.advanceTimersByTimeAsync(11 * 60000); h.setHidden(false); await tick()
+    expect(rowShown(), 'the brief’s runs are the last good ones').toBe(true)
+    expect(h.RT._state().runs.length).toBe(1)
+  })
+  it('a repaint while a read is in flight draws from the last good read', async () => {
+    const { h, mode, rowShown, release } = setup()
+    h.RT._shown(true); h.chat._loadHistory(); await tick()
+    mode.brief = 'hang'
+    h.setHidden(true); await vi.advanceTimersByTimeAsync(11 * 60000); h.setHidden(false); await tick()
+    expect(h.RT._state().loading).toBe(true)
+    h.chat._paintFeed(false)
+    expect(rowShown(), 'during the read').toBe(true)
+    release(); await tick()
+    expect(h.RT._state().loading).toBe(false)
+    expect(rowShown()).toBe(true)
+  })
+  it('one retry timer, a minute then five, then it stops and the read is owed to the next wake', async () => {
+    const { h, mode, reads, rowShown } = setup()
+    mode.routines = mode.brief = mode.skills = 'down'
+    h.RT._shown(true); h.chat._loadHistory(); await tick()
+    expect(reads()).toBe(1)
+    expect(h.rtTimers(), 'one retry').toBe(1)
+    await vi.advanceTimersByTimeAsync(59000); await tick()
+    expect(reads()).toBe(1)
+    await vi.advanceTimersByTimeAsync(1000); await tick()
+    expect(reads(), 'the first retry, a minute on').toBe(2)
+    expect(h.rtTimers()).toBe(1)
+    await vi.advanceTimersByTimeAsync(5 * 60000); await tick()
+    expect(reads(), 'the second, five minutes on').toBe(3)
+    expect(h.rtTimers(), 'and then none').toBe(0)
+    await vi.advanceTimersByTimeAsync(6 * 3600000); await tick()
+    expect(reads(), 'the backoff stopped').toBe(3)
+    mode.routines = mode.brief = mode.skills = 'ok'
+    h.setHidden(true); h.setHidden(false); await tick()
+    expect(reads(), 'the owed read at the next wake').toBe(4)
+    expect(rowShown()).toBe(true)
+    expect(h.RT._state().retries, 'a full read resets the count').toBe(0)
+  })
+  it('a hidden page makes no retry read', async () => {
+    const { h, mode, reads } = setup()
+    mode.routines = mode.brief = mode.skills = 'down'
+    h.RT._shown(true); h.chat._loadHistory(); await tick()
+    h.setHidden(true)
+    await vi.advanceTimersByTimeAsync(2 * 3600000); await tick()
+    expect(reads()).toBe(1)
+  })
+})

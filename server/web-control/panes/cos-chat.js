@@ -2581,7 +2581,7 @@
   // the Mac already keeps: the routines' own run records (GET /api/routines and their runs: status, times, the start of
   // the answer), matched to a message by its era and number. No model is called and no stored row is rewritten, so old
   // rows read the same way. A server without these routes, or a message no run names, is drawn as before.
-  var RT = { state: 'idle', at: 0, names: {}, enabled: {}, until: {}, nextRuns: [], runs: [], byKey: {}, running: {}, polls: 0, late: false, timer: null, timerAt: 0, sawAt: 0, shown: false, owed: false, owedAt: 0 };
+  var RT = { state: 'idle', at: 0, names: {}, enabled: {}, until: {}, nextRuns: [], runs: [], byKey: {}, running: {}, polls: 0, late: false, timer: null, timerAt: 0, sawAt: 0, shown: false, owed: false, owedAt: 0, loading: false, briefRuns: [], skillRuns: [], retries: 0, retryAt: 0 };
   var RT_RUNS = 30, RT_LINE_MAX = 120, RT_NAME_MAX = 60, RT_PREVIEW_CHARS = 120, RT_POLL_MS = 60000, RT_POLLS = 30;
   // A read older than RT_STALE_MS is made again when the thread is shown or the page is visible again; a routine's
   // scheduled run is read RT_AFTER_RUN_MS after its time (a brief takes minutes); a new note is read RT_SAW_MS on.
@@ -2747,40 +2747,66 @@
   }
   /** The routines and their recent runs. Read when the thread's history first loads; after that only on the one timer
    *  (rtNext: a run still going, a routine's next scheduled run plus RT_AFTER_RUN_MS, a new note no run names), when
-   *  the thread is shown or the page is visible again with the last read over RT_STALE_MS old or owed (rtWake), and
-   *  after Run it now (answered, or not answered in time). */
+   *  the thread is shown or the page is visible again with the last read over RT_STALE_MS old or owed (rtWake), after
+   *  a read that failed (rtRetry), and after Run it now (answered, or not answered in time). */
   function loadRoutines(force) {
-    if (RT.state === 'loading' || (!force && RT.state !== 'idle')) return;
-    RT.state = 'loading';
+    if (RT.loading || (!force && RT.state !== 'idle')) return;
+    RT.loading = true;   // RT.state stays as it was: rows and notes keep drawing from the last good read meanwhile
     var why = ['ok', 'ok', 'ok'];
     var soft = function (p, i) { return p.then(function (d) { return d; }, function (err) { why[i] = rtWhy(err); return null; }); };
     Promise.all([soft(api('/api/routines'), 0), soft(api('/api/routines/morning-brief/runs?limit=' + RT_RUNS), 1), soft(api('/api/routines/runs?limit=' + RT_RUNS), 2)]).then(function (r) {
+      RT.loading = false;
       RT.at = Date.now();
-      if (why.some(function (w) { return w !== 'ok'; })) rtCrumb('reads', { rl: why[0], br: why[1], sr: why[2], n: why.filter(function (w) { return w !== 'ok'; }).length });
-      // Nothing answered (an older server, or the Mac out of reach): drawn as before, and read again with the history.
-      if (!r[0] && !r[1] && !r[2]) { RT.state = 'idle'; return; }
-      var names = {}, enabled = {}, nextRuns = [], runs = [], byKey = {}, until = {};
-      (r[0] && Array.isArray(r[0].routines) ? r[0].routines : []).forEach(function (x) {
-        if (x && typeof x.id === 'string' && typeof x.name === 'string' && x.name.trim()) { names[x.id] = x.name; enabled[x.id] = x.enabled !== false; }
-        var next = x && typeof x.nextRunAt === 'string' ? Date.parse(x.nextRunAt) : NaN;
-        var open = x && x.breakerState && typeof x.breakerState.openUntil === 'string' ? Date.parse(x.breakerState.openUntil) : NaN;
-        if (x && typeof x.id === 'string' && isFinite(open)) until[x.id] = open;
-        if (isFinite(next)) nextRuns.push(next);
-      });
-      [[r[1], 'morning-brief'], [r[2], '']].forEach(function (p) {
-        (p[0] && Array.isArray(p[0].runs) ? p[0].runs : []).forEach(function (x) {
-          if (!x || typeof x !== 'object' || typeof x.firedAt !== 'string') return;
-          var run = Object.assign({}, x, { routineId: p[1] || (typeof x.routineId === 'string' ? x.routineId : '') });
-          if (!run.routineId) return;
-          runs.push(run);
-          if (Number.isInteger(run.globalMsgNum) && !byKey[rtKey(run.messageEra, run.globalMsgNum)]) byKey[rtKey(run.messageEra, run.globalMsgNum)] = run;
+      var failed = why.some(function (w) { return w !== 'ok'; });
+      if (failed) rtCrumb('reads', { rl: why[0], br: why[1], sr: why[2], n: why.filter(function (w) { return w !== 'ok'; }).length });
+      // Round two (review): a read that failed never erases what the last good one showed. Only the lists that answered
+      // are replaced; with none, everything stays as it was (an older server, or the Mac out of reach, before any good
+      // read: drawn as before).
+      if (r[0]) {
+        var names = {}, enabled = {}, nextRuns = [], until = {};
+        (Array.isArray(r[0].routines) ? r[0].routines : []).forEach(function (x) {
+          if (x && typeof x.id === 'string' && typeof x.name === 'string' && x.name.trim()) { names[x.id] = x.name; enabled[x.id] = x.enabled !== false; }
+          var next = x && typeof x.nextRunAt === 'string' ? Date.parse(x.nextRunAt) : NaN;
+          var open = x && x.breakerState && typeof x.breakerState.openUntil === 'string' ? Date.parse(x.breakerState.openUntil) : NaN;
+          if (x && typeof x.id === 'string' && isFinite(open)) until[x.id] = open;
+          if (isFinite(next)) nextRuns.push(next);
         });
-      });
-      RT.names = names; RT.enabled = enabled; RT.until = until; RT.nextRuns = nextRuns; RT.runs = runs; RT.byKey = byKey; RT.state = 'ready';
-      if (!RT.runs.some(rtGoing)) { RT.polls = 0; RT.late = false; }
+        RT.names = names; RT.enabled = enabled; RT.until = until; RT.nextRuns = nextRuns;
+      }
+      if (r[1]) RT.briefRuns = rtRunsFrom(r[1], 'morning-brief');
+      if (r[2]) RT.skillRuns = rtRunsFrom(r[2], '');
+      if (r[0] || r[1] || r[2]) {
+        var byKey = {};
+        RT.runs = (RT.briefRuns || []).concat(RT.skillRuns || []);
+        RT.runs.forEach(function (run) { if (Number.isInteger(run.globalMsgNum) && !byKey[rtKey(run.messageEra, run.globalMsgNum)]) byKey[rtKey(run.messageEra, run.globalMsgNum)] = run; });
+        RT.byKey = byKey; RT.state = 'ready';
+      }
+      if (!failed) RT.retries = 0;
+      if (RT.state === 'ready' && !RT.runs.some(rtGoing)) { RT.polls = 0; RT.late = false; }
       rtNext();
+      if (failed) rtRetry();
       if (timelineOn() && C.hist.state === 'ready') paintFeed(false);
     });
+  }
+  function rtRunsFrom(d, id) {
+    var out = [];
+    (d && Array.isArray(d.runs) ? d.runs : []).forEach(function (x) {
+      if (!x || typeof x !== 'object' || typeof x.firedAt !== 'string') return;
+      var run = Object.assign({}, x, { routineId: id || (typeof x.routineId === 'string' ? x.routineId : '') });
+      if (run.routineId) out.push(run);
+    });
+    return out;
+  }
+  // A read that failed (all of it or part) is tried again once on the one timer, RT_RETRY_MS[n] on: a minute, then five,
+  // then no more. After that the read is owed, and made at the next shown or visible wake or the next scheduled read.
+  // A full read resets the count. Hidden, the timer reads nothing (rtFire), as for every read.
+  var RT_RETRY_MS = [60000, 5 * 60000];
+  function rtRetry() {
+    var n = RT.retries || 0;
+    if (n >= RT_RETRY_MS.length || !RT.shown) { RT.owed = true; return; }
+    RT.retries = n + 1;
+    RT.retryAt = Date.now() + RT_RETRY_MS[n];
+    rtSet(RT.retryAt);
   }
   // ── the one timer (review fix, 2026-12-04) ──
   // Every later read of the runs goes through ONE timer, RT.timer, set for the earliest of: a minute on while a run is
@@ -2792,8 +2818,9 @@
   // thread leaves the screen (mount(host, false), or any route that is not the COS thread while its chat is not on
   // screen: another pane, a numbered message, an archive day), and the read it would have made is owed from its time:
   // shown again after that time, the read is made at once; before it, the timer is set again. It reads at most once when it fires; on a hidden page it reads nothing and owes the read,
-  // which is made when the page is visible again (and then sets the next one). A read that fails sets none. With no run
-  // going and no routine scheduled, none is set. Shown again, or visible again, with the last read more than
+  // which is made when the page is visible again (and then sets the next one). A read that fails sets one retry, a
+  // minute on, then five (rtRetry), then none: the read is owed to the next wake. With no run going, no routine
+  // scheduled and no retry left, none is set. Shown again, or visible again, with the last read more than
   // RT_STALE_MS old, one read is made.
   function rtGoing(x) { return !RT_ENDED[x.status] && Date.parse(x.firedAt) > Date.now() - 12 * 3600000; }
   function rtClear() { if (RT.timer) clearTimeout(RT.timer); RT.timer = null; RT.timerAt = 0; }
@@ -2808,6 +2835,7 @@
   function rtFire() {
     var going = RT.runs.some(rtGoing);
     RT.timer = null; RT.timerAt = 0; RT.sawAt = 0;
+    if (RT.retryAt && RT.retryAt <= Date.now()) RT.retryAt = 0;
     if (!RT.shown || !timelineOn()) return;
     if (document.hidden) { RT.owed = true; return; }
     if (going && RT.polls >= RT_POLLS) RT.late = true;   // this is the one late read
@@ -2821,6 +2849,7 @@
     if (RT.runs.some(rtGoing)) at = RT.polls < RT_POLLS ? now + RT_POLL_MS : RT.late ? Infinity : now + RT_LATE_MS;
     RT.nextRuns.forEach(function (t) { if (t + RT_AFTER_RUN_MS > now) at = Math.min(at, t + RT_AFTER_RUN_MS); });
     if (RT.sawAt) at = Math.min(at, RT.sawAt);
+    if (RT.retryAt > now) at = Math.min(at, RT.retryAt);
     rtSet(at);
   }
   /** The thread is on screen (mount) or not. Off clears the timer; the read it would have made is owed from its time
@@ -2833,7 +2862,7 @@
   }
   /** Shown again, or the page visible again: the read it owes, or one if the last is stale, else the next timer. */
   function rtWake() {
-    if (!RT.shown || document.hidden || !timelineOn() || RT.state === 'loading') return;
+    if (!RT.shown || document.hidden || !timelineOn() || RT.loading) return;
     var owed = RT.owed || (RT.owedAt && RT.owedAt <= Date.now());
     RT.owedAt = 0;
     if (owed || (RT.at && Date.now() - RT.at > RT_STALE_MS)) { RT.owed = false; loadRoutines(true); return; }
