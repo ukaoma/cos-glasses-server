@@ -1518,9 +1518,10 @@
       drop.disabled = !!k.busy || (!text && !withFiles) || (withFiles && (waiting || failed));
       drop.textContent = k.busy === 'drop' ? 'Dropping…' : withFiles && waiting ? 'Uploading…' : 'Drop it instead';
     }
-    var attach = form.querySelector('.cc-attach'), picker = form.querySelector('[data-cos-file]');
-    if (attach) attach.classList.toggle('full', k.atts.length >= MAX_ATTS);
-    if (picker) picker.disabled = k.atts.length >= MAX_ATTS || !!k.busy;
+    // Slide 3: the clip is a button over three inputs (clipHtml); all of them, and the clip with them, close together.
+    var attach = form.querySelector('.cc-attach'), shut = k.atts.length >= MAX_ATTS || !!k.busy;
+    if (attach) { attach.classList.toggle('full', k.atts.length >= MAX_ATTS); attach.disabled = shut; }
+    Array.prototype.forEach.call(form.querySelectorAll('[data-cos-file]'), function (picker) { picker.disabled = shut; });
     if (!jobs) setNote(k, 'Ask needs the durable query jobs switch on your Mac.' + (drop ? ' Drop still works.' : ''));
     else if (failed && !k.note) setNote(k, 'A file did not upload. Retry it or remove it, then Ask.');
   }
@@ -1583,21 +1584,86 @@
   // (paintProgress, by the chip's id). Nothing here sends: each caller sends the ready ids its own way, and only once
   // pending() and failed() are both false.
   // opts.any (a session turn): no accept list, so any file, and the label says the limits.
+  // Anand slide 3 (Miles on the Dec 2 call: "take a photo, choose a photo, choose a file"): the camera lives inside the
+  // clip at every width. The clip is a button; a tap opens a small menu right above it (clipToggle, below) with the three
+  // ways in. Each item is a label over its own file input, which keeps the caller's attribute, so every composer's change,
+  // disable and full paths read all three as they read the clip and the camera before.
+  var PHOTO_ACCEPT = 'image/*,.heic,.heif,video/mp4,.mp4,video/quicktime,.mov';
+  function clipItem(icon, words, attrs, fileAttr) {
+    return '<label class="cc-clip-item"><svg class="icon" aria-hidden="true"><use href="#i-' + icon + '"/></svg><span>' + esc(words) + '</span>' +
+      '<input type="file" class="cc-file" ' + attrs + ' ' + fileAttr + ' aria-label="' + esc(words) + '"></label>';
+  }
   function clipHtml(fileAttr, opts) {
     var any = !!(opts && opts.any);
     var label = any ? 'Attach photos or files, up to 5, ' + mb(opts.any) + ' each' : (opts && opts.label) || 'Attach photos or files';
-    return '<label class="cx-btn cc-attach" title="' + esc(label) + '"><svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg><span class="sr-only">' + esc(label) + '</span>' +
-      // No capture attribute: iOS then offers Photo Library, Take Photo and Choose File.
-      '<input type="file" class="cc-file" multiple' + (any ? '' : ' accept="' + ACCEPT + '"') + ' ' + fileAttr + ' aria-label="' + esc(label) + '"></label>';
+    return '<span class="cc-clip"><button type="button" class="cx-btn cc-attach" data-clip-open aria-expanded="false" title="' + esc(label) + '">' +
+      '<svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg><span class="sr-only">' + esc(label) + '</span></button>' +
+      '<span class="cc-clip-menu" data-clip-menu role="group" aria-label="' + esc(label) + '" hidden>' +
+        // 6.99.27: Take a photo only where `capture` opens a camera (a phone or tablet): a desktop browser ignores it and
+        // would open a second file picker under that name.
+        (cameraOn() ? clipItem('camera', 'Take a photo', 'accept="image/*" capture="environment"', fileAttr) : '') +
+        clipItem('photo', 'Choose a photo', 'multiple accept="' + PHOTO_ACCEPT + '"', fileAttr) +
+        clipItem('doc', 'Choose a file', 'multiple' + (any ? '' : ' accept="' + ACCEPT + '"'), fileAttr) +
+      '</span></span>';
   }
-  // 6.99.27 (Miles: "take picture"): the camera itself, one tap. On a phone or tablet only: a desktop browser ignores
-  // `capture` and would open a second file picker labelled Take photo.
   function cameraOn() { return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); }
-  function cameraHtml(fileAttr) {
-    if (!cameraOn()) return '';
-    return '<label class="cx-btn cc-attach cc-camera" title="Take photo"><svg class="icon" aria-hidden="true"><use href="#i-camera"/></svg><span class="sr-only">Take photo</span>' +
-      '<input type="file" class="cc-file" accept="image/*" capture="environment" ' + fileAttr + ' aria-label="Take photo"></label>';
+  // Slide 3: no camera beside the clip at any width; it is the clip menu's Take a photo. Kept for its callers.
+  function cameraHtml() { return ''; }
+  // The clip's menu: one open at a time, fixed to the screen so a scrolling reply box cannot clip it, right above its
+  // clip (below it when there is no room above). A tap outside, Escape, or a choice closes it; the picker a choice
+  // opens is the browser's own. A clip whose inputs are all disabled (full, or sending) opens nothing.
+  var CLIP = { open: null };
+  function clipClose(focusBack) {
+    var o = CLIP.open; if (!o) return;
+    CLIP.open = null;
+    o.menu.hidden = true; o.btn.setAttribute('aria-expanded', 'false');
+    if (focusBack && o.btn.focus) o.btn.focus();
   }
+  function clipPlace() {
+    var o = CLIP.open; if (!o) return;
+    if (!o.btn.isConnected || !o.btn.getClientRects().length) { clipClose(false); return; }
+    var r = o.btn.getBoundingClientRect(), vw = window.innerWidth || 0, vh = window.innerHeight || 0, m = o.menu;
+    m.style.left = '0px'; m.style.top = '0px';
+    // Where 0,0 lands (a transformed sheet moves a fixed box), then the box's own size.
+    var at = m.getBoundingClientRect(), w = at.width, h = at.height;
+    var top = r.top - h - 6 >= 8 ? r.top - h - 6 : Math.max(8, Math.min(r.bottom + 6, vh - h - 8));
+    var left = Math.max(8, Math.min(r.left, vw - w - 8));
+    m.style.left = Math.round(left - at.left) + 'px'; m.style.top = Math.round(top - at.top) + 'px';
+  }
+  function clipToggle(btn) {
+    var wrap = btn.closest('.cc-clip'), menu = wrap && wrap.querySelector('[data-clip-menu]');
+    var same = !!(CLIP.open && CLIP.open.menu === menu);
+    clipClose(false);
+    if (!menu || same) return false;
+    var live = Array.prototype.some.call(menu.querySelectorAll('input[type="file"]'), function (i) { return !i.disabled; });
+    if (!live) return false;
+    menu.hidden = false; btn.setAttribute('aria-expanded', 'true');
+    CLIP.open = { btn: btn, menu: menu };
+    clipPlace();
+    return true;
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target, btn = t && t.closest ? t.closest('[data-clip-open]') : null;
+    if (btn) {
+      // From a key (detail 0), the first choice takes focus, so the arrow and Tab keys read the menu.
+      if (clipToggle(btn) && e.detail === 0) { var first = CLIP.open.menu.querySelector('input:not([disabled])'); if (first) first.focus(); }
+      return;
+    }
+    if (CLIP.open && t && t.closest && t.closest('[data-clip-menu]') === CLIP.open.menu) setTimeout(function () { clipClose(false); }, 0);
+  }, true);
+  document.addEventListener('pointerdown', function (e) {
+    var o = CLIP.open, t = e.target; if (!o) return;
+    if (t && t.closest && (t.closest('[data-clip-menu]') === o.menu || t.closest('[data-clip-open]') === o.btn)) return;
+    clipClose(false);
+  }, true);
+  document.addEventListener('keydown', function (e) { if (CLIP.open && e.key === 'Escape') { e.preventDefault(); clipClose(true); } }, true);
+  // Tab past the last choice leaves the menu: it closes behind the keyboard, as a tap outside does.
+  document.addEventListener('focusin', function (e) {
+    var o = CLIP.open, t = e.target; if (!o || !t || !t.closest) return;
+    if (t.closest('[data-clip-menu]') !== o.menu && t.closest('[data-clip-open]') !== o.btn) clipClose(false);
+  }, true);
+  document.addEventListener('scroll', function () { if (CLIP.open) clipPlace(); }, { capture: true, passive: true });
+  if (window.addEventListener) window.addEventListener('resize', function () { if (CLIP.open) clipPlace(); });
   // The limits in plain words, under the chips of a session turn.
   function limitLine(box) {
     return box && box.anyBytes ? 'Up to 5 files, ' + mb(box.anyBytes) + ' each (videos up to ' + mb(MAX_VIDEO) + '). The session gets where each one is on your Mac.' : 'Up to 5 photos or files.';

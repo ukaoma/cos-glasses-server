@@ -808,25 +808,31 @@ describe('6.99.27: a session box takes any file, as it is, and says the limits i
   it('the clip: no accept list for a session (any file), the chat’s list elsewhere, which includes image/*', () => {
     const { kit } = loadChat(H27)
     const any = kit.clipHtml('data-sx-file', { any: 64 * MB })
-    expect(any).not.toContain('accept=')
+    // Anand slide 3: the clip is a menu; its Choose a file takes any file, its Choose a photo keeps the photo list.
+    expect(any).toContain('class="cc-file" multiple data-sx-file aria-label="Choose a file"')
+    expect(any.match(/accept="[^"]*"/g)).toEqual(['accept="image/*,.heic,.heif,video/mp4,.mp4,video/quicktime,.mov"'])
     expect(any).toContain('aria-label="Attach photos or files, up to 5, 64 MB each"')
     expect(any).not.toMatch(/capture/)
     const narrow = kit.clipHtml('data-ask-file')
     expect(narrow).toMatch(/accept="image\/\*,/)
   })
 
-  it('Take photo: on a phone, the camera itself (image/*, capture environment); on a desktop, not drawn', () => {
-    const phone = loadChat(H27, {}, { coarse: true }).kit.cameraHtml('data-sx-file')
-    expect(phone).toContain('<input type="file" class="cc-file" accept="image/*" capture="environment" data-sx-file aria-label="Take photo">')
-    expect(phone).toContain('#i-camera')
+  it('Take a photo: on a phone, the camera itself (image/*, capture environment) inside the clip; on a desktop, not drawn', () => {
+    // Anand slide 3: the camera lives inside the clip at every width, so cameraHtml draws nothing beside it.
+    const phone = loadChat(H27, {}, { coarse: true }).kit
+    expect(phone.clipHtml('data-sx-file')).toContain('<input type="file" class="cc-file" accept="image/*" capture="environment" data-sx-file aria-label="Take a photo">')
+    expect(phone.clipHtml('data-sx-file')).toContain('#i-camera')
+    expect(phone.cameraHtml('data-sx-file')).toBe('')
+    expect(loadChat(H27).kit.clipHtml('data-sx-file')).not.toContain('capture=')
     expect(loadChat(H27).kit.cameraHtml('data-sx-file')).toBe('')
   })
 
-  it('7.0.118: the chat’s own composer has the clip alone (its iOS sheet offers Take Photo or Video); other boxes keep the camera kit', () => {
+  it('7.0.118: the chat’s own composer has the clip alone; slide 3: every other box too, the camera in the clip’s menu', () => {
     const c = loadChat(H27, {}, { coarse: true })
     expect(CHAT).not.toContain("cameraHtml('data-cos-file')")
     expect(CHAT).toContain("clipHtml('data-cos-file', { label: 'Attach photos, videos or files' })")
-    expect(c.kit.cameraHtml('data-sx-file')).toContain('capture="environment"')
+    expect(c.kit.cameraHtml('data-sx-file')).toBe('')
+    expect(c.kit.clipHtml('data-sx-file')).toContain('capture="environment"')
   })
 })
 
@@ -930,7 +936,8 @@ describe('6.99.27: Today’s reply box takes any file and says the limits', () =
     const h = load({ data: { needs: [NEED] }, routes: OK_ROUTES, api: { '/api/work-board/your-move': { available: true, items: [NEED] } }, cosChat: c.chat })
     h.ta.open('need', 'act-1', h.opener())
     await flush()
-    expect(h.els['ta-clip']!.innerHTML).not.toContain('accept=')
+    // Anand slide 3: the clip's Choose a file takes any file (its Choose a photo keeps the photo list).
+    expect(h.els['ta-clip']!.innerHTML).toContain('class="cc-file" multiple data-ta-file aria-label="Choose a file"')
     ;(h.document.appended.listeners.change as Array<(e: unknown) => void>)[0]!({ target: { hasAttribute: (a: string) => a === 'data-ta-file', files: [file('trace.zip', 'application/zip')], value: '' } })
     expect(xhr().headers['X-COS-Purpose']).toBe('session-turn')
     expect(h.els['ta-files']!.innerHTML).toContain('Up to 5 files, 64 MB each')
@@ -981,7 +988,9 @@ describe('6.99.27: the Sessions reader’s box (Fork and Send) takes photos and 
     t.page.paint()
     expect(t.els['session-clip']!.innerHTML).toContain('capture="environment"')
     expect(t.els['session-clip']!.innerHTML).toContain('data-sx-file')
-    expect(t.els['session-clip']!.innerHTML.match(/accept=/g)).toEqual(['accept='])   // the camera's image/* only
+    // Anand slide 3: the camera's image/* and the photo picker's list; Choose a file has none (any file).
+    expect(t.els['session-clip']!.innerHTML.match(/accept=/g)).toEqual(['accept=', 'accept='])
+    expect(t.els['session-clip']!.innerHTML).toContain('class="cc-file" multiple data-sx-file aria-label="Choose a file"')
     t.page.add([file('build-log.txt.gz', 'application/gzip')])
     expect(t.els['session-files']!.innerHTML).toContain('build-log.txt.gz')
     expect(t.els['session-files']!.innerHTML).toContain('data-action="att-remove"')

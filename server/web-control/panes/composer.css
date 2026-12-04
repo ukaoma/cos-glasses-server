@@ -4,8 +4,8 @@
      :is(form, div).cmp-shell            the rounded field (radius 26), one row: what is inside lays out left to right
      .cmp-row                 a wrapper the row looks through (display: contents)
      .cmp-field               the words: the field itself, borderless inside the pill
-     .cc-attach (inside)      the camera and the clip, plain 44 px icons at the start (the camera folds into the picker
-                              below 600 px, where iOS's own picker offers it)
+     .cc-attach (inside)      the clip, a plain 44 px icon at the start; its menu holds the camera (Anand slide 3,
+                              cos-chat.js clipHtml)
      .cmp-icon                a secondary action as a small 44 px icon; its word stays its accessible name
      .cmp-go                  the one round primary button; its icon follows its word (app.js sendActSync: arrow, queue)
      .cmp-wide                anything that belongs on its own line under the row (notes, menus, the hint)
@@ -28,7 +28,6 @@
   order: 1; flex: none; display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0;
   border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: var(--sub);
 }
-@media (max-width: 599px) { :is(form, div).cmp-shell .cc-camera { display: none; } }
 :is(form, div).cmp-shell .cmp-icon {
   order: 3; flex: none; position: relative; display: inline-grid; place-items: center; width: 44px; height: 44px; min-height: 44px;
   min-width: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; box-shadow: none;
@@ -49,6 +48,20 @@
 :is(form, div).cmp-shell .cmp-go:focus-visible { outline: 2px solid var(--on-accent); outline-offset: -4px; }
 :is(form, div).cmp-shell .cmp-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
 :is(form, div).cmp-shell > select.cmp-pick, :is(form, div).cmp-shell .cmp-row > select.cmp-pick { order: 3; flex: none; max-width: 40%; min-height: 44px; border: 0; background-color: transparent; box-shadow: none; color: var(--sub); }
+/* Anand slide 3: the camera lives inside the clip at every width. The clip is a button (cos-chat.js clipHtml); its menu
+   sits right above it, fixed to the screen so a scrolling reply box cannot clip it (cos-chat.js clipPlace), each item a
+   label over its own file input (.cc-file fills it, invisible). */
+.cc-clip { display: contents; }
+.cc-clip-menu { position: fixed; z-index: 40; display: grid; min-width: 184px; margin: 0; padding: 4px 0;
+  border: 1px solid var(--panel-border); border-radius: 8px; background: var(--panel); box-shadow: var(--shadow); }
+.cc-clip-menu[hidden] { display: none; }
+.cc-clip-item { position: relative; display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; padding: 0 14px;
+  font: 500 14px/1.2 var(--body); color: var(--ink); cursor: pointer; }
+.cc-clip-item + .cc-clip-item { border-top: 1px solid var(--hairline); }
+.cc-clip-item .icon { flex: none; width: 18px; height: 18px; color: var(--sub); }
+.cc-clip-item:has(.cc-file:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cc-clip-item:has(.cc-file:disabled) { opacity: 0.45; cursor: default; }
+@media (hover: hover) { .cc-clip-item:hover { background: var(--qopen); } }
 /* The glyphs. */
 .cmp-i-drop { --cmp-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v10M8 10l4 4 4-4'/%3E%3Cpath d='M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3'/%3E%3C/svg%3E"); }
 .cmp-i-tune { --cmp-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h10M18 7h2M4 17h4M12 17h8'/%3E%3Ccircle cx='16' cy='7' r='2'/%3E%3Ccircle cx='10' cy='17' r='2'/%3E%3C/svg%3E"); }

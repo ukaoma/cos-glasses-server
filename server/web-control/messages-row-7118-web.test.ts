@@ -59,14 +59,17 @@ describe('7.0.118: the Messages composer is one row, as Sessions', () => {
       const { form, row } = parts(chat._chatSkeleton())
       expect(form, 'the composer is drawn').toContain('<textarea class="field cc-input cmp-field" id="cos-input"')
       expect(form, 'no camera in the Messages composer').not.toContain('cc-camera')
-      expect(form).not.toContain('capture=')
+      // Anand slide 3: the camera is the clip menu's Take a photo, on a phone or tablet only.
+      expect((form.match(/capture=/g) || []).length).toBe(coarse ? 1 : 0)
       expect(row.match(/class="cx-btn cc-attach"/g) || [], 'one clip').toHaveLength(1)
       expect(row).toContain('aria-label="Attach photos, videos or files"')
       expect(row, 'the clip takes photos and videos from the iOS sheet').toMatch(/accept="image\/\*,[^"]*video\/quicktime,\.mov"/)
       expect(row).toContain('data-cos="menus"')
       expect(row).toContain('data-cos="ask"')
       expect(row, 'Drop takes no slot in the row').not.toContain('data-cos="drop"')
-      expect(row.match(/<(?:button|label)\b/g) || [], 'three controls beside the words').toHaveLength(3)
+      // Slide 3: the clip's menu items are labels inside it (three on a phone, two on a desk), not controls in the row.
+      const menu = row.slice(row.indexOf('<span class="cc-clip-menu"'), row.indexOf('</span></span>') + 14)
+      expect(row.replace(menu, '').match(/<(?:button|label)\b/g) || [], 'three controls beside the words').toHaveLength(3)
     })
   }
   it('Drop sits behind the tune icon, a worded button with its line, and only once', () => {
