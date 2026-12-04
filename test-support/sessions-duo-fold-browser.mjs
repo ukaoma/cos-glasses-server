@@ -221,7 +221,7 @@ for (const engine of [webkit, chromium]) {
     await Promise.all([page.waitForResponse(res => res.url().includes('/codex/fold-fixture/attachability')),
       page.goto(origin + '/control/#/sessions/codex/fold-fixture')]);
     await field.fill('Queue once');
-    const picker = page.locator('#session-clip input[multiple]');
+    const clip = page.locator('#session-clip [data-clip-open]');
     for (const width of [449, 1119]) {
       await page.setViewportSize({ width, height: 798 });
       await field.focus();
@@ -231,17 +231,20 @@ for (const engine of [webkit, chromium]) {
         visualViewport.dispatchEvent(new Event('resize'));
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       });
-      assert.ok(await picker.evaluate(el => {
+      assert.ok(await clip.evaluate(el => {
         const r = el.getBoundingClientRect();
         return r.width >= 44 && r.height >= 44 && r.bottom <= 381 &&
-          document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+          el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
       }), 'Keyboard-open paperclip receives taps at width ' + width);
     }
     signedMessages = true;
     await page.reload();
     await page.getByRole('button', { name: /Queue with passkey/ }).waitFor();
     await field.fill('Queue once');
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), picker.tap()]);
+    await clip.tap();
+    assert.equal(await clip.getAttribute('aria-expanded'), 'true');
+    const file = page.locator('#session-clip input[aria-label="Choose a file"]');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), file.tap()]);
     await chooser.setFiles({ name: 'review.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yafkAAAAASUVORK5CYII=', 'base64') });
     await page.locator('#session-files .cc-chip.ready').waitFor();
     await page.getByRole('button', { name: 'Queue with file', exact: true }).waitFor();
@@ -314,7 +317,9 @@ for (const engine of [webkit, chromium]) {
       visualViewport.dispatchEvent(new Event('resize'));
     });
     await signedFollowup.waitFor();
-    await page.locator('#session-form [data-hide-keyboard]').tap();
+    // The OS dismisses its keyboard. Move focus out of the field and deliver the restored viewport.
+    await field.blur();
+    await page.evaluate(() => visualViewport.dispatchEvent(new Event('resize')));
     await page.waitForFunction(() => !document.documentElement.classList.contains('kb-up'));
     for (const [width, height] of [[449, 798], [787, 1119], [1119, 787]]) {
       await page.setViewportSize({ width, height });
