@@ -434,8 +434,16 @@
     fitHint();
   }
   // QA review 4: leaving the COS thread (Today, a numbered message, any pane) puts the line back on Ask, so Return after
-  // coming back asks; a route inside the thread (a card's link) keeps Drop.
-  if (W.onRoute) W.onRoute(function (r) { if (C.sendAs !== 'ask' && !(r && r.pane === 'messages' && r.args && r.args[0] === 'cos')) setSendAs('ask'); });
+  // coming back asks; a route inside the thread (a card's link) keeps Drop. Round two: only a change from in the thread
+  // to out of it counts. route() runs again on the same route (a reconnect), and at #/messages on the desk and the open
+  // Duo the chat is on screen beside the list, so that is in the thread too.
+  function inThread(r) { return !!(r && r.pane === 'messages' && r.args && (r.args.length === 0 || r.args[0] === 'cos')); }
+  var ROUTE_SEEN = { inThread: true };
+  if (W.onRoute) W.onRoute(function (r) {
+    var now = inThread(r), was = ROUTE_SEEN.inThread;
+    ROUTE_SEEN.inThread = now;
+    if (was && !now && C.sendAs !== 'ask') setSendAs('ask');
+  });
   // The round button and Return: the chat sends as the line says; every other box asks (a reply has no Drop).
   function sendNow(k) { return k === CHAT && sendAsDrop() ? doDrop() : doAsk(k); }
   // 382 with the rail (FIELD WIDTHS, chatSkeleton): the field's 180 px of room is short of the whole hint's 201. Where a

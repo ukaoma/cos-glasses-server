@@ -997,3 +997,20 @@ describe('the fourth review\'s --pin-top: the Messages chat column ends 16 px ab
     expect(CHAT_CSS, 'no 72 px left in the column\'s block').not.toMatch(/\.msg-(?:right|split > \.split-handle) \{[^}]*100d?vh - 72px/)
   })
 })
+
+describe('round two 1: Drop resets only when the route leaves the thread, not when the same route runs again', () => {
+  it('at #/messages with the chat beside the list, a reconnect re-runs the route: Drop stays; leaving for Today resets it', () => {
+    const a = loadChat(true)
+    a.route('messages', [])
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    a.route('messages', []); a.route('messages', [])
+    expect(a.chat._state.sendAs, 'the same route again keeps Drop').toBe('drop')
+    a.route('messages', ['cos'])
+    expect(a.chat._state.sendAs, 'into the thread itself keeps it').toBe('drop')
+    a.route('today', [])
+    expect(a.chat._state.sendAs, 'leaving resets').toBe('ask')
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    a.route('today', [])
+    expect(a.chat._state.sendAs, 'outside to outside is not a leaving').toBe('drop')
+  })
+})
