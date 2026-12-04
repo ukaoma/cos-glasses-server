@@ -12817,12 +12817,20 @@
     var se = document.scrollingElement || document.documentElement;
     return !!(se && se.scrollTop > 0) || (window.scrollY || 0) > 0;
   }
-  /** The finger is on something that scrolls sideways (a tab strip, a row of chips): its swipe is never a pull. */
+  /** The finger is on something that scrolls sideways (a tab strip, a row of chips): its swipe is never a pull. Round two:
+   *  exactly a sideways scroller: overflow-x auto or scroll and at least 16 px wider than its box, and not a vertical
+   *  scroller. A vertical scroller (Sessions' list, the folded Duo's framed workspace; overflow-y auto makes overflow-x
+   *  compute to auto) must never count, or the page could not be pulled at all. "Not a vertical scroller" reads its
+   *  height too, not overflow-y alone: a strip that sets only overflow-x: auto has overflow-y computed to auto as well
+   *  (CSS turns the other axis's visible into auto), so overflow-y alone would never let a tab strip count. */
   function pullSideways(node) {
     for (var el = node; el && el.nodeType === 1; el = el.parentElement) {
-      if (!(el.scrollWidth > el.clientWidth + 1)) continue;
-      var ox = ''; try { ox = String(window.getComputedStyle(el).overflowX || ''); } catch (_e) { ox = ''; }
-      if (ox === 'auto' || ox === 'scroll') return true;
+      if (!(el.scrollWidth - el.clientWidth >= 16)) continue;
+      var cs = null; try { cs = window.getComputedStyle(el); } catch (_e) { cs = null; }
+      var ox = cs ? String(cs.overflowX || '') : '', oy = cs ? String(cs.overflowY || '') : '';
+      if (ox !== 'auto' && ox !== 'scroll') continue;
+      if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight - el.clientHeight > 1) continue;   // it scrolls up and down
+      return true;
     }
     return false;
   }
