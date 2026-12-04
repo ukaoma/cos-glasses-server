@@ -12825,7 +12825,9 @@
     }, { passive: true });
     document.addEventListener('touchend', function () {
       var g = PULL.g; clear(); if (!g) return;
-      if (g.lock === 'pull' && g.ready && !g.btn.disabled && g.btn.isConnected) pullRun(g.btn); else pullIdle();
+      // Panes are hidden, not removed: a route change during the pull leaves its button in the page, so it must still be
+      // the page's own Refresh on screen now (the second review).
+      if (g.lock === 'pull' && g.ready && !g.btn.disabled && g.btn.isConnected && g.btn === pullTarget()) pullRun(g.btn); else pullIdle();
     }, { passive: true });
     document.addEventListener('touchcancel', function () { var g = PULL.g; clear(); if (g) pullIdle(); }, { passive: true });
   }

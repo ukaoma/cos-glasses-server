@@ -141,6 +141,18 @@ describe('the pull, wired (sliced from app.js)', () => {
     const button = page(); button.doc.activeElement = { matches: () => false }
     button.pull(DOWN); expect(button.clicks()).toBe(1)
   })
+  it('a route change during the pull (the pane hidden, its button still in the page) presses nothing', () => {
+    const p = page()
+    p.fire('touchstart', 100, 120); p.fire('touchmove', 101, 140); p.fire('touchmove', 101, 220)
+    p.btn.getClientRects = () => []                    // its pane is hidden now: another page is on screen
+    ;(p.on.touchend || []).forEach(fn => fn({ touches: [] }))
+    expect(p.clicks()).toBe(0)
+    const q = page()
+    q.fire('touchstart', 100, 120); q.fire('touchmove', 101, 140); q.fire('touchmove', 101, 220)
+    q.pane.querySelectorAll = () => [{ disabled: false, isConnected: true, getClientRects: () => [1], click() {} }]   // the new page's own Refresh
+    ;(q.on.touchend || []).forEach(fn => fn({ touches: [] }))
+    expect(q.clicks()).toBe(0)
+  })
   it('a page with no Refresh of its own (the COS thread, a reader) or a disabled one is never pulled', () => {
     const none = page(); none.pane.querySelectorAll = () => []; none.pull(DOWN); expect(none.clicks()).toBe(0)
     const busy = page({ disabled: true }); busy.pull(DOWN); expect(busy.clicks()).toBe(0)
