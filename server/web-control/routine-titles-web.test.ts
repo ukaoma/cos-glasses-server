@@ -719,3 +719,50 @@ describe('slide 7 round two: a run time that passed is read, whatever the page w
     expect(h.rtTimers()).toBe(0)
   })
 })
+
+describe('slide 7 round three: a Mac that stops answering after one good read is read a bounded number of times', () => {
+  afterEach(() => { vi.useRealTimers() })
+  const tick = async (n = 60) => { for (let i = 0; i < n; i++) await Promise.resolve() }
+  const DAY = (h: number, m = 0) => new Date(2026, 11, 4, h, m)
+  const down = () => Object.assign(new Error('x'), { code: 'unreachable' })
+  /** Open at 06:30 on the COS thread, visible all day; the one good read reports 07:00 as the next run. */
+  function setup() {
+    vi.useFakeTimers({ now: DAY(6, 30), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const mode = { routines: 'ok', runs: 'ok', next: DAY(7) } as { routines: 'ok' | 'down'; runs: 'ok' | 'down'; next: Date }
+    let most = 0
+    const h = load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' },
+      '/api/routines': () => mode.routines === 'down' ? down() : { protocolVersion: 1, routines: [{ id: 'morning-brief', name: 'Morning brief', enabled: true, nextRunAt: iso(mode.next) }] },
+      [BRIEF_RUNS]: () => mode.runs === 'down' ? down() : { runs: [] }, [SKILL_RUNS]: () => mode.runs === 'down' ? down() : { runs: [] } }, { fake: true })
+    const reads = () => h.calls.filter(c => c.path === '/api/routines').length
+    /** Run the clock `ms` on, a minute at a time, noting the most routine timers alive at any point. */
+    const run = async (ms: number) => { for (let t = 0; t < ms; t += 60000) { await vi.advanceTimersByTimeAsync(60000); await tick(); most = Math.max(most, h.rtTimers()) } }
+    h.RT._shown(true); h.chat._loadHistory()
+    return { h, mode, reads, run, most: () => most }
+  }
+  it('one good read, then every read fails: 16 reads in 24 hours (the good one, then 15 for the passed 07:00), never two timers', async () => {
+    const { mode, reads, run, most } = setup()
+    await tick()
+    expect(reads()).toBe(1)
+    mode.routines = 'down'; mode.runs = 'down'
+    await run(24 * 3600000)
+    expect(reads()).toBe(16)
+    expect(most()).toBeLessThanOrEqual(1)
+  })
+  it('one good read, then only /api/routines fails: 16 reads in 24 hours, never two timers', async () => {
+    const { mode, reads, run, most } = setup()
+    await tick()
+    mode.routines = 'down'
+    await run(24 * 3600000)
+    expect(reads()).toBe(16)
+    expect(most()).toBeLessThanOrEqual(1)
+  })
+  it('healthy, for comparison: 1 read in the first 30 minutes, 2 in 24 hours (06:30, then 07:05 for the 07:00 run)', async () => {
+    const { mode, reads, run } = setup()
+    await tick()
+    await run(30 * 60000)
+    expect(reads()).toBe(1)
+    mode.next = new Date(2026, 11, 5, 7)                      // after 07:00 the Mac reports tomorrow's run
+    await run(24 * 3600000 - 30 * 60000)
+    expect(reads()).toBe(2)
+  })
+})

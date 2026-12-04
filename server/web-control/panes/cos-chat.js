@@ -2792,7 +2792,7 @@
         var dueReads = {}, now = Date.now();
         nextRuns.forEach(function (t) { dueReads[t] = (RT.dueReads[t] || 0) + (t <= now ? 1 : 0); });
         RT.dueReads = dueReads;
-      }
+      } else RT.nextRuns.forEach(function (t) { if (t <= Date.now()) RT.dueReads[t] = (RT.dueReads[t] || 0) + 1; });   // the list failed: the read still counts (round three)
       if (r[1]) RT.briefRuns = rtRunsFrom(r[1], 'morning-brief');
       if (r[2]) RT.skillRuns = rtRunsFrom(r[2], '');
       if (r[0] || r[1] || r[2]) {
