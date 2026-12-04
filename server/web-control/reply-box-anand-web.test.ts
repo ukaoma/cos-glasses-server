@@ -313,7 +313,7 @@ describe('slide 4: Ask | Drop in words, on a line under the box', () => {
     expect(CMP).toContain('.cc-sendline { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 44px; margin: 0;')
     expect(CMP).toContain(".cc-sendline:empty, .chat-divider-dock[data-chat-size='focus'] + .cc-sendline { display: none; }")
     expect(CMP).toContain('@media (min-width: 860px) { html.kb-rr .msg-right .cc-composer[data-cos-form="chat"] + .cc-sendline { display: none; } }')
-    expect(CMP).toContain(".cc-mode-btn::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }")
+    expect(CMP).toContain(".cc-mode-btn::before { content: ''; position: absolute; left: 0; top: 50%; width: max(44px, 100%); height: 44px; transform: translateY(-50%); }")
     // The lead (house rule): not a pill with the chosen side filled. Words, a thin rule, no border, no fill; the chosen
     // word ink and semibold, the other muted, never orange.
     expect(CMP).toContain(".cc-mode { display: inline-flex; flex: none; align-items: center; margin: 0; padding: 0; border: 0; background: transparent; }")
@@ -824,5 +824,20 @@ describe('QA review 5, Codex\'s WebKit check: the menu is placed inside the visu
     const a = loadChat(true, { vv: vvOf(0, 549) }), d = clipDom({ top: 750 })
     a.fire('click', { target: d.btn, detail: 1 })
     expect([d.menu.hidden, d.attrs['aria-expanded']]).toEqual([true, 'false'])
+  })
+})
+
+describe('QA review 9: each Ask | Drop word takes at least 44 by 44 px of tap, and the two never overlap', () => {
+  it('Ask\'s layer grows to its left, Drop\'s to its right, from the rule between them', () => {
+    expect(CMP).toContain(".cc-mode-btn::before { content: ''; position: absolute; left: 0; top: 50%; width: max(44px, 100%); height: 44px; transform: translateY(-50%); }")
+    expect(CMP).toContain('.cc-mode-btn:first-child::before { left: auto; right: 0; }')
+    // The boxes: Ask is 2 px, its semibold word, 10 px; Drop is the 1 px rule, 10 px, its word, 10 px.
+    const ask = 2 + textWidth('Ask', 13) + 1 + 10, drop = 1 + 10 + textWidth('Drop', 13) + 10
+    expect(ask, 'Ask\'s own box is under 44 px wide').toBeLessThan(44)
+    // Laid out from Ask's left edge at 0: Ask's layer ends at its right edge, Drop's begins at its left edge.
+    const askLayer = [ask - Math.max(44, ask), ask], dropLayer = [ask, ask + Math.max(44, drop)]
+    expect(askLayer[1] - askLayer[0]).toBeGreaterThanOrEqual(44)
+    expect(dropLayer[1] - dropLayer[0]).toBeGreaterThanOrEqual(44)
+    expect(askLayer[1], 'no overlap').toBeLessThanOrEqual(dropLayer[0])
   })
 })

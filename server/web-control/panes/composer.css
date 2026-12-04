@@ -100,7 +100,10 @@
 .cc-mode-btn:first-child { padding-left: 2px; }
 .cc-mode-btn + .cc-mode-btn { border-left: 1px solid var(--btn-border); }
 .cc-mode-btn[aria-pressed='true'] { color: var(--ink); font-weight: 600; }
-.cc-mode-btn::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
+/* QA review 9: each word's invisible layer is at least 44 by 44. Ask's (about 35 px of box) grows to its left, Drop's to
+   its right, so the two never overlap at the rule between them. */
+.cc-mode-btn::before { content: ''; position: absolute; left: 0; top: 50%; width: max(44px, 100%); height: 44px; transform: translateY(-50%); }
+.cc-mode-btn:first-child::before { left: auto; right: 0; }
 .cc-mode-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 @media (min-width: 860px) { html.kb-rr .msg-right .cc-composer[data-cos-form="chat"] + .cc-sendline { display: none; } }
 /* Slide 5: Model and Effort at the line's end, one line of words ("Claude Sonnet · Default effort"); each half is its own
