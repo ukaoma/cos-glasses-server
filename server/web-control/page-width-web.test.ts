@@ -7,35 +7,158 @@
  * These read the stylesheets; the widths below are worked out from their numbers. A picture checks them at each size.
  */
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const read = (f: string) => readFileSync(join(HERE, f), 'utf8')
 const noComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '')
-const FILES = ['app.css', 'control.css', 'amber.css', 'panes/cos-chat.css', 'panes/composer.css', 'panes/meetings.css', 'panes/memories.css',
-  'panes/questions.css', 'panes/sessions.css', 'panes/speakers.css', 'panes/today-actions.css', 'panes/work.css']
+// Every stylesheet the page loads, found on disk, so a new one cannot escape the audit; index.html's own <style> too.
+const FILES = [...readdirSync(HERE).filter(f => f.endsWith('.css')), ...['panes', 'memories'].flatMap(d => readdirSync(join(HERE, d)).filter(f => f.endsWith('.css')).map(f => d + '/' + f))].sort()
 const CSS: Record<string, string> = Object.fromEntries(FILES.map(f => [f, noComments(read(f))]))
+CSS['index.html'] = noComments([...read('index.html').matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n'))
 const ALL = Object.values(CSS).join('\n')
-const CAPPED = '#pane-settings, #pane-dictation, #pane-threads, #pane-meetings:not(:has(.split-side)), #sessions-usage'
+const CAPPED = '#pane-settings, #pane-dictation, #pane-threads, #pane-meetings:not(:has(.split-side)), #sessions-usage, #pane-speakers > .sp-voice, #pane-speakers > .sp-review'
 
 /** Every [selector, declarations] pair in a stylesheet, media blocks included. */
 function rules(css: string): Array<[string, string]> {
   return [...css.matchAll(/([^{};]+)\{([^{}]*)\}/g)].map(m => [m[1]!.trim(), m[2]!] as [string, string])
 }
+/** Every max-width declaration as [selector, value]: at-rule blocks are walked, their own preludes (a media query's
+ *  max-width) are not declarations. */
+function maxWidths(css: string): Array<[string, string]> {
+  const out: Array<[string, string]> = []
+  let depth = 0, from = 0
+  for (let i = 0; i < css.length; i++) {
+    const c = css[i]
+    if (c === '{') {
+      const head = css.slice(from, i).replace(/\s+/g, ' ').trim()
+      if (head.startsWith('@')) { depth++; from = i + 1; continue }
+      const close = css.indexOf('}', i), body = css.slice(i + 1, close)
+      for (const m of body.matchAll(/(?:^|;)\s*max-width\s*:\s*([^;]+)/g)) out.push([head, m[1]!.trim()])
+      i = close; from = close + 1
+    } else if (c === '}') { depth--; from = i + 1 }
+  }
+  return out
+}
+// The audit (QA review of slide 12, 2026-12-04): every max-width the page draws, each with why it may stay. A width cap
+// on a page or a card is not on this list: it is gone, or it reads --page-max. '100%' and 'none' are guards, not caps.
+type Why = 'switch' | 'reading measure' | 'form width' | 'media size' | 'bubble' | 'share of a row' | 'overlay' | 'not a pane'
+const ALLOW: Array<[file: string, selector: string, value: string, why: Why, reason: string]> = [
+  ['control.css', CAPPED, 'var(--page-max)', 'switch', 'the one-column pages, none unless --page-max is set (slide 12)'],
+  ['app.css', '.story', '62ch', 'reading measure', "Today's summary, about 69 characters a line"],
+  ['control.css', '.cx-set-desc, .cx-set-blurb, .wk-fine', '68ch', 'reading measure', 'Settings and Work prose, about 68 characters'],
+  ['panes/meetings.css', '.mt-doc', '760px', 'reading measure', "a meeting's notes (prose); beside the Ask panel the column is narrower than this"],
+  ['panes/meetings.css', '.mt-lturn', '700px', 'reading measure', 'one live transcript turn'],
+  ['panes/sessions.css', '.sx-how p', '680px', 'reading measure', 'Usage: how it is counted (prose)'],
+  ['panes/sessions.css', '.sx-cost-head', '800px', 'reading measure', "COS cost's headline sentence, set in the display face"],
+  ['panes/sessions.css', '.sx-work p', '760px', 'reading measure', 'COS cost: what the work was (prose)'],
+  ['panes/sessions.css', '.sx-cost-foot > p', '760px', 'reading measure', 'COS cost: the fine print'],
+  ['panes/speakers.css', '.sp-empty p', '400px', 'reading measure', "an empty list's one sentence"],
+  ['memories/graph-explorer.css', '.cgx-state>div', '420px', 'reading measure', "the graph's empty or error sentence"],
+  ['app.css', '.turn', '92%', 'bubble', 'a message bubble leaves the other side its gap'],
+  ['control.css', '.cx-said-bubble', 'min(80%, 560px)', 'bubble', 'a said line in a reader'],
+  ['panes/cos-chat.css', '.cc-bubble', 'min(80%, 560px)', 'bubble', 'your message in the COS thread'],
+  ['panes/cos-chat.css', '.cc-sent-atts', 'min(80%, 560px)', 'bubble', 'the files under your message'],
+  ['panes/cos-chat.css', '.cc-dfiles.mine', 'min(80%, 560px)', 'bubble', 'the files under your message'],
+  ['panes/cos-chat.css', '.cc-card', '560px', 'bubble', "COS's answer card (none beside the open Duo's list)"],
+  ['panes/cos-chat.css', '.rr-main', '560px', 'bubble', 'a reply card (none beside the open Duo\'s list)'],
+  ['panes/sessions.css', '.sx-turns .turn.user', 'min(80%, 560px)', 'bubble', 'your turn in a session'],
+  ['app.css', '.pane-head.with-ask .ask-bar', '400px', 'form width', "Today's Ask field beside its title, from 600 px"],
+  ['app.css', '.pane-head.with-ask .ask-bar', '440px', 'form width', "Today's Ask field beside its title, desktop"],
+  ['control.css', '.cx-search', '320px', 'form width', 'a search field (none under 600 px)'],
+  ['control.css', '.cx-find .field', '260px', 'form width', "a reader's Find field"],
+  ['panes/meetings.css', '.mt-search', '320px', 'form width', "Meetings' search field (none under 600 px)"],
+  ['panes/meetings.css', '.mt-model-select', '320px', 'form width', "the Ask panel's model menu"],
+  ['panes/meetings.css', '.mt-files', '520px', 'form width', "the Ask panel's Files row (Control's LiveMeetingFilesRow); the panel is 280 to 452 px"],
+  ['panes/sessions.css', '.sx-select', '210px', 'form width', "Sessions' filter menus"],
+  ['panes/sessions.css', '#sessions-recency', '128px', 'form width', 'the recency menu, folded'],
+  ['panes/sessions.css', '.sx-search.sx-sort-in #sessions-sort', '112px', 'form width', 'the sort menu inside the search field'],
+  ['panes/speakers.css', '#pane-speakers .sp-search', '280px', 'form width', "Speakers' search field (none under 600 px)"],
+  ['panes/speakers.css', '.sp-naming .sp-field', '360px', 'form width', 'the name field'],
+  ['panes/speakers.css', '.sp-opts', '360px', 'form width', 'the name choices under it'],
+  ['panes/work.css', '.wk-filter-row', '720px', 'form width', "Work's search field and Filters button"],
+  ['panes/work.css', '.wk-pick-wide select.field', '520px', 'form width', 'a wide menu in a form'],
+  ['panes/work.css', '.wk-stage-lg', '200px', 'form width', 'the stage menu, large'],
+  ['panes/work.css', '.wk-stage', '132px', 'form width', 'the stage menu on a card'],
+  ['panes/work.css', '.wk-start, .wk-edit', '640px', 'form width', 'the start and edit forms'],
+  ['panes/composer.css', ':is(form, div).cmp-shell > select.cmp-pick, :is(form, div).cmp-shell .cmp-row > select.cmp-pick', '40%', 'share of a row', "the reply box's menu"],
+  ['control.css', '.cx-set-value', '55%', 'share of a row', "a Settings row's value beside its name"],
+  ['app.css', '.pet-still', '220px', 'media size', 'the pet'],
+  ['app.css', '.today-pet.in-bar > .pet-btn .pet-still', '30px', 'media size', 'the pet in the top bar'],
+  ['app.css', '.pet-card-pet .pet-still', '44px', 'media size', "the pet in its card"],
+  ['panes/sessions.css', '.up-chart', '540px', 'media size', "a plan's chart"],
+  ['panes/cos-chat.css', '.cc-sent-name', '150px', 'media size', 'a file name on its chip, cut with an ellipsis'],
+  ['panes/speakers.css', '.sp-clip', '220px', 'media size', "a clip's name, cut with an ellipsis"],
+  ['app.css', '.toast', 'calc(100vw - 32px)', 'overlay', 'a toast'],
+  ['app.css', 'html .toast', 'calc(100vw - 32px - var(--edge-left) - var(--edge-right))', 'overlay', 'a toast beside the rail'],
+  ['app.css', 'html :is(#session-start-dialog, #attachment-image-dialog)', 'calc(100% - var(--edge-left) - var(--edge-right) - 1rem)', 'overlay', 'two dialogs'],
+  ['app.css', '.sheet', '620px', 'overlay', 'the Ask sheet on a desk (none on a short touch screen)'],
+  ['panes/memories.css', '.mm-modal', '680px', 'overlay', "Memories' dialog"],
+  ['panes/sessions.css', '.sx-pop', 'min(320px, calc(100vw - 16px))', 'overlay', 'a popover'],
+  ['panes/work.css', '.wk-menu', 'calc(100vw - 32px)', 'overlay', "a card's menu"],
+  ['memories/graph-explorer.css', '.cgx-tip', '280px', 'overlay', "the graph's tooltip"],
+  ['app.css', '.auth-card', '420px', 'not a pane', 'the sign-in card'],
+  ['app.css', '.host-chip', '55vw', 'not a pane', "the phone top bar's Mac name"],
+  ['index.html', '.fp-lost p', '360px', 'not a pane', "the first paint's fallback line"],
+  ['index.html', '.auth-card', '420px', 'not a pane', 'the sign-in card before app.css'],
+]
+// Widths set from script: [file, value, how many, reason]. A new inline cap in any script fails here.
+const SCRIPT_ALLOW: Array<[string, string, number, string]> = [
+  ['panes/dictation.js', '420px', 1, "form width: the dictionary's search field"],
+  ['panes/threads.js', '420px', 1, "form width: Threads' search field"],
+  ['panes/preview.js', '22em', 1, 'reading measure: a preview table cell'],
+  ['panes/reader-media.js', '180px', 1, 'media size: an image in a reader'],
+  ['panes/reader-media.js', '560px', 1, "bubble: a file's row in a reader"],
+  ['theme.js', '360px', 1, 'overlay: the fixed notice card'],
+  ['theme.js', '560px', 1, 'not a pane: the page shown when the app could not load'],
+]
+const guard = (v: string) => v === '100%' || v === 'none'
+function violations(css: Record<string, string>): string[] {
+  const bad: string[] = []
+  for (const [f, text] of Object.entries(css)) for (const [sel, v] of maxWidths(text)) {
+    if (guard(v)) continue
+    if (!ALLOW.some(([af, as, av]) => af === f && as === sel && av === v)) bad.push(`${f}: ${sel} { max-width: ${v} }`)
+  }
+  return bad
+}
+function scriptWidths(): Record<string, string[]> {
+  const out: Record<string, string[]> = {}
+  const scripts = [...readdirSync(HERE).filter(f => f.endsWith('.js')), ...['panes', 'memories'].flatMap(d => readdirSync(join(HERE, d)).filter(f => f.endsWith('.js') && !f.endsWith('.min.js')).map(f => d + '/' + f))]
+  for (const f of scripts) for (const m of read(f).matchAll(/(^|[^(\w-])max-width\s*:\s*([^;'"}]+)/g)) (out[f] = out[f] || []).push(m[2]!.trim())
+  return out
+}
 
 describe('slide 12: every pane runs the full width of the main area', () => {
-  it('no pane, by class or id, carries a width cap of its own any more', () => {
-    for (const [f, css] of Object.entries(CSS)) for (const [sel, d] of rules(css)) {
-      if (!/max-width:\s*\d+(px|rem|em|ch)/.test(d)) continue
-      for (const part of sel.split(',').map(s => s.trim())) {
-        expect(part, `${f}: ${sel} { ${d.trim()} }`).not.toMatch(/^(\.pane(\.[a-z-]+)*|#pane-[a-z]+)(:[^\s]+)?$/)
-      }
+  it('the audit: every max-width the page draws is on the allow list with its reason, and the list has nothing stale', () => {
+    expect(violations(CSS), 'a page or card width cap: remove it or read --page-max').toEqual([])
+    for (const [f, sel, v] of ALLOW) expect(maxWidths(CSS[f] || '').some(([s, x]) => s === sel && x === v), `stale: ${f} ${sel} ${v}`).toBe(true)
+    for (const e of ALLOW) expect(e[4].length, e[1]).toBeGreaterThan(3)
+  })
+  it('the audit catches a cap in any form: the review\'s two, and Speakers\' three 980 px caps that were left', () => {
+    for (const [f, add] of [['panes/work.css', '#pane-work > .cx { max-width: 720px; }'], ['panes/memories.css', '#pane-memories { max-width: min(100%, 900px); }'],
+      ['panes/speakers.css', '.sp-card { padding: 14px 16px; max-width: 980px; }'], ['panes/speakers.css', '.sp-voice { max-width: 980px; }'],
+      ['panes/speakers.css', '@media (min-width: 600px) { .sp-review { max-width: clamp(600px, 80%, 980px); } }'], ['app.css', '.pane { max-width: calc(100% - 40px); }']] as const) {
+      expect(violations({ ...CSS, [f]: CSS[f] + '\n' + add }), add).toHaveLength(1)
     }
-    // The ones there were, by name (6.99.30's 720, the 760 px step's 1100 and 1240, Work's 1400, Memories' 1240).
+    // A media query's own max-width is not a declaration.
+    expect(maxWidths('@media (max-width: 599px) { .x { color: red; } }')).toEqual([])
+  })
+  it('scripts set only the widths on their list', () => {
+    const got = scriptWidths()
+    for (const [f, vals] of Object.entries(got)) for (const v of new Set(vals)) {
+      if (guard(v)) continue
+      const entry = SCRIPT_ALLOW.find(([af, av]) => af === f && av === v)
+      expect(entry, `${f}: max-width ${v}`).toBeTruthy()
+      expect(vals.filter(x => x === v).length, `${f}: ${v}`).toBe(entry![2])
+    }
+    for (const [f, v] of SCRIPT_ALLOW) expect((got[f] || []).includes(v), `stale: ${f} ${v}`).toBe(true)
+  })
+  it('the caps that were there are gone, by name (6.99.30\'s 720, the 760 px step\'s 1100 and 1240, Work 1400, Memories 1240, Speakers 980)', () => {
     for (const old of ['.pane { max-width: 880px; }', '.pane { max-width: 1100px; }', '.pane.wide { max-width: 1240px; }', '#pane-work { max-width: 1400px; }',
-      '#pane-memories { max-width: 1240px; }', '#pane-settings, #pane-dictation { max-width: 720px; }']) expect(ALL).not.toContain(old)
+      '#pane-memories { max-width: 1240px; }', '#pane-settings, #pane-dictation { max-width: 720px; }', '.sp-voice { max-width: 980px; }', '.sp-review { max-width: 980px; }']) expect(ALL).not.toContain(old)
+    expect(rules(CSS['panes/speakers.css']!).find(([s]) => s === '.sp-card')![1]).not.toMatch(/max-width/)
   })
   it('the Meetings month fills the page: no 520 px cap', () => {
     const cal = rules(CSS['panes/meetings.css']!).find(([s]) => s === '.mt-cal')!
@@ -54,6 +177,8 @@ describe('slide 12: every pane runs the full width of the main area', () => {
     expect(band).toBeTruthy()
     for (const id of ['#pane-settings', '#pane-dictation', '#pane-threads', '#pane-meetings']) expect(band[0].split(', '), id).toContain(id + ' .cx-hero')
     // Sessions' Usage and COS cost: the cap is on the box under the Sessions header, so that header is never capped.
+    // A Speakers voice or review has no tinted header (its head is plain), so there is no band to keep.
+    expect(read('panes/speakers.js')).toContain('<div class="cx sp-voice" data-tint="speakers"><div class="sp-vhead">')
     expect(read('index.html')).toMatch(/<header class="cx-hero sx-hero" id="sessions-hero"[\s\S]*?<div class="sx-usage hidden" id="sessions-usage">/)
   })
   it('the same left and right edges as the header: the bar and the workspace share the gutter from 600 px', () => {

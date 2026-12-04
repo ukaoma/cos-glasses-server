@@ -1,9 +1,10 @@
 /**
  * Anand slide 14 (COS_priority_fixes.pdf, 2026-12-04; agreed on the Dec 2 call): on the open Duo, Settings' and
  * Dictation's tinted header ended with their 720 px column (842 px) while the page ran to 936 px at 951 wide. The tint
- * runs edge to edge; the cards and the header's own content (Refresh) stay where they were. control.css paints the rest
- * of the band as a border-image outset. These read the stylesheet; that the band meets the page's right edge, with no
- * sideways scroll, at 951x539, 1119x787 and 1440x900 in light and dark is for a picture.
+ * runs edge to edge. Since slide 12 the column is --page-max (none, the full width), so the header meets the edge by
+ * itself; control.css's border-image outset keeps the band to the edge whenever --page-max caps the page (720 px tried),
+ * with the cards and the header's own content where the cap puts them. These read the stylesheet; that the band meets the
+ * page's right edge, with no sideways scroll, at 951x539, 1119x787 and 1440x900 in light and dark is for a picture.
  */
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -29,7 +30,7 @@ function hero(): string {
   return CSS.slice(i + 10, CSS.indexOf('}', i))
 }
 
-describe('slide 14: Settings and Dictation keep their 720 px column; the tint runs to the page edge', () => {
+describe('slide 14: the tinted header runs to the page edge, at the full width and under any --page-max cap', () => {
   it('a border-image outset reaches past any page width to the right, and only to the right', () => {
     const m = /border-image:\s*linear-gradient\((.+)\)\s+(\d+) (\d+) (\d+) (\d+) \/ (\S+) (\S+) (\S+) (\S+) \/ (\S+) (\S+) (\S+) (\S+);/.exec(band())
     expect(m, band()).not.toBeNull()
@@ -49,8 +50,16 @@ describe('slide 14: Settings and Dictation keep their 720 px column; the tint ru
     expect(src![2], 'the tint matches .cx-hero\'s background').toBe(bg)
     expect(src![1], 'the hairline matches .cx-hero\'s border').toBe(line)
   })
-  it('the column keeps its own cap (720 px, duo-layout-630-web): the band is paint only, never the column\'s width', () => {
-    expect(CSS).toMatch(/#pane-settings, #pane-dictation[^{]*\{ max-width: /)
+  it('the column is --page-max (none: the full width), never a width of its own; the band is paint only', () => {
+    const at = CSS.indexOf('#pane-settings, #pane-dictation')
+    expect(at).toBeGreaterThan(-1)
+    const rule = CSS.slice(CSS.indexOf('{', at) + 1, CSS.indexOf('}', at)).trim()
+    expect(rule).toBe('max-width: var(--page-max);')
+    // Every page whose header the band paints is one that reads --page-max.
+    const capped = CSS.slice(at, CSS.indexOf('{', at)).split(',').map(x => x.trim())
+    for (const h of SEL.split(', ')) expect(capped.some(c => c.startsWith(h.replace(' .cx-hero', ''))), h).toBe(true)
+    const app = readFileSync(join(HERE, 'app.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(app).toContain(':root { --page-max: none; }')
     expect(band()).not.toMatch(/(^|;)\s*(width|max-width|margin|padding)[a-z-]*:/)
   })
 })
