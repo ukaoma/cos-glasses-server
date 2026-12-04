@@ -869,8 +869,8 @@ html.nav-back-off #nav-back { display: none; }
 /* ── 7.0.29: the folded Duo's side rail (Miles 21:39 "These side buttons are a must on the duo"; 21:42 tall phones keep
    the top menu). theme.js sets html.short-screen from the screen's shape; this draws it only under 600 px on a touch
    screen, so nothing changes from 600 px, on a mouse, or on a tall phone. It is the same nav.rail as the wide rail, so
-   the panes, their order, icons, badges and aria-current are one list: here it moves to the right edge as icons only,
-   with the top bar's Back at its foot on a reader. --rail-hit is 44 points on the phone: app.js railHitSync sets it from
+   the panes, their order, icons, badges and aria-current are one list: here it moves to the right edge, each icon with
+   its name under it as on the open Duo (Anand slide 10), with the top bar's Back at its foot on a reader. --rail-hit is 44 points on the phone: app.js railHitSync sets it from
    the zoom (52 px at Safari's 85 percent Page Zoom, 44 px at 100); 52 px until it runs. Colours are the rail's own
    tokens; the current pane keeps the wide rail's look (rail-active fill and its small shadow, no border). */
 .rail-back { display: none; }
@@ -888,20 +888,27 @@ html.nav-back-off #nav-back { display: none; }
   }
   html.short-screen.sx-frame .rail { position: static; height: auto; min-height: 0; }
   html.short-screen .rail::-webkit-scrollbar { display: none; }
-  html.short-screen .rail-head, html.short-screen .rail-text, html.short-screen .rail-settings .rail-label, html.short-screen .server-line { display: none; }
+  html.short-screen .rail-head, html.short-screen .server-line { display: none; }
   html.short-screen .rail-btn, html.short-screen .rail-settings {
-    position: relative; flex: none; display: grid; place-items: center;
+    position: relative; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
     width: var(--rail-hit, 52px); height: var(--rail-hit, 52px); min-height: 0; padding: 0;
     border-radius: 12px; color: var(--grey);
   }
   html.short-screen .rail-btn .icon, html.short-screen .rail-settings .icon { width: 22px; height: 22px; }
+  /* Anand slide 10 (Miles, Dec 2: "it actually doesn't take up that much more real estate"): a word under every icon,
+     inside the same --rail-hit target, so the ten places take no more height than the icons did. The word scales with
+     the target: 9 px at 44 (100 percent), 10.6 px at 52 (Safari's 85 percent Page Zoom), the same 9 points on the glass. */
+  html.short-screen .rail-label { font-size: calc(var(--rail-hit, 52px) * 9 / 44); font-weight: 500; line-height: 1; letter-spacing: 0; white-space: nowrap; }
+  html.short-screen .rail-btn[aria-current='page'] .rail-label, html.short-screen .rail-settings[aria-current='page'] .rail-label { font-weight: 600; }
   html.short-screen .rail-btn[aria-current='page'], html.short-screen .rail-settings[aria-current='page'] { background: var(--rail-active); color: var(--ink); box-shadow: 0 1px 2px rgba(43, 33, 26, 0.08); }
   html.short-screen .rail-btn:active:not([aria-current='page']), html.short-screen .rail-settings:active:not([aria-current='page']) { background: var(--rail-border); color: var(--ink); }
-  html.short-screen .rail-btn .badge-dot { top: 9px; right: 9px; }
-  html.short-screen .rail-btn.hot::after { content: ''; position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--hot); }
-  html.short-screen .rail-btn .inbox-count { position: absolute; top: 4px; right: 2px; }
-  html.short-screen .rail-btn .inbox-dot { position: absolute; top: 9px; right: 9px; }
-  html.short-screen .rail-sep { flex: none; width: 24px; height: 1px; margin: 3px 0; background: var(--rail-border); }
+  /* The icon sits higher with its word under it: the dots follow it to its top right corner. */
+  html.short-screen .rail-btn .badge-dot { top: 6px; right: 9px; }
+  html.short-screen .rail-btn.hot::after { content: ''; position: absolute; top: 6px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--hot); }
+  html.short-screen .rail-btn .inbox-count { position: absolute; top: 2px; right: 2px; }
+  html.short-screen .rail-btn .inbox-dot { position: absolute; top: 6px; right: 9px; }
+  /* Slide 10 as drawn: no rule under Today; its 7 px go to the names. */
+  html.short-screen .rail-sep { display: none; }
   html.short-screen .rail-spacer { display: none; }
   /* Back: alone at the foot, outlined so it never reads as a pane; it stays on screen when the panes scroll. */
   html.short-screen .rail-back:not([hidden]) {
