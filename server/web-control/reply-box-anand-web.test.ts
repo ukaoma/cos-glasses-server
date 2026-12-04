@@ -103,7 +103,7 @@ function chatParts(html: string) {
 function clipDom(o: { top?: number; offset?: [number, number]; disabled?: boolean } = {}) {
   const attrs: Record<string, string> = { 'aria-expanded': 'false' }
   let focused = ''
-  const menu: any = { hidden: true, style: {} as Record<string, string> }
+  const menu: any = { hidden: true, isConnected: true, style: {} as Record<string, string> }
   const wrap: any = { querySelector: (s: string) => (s === '[data-clip-menu]' ? menu : null) }
   const btn: any = {
     isConnected: true, getClientRects: () => [1], focus: () => { focused = 'clip' },
@@ -240,7 +240,7 @@ describe('slide 4: Ask | Drop in words, on a line under the box', () => {
     const { form, line } = chatParts(chat._chatSkeleton())
     expect(line.startsWith('<div class="cc-sendline" data-cos-line><span class="cc-mode" role="group" aria-label="Send as">'), line).toBe(true)
     expect(line).toContain('<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="ask" aria-pressed="true">Ask</button>')
-    expect(line).toContain('<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="drop" aria-pressed="false" title="A drop never sends anything to anyone.">Drop</button>')
+    expect(line).toContain('<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="drop" aria-pressed="false" title="Drop a thought. It is not sent to anyone.">Drop</button>')
     expect(form, 'no Drop inside the box, by word or by icon').not.toMatch(/data-cos="drop"|cmp-i-drop|Drop it instead/)
     expect(line, 'the words are on screen, not only for screen readers').not.toContain('sr-only')
   })
@@ -467,7 +467,7 @@ describe('382 with the rail and the other widths: the hint shows whole and the l
   it('the box carries its hint\'s forms, whole to shortest: "Ask COS or drop a thought", "Ask or drop a thought", "Ask or drop"', () => {
     const { chat } = loadChat(true)
     expect(chat._chatSkeleton()).toContain('placeholder="Ask COS or drop a thought" aria-label="Message to COS" data-hints="Ask COS or drop a thought|Ask or drop a thought|Ask or drop"' +
-      ' data-hints-drop="Drop a thought. It is not sent to anyone.|Drop a thought. Not sent to anyone.|Drop it. Not sent to anyone.|Not sent to anyone">')
+      ' data-hints-drop="Drop a thought. It is not sent to anyone.|Drop a thought. Not sent to anyone.|Drop. Not sent to anyone.|Drop, not sent.">')
     expect(loadChat(true, { dropIt: false }).chat._chatSkeleton(), 'Ask only: one short hint, nothing to swap').not.toContain('data-hints')
   })
   for (const [name, width] of SIZES) {
@@ -701,12 +701,12 @@ describe('QA review 3: the Drop explanation is where touch can see it', () => {
   const canvas = { font: '', measureText: (t: string) => ({ width: textWidth(t, Number(/(\d+(?:\.\d+)?)px/.exec(canvas.font)![1])) }) }
   const style = { paddingLeft: '8px', paddingRight: '8px', fontStyle: 'normal', fontWeight: '400', fontSize: '16px', fontFamily: "'DM Sans', sans-serif" }
   const ASK = 'Ask COS or drop a thought|Ask or drop a thought|Ask or drop'
-  const DROP = 'Drop a thought. It is not sent to anyone.|Drop a thought. Not sent to anyone.|Drop it. Not sent to anyone.|Not sent to anyone'
+  const DROP = 'Drop a thought. It is not sent to anyone.|Drop a thought. Not sent to anyone.|Drop. Not sent to anyone.|Drop, not sent.'
   const field = (width: number) => {
     const attrs: Record<string, string> = { placeholder: 'Ask COS or drop a thought', 'data-hints': ASK, 'data-hints-drop': DROP }
     return { clientWidth: width, value: '', focus() {}, getAttribute: (k: string) => attrs[k] ?? null, setAttribute: (k: string, v: string) => { attrs[k] = v }, attrs }
   }
-  for (const [name, width, drop] of [['382 with the rail', 196, 'Not sent to anyone'], ['382 without the rail', 246, 'Drop it. Not sent to anyone.'], ['449', 313, 'Drop a thought. Not sent to anyone.'], ['a desk', 508, 'Drop a thought. It is not sent to anyone.']] as Array<[string, number, string]>) {
+  for (const [name, width, drop] of [['382 with the rail', 196, 'Drop, not sent.'], ['382 without the rail', 246, 'Drop. Not sent to anyone.'], ['449', 313, 'Drop a thought. Not sent to anyone.'], ['a desk', 508, 'Drop a thought. It is not sent to anyone.']] as Array<[string, number, string]>) {
     it('with Drop chosen the field says it is not sent, in the longest form that fits (' + name + ', field ' + width + ' px); Ask brings the ask hint back', () => {
       const a = loadChat(true, { style, canvas })
       const f = field(width)
@@ -727,7 +727,7 @@ describe('QA review 3: the Drop explanation is where touch can see it', () => {
     a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'ask' }))
     expect(f.attrs.placeholder).toBe('Ask COS or drop a thought')
     const { line } = chatParts(loadChat(true).chat._chatSkeleton())
-    expect(line, 'no extra row: the line holds the switch and the pickers only').not.toContain('not sent')
+    expect(line.replace(/<[^>]*>/g, ''), 'no extra row: the line holds the switch and the pickers only').not.toContain('not sent')
   })
 })
 
@@ -995,5 +995,76 @@ describe('the fourth review\'s --pin-top: the Messages chat column ends 16 px ab
     expect(resolve(floor, 62, 539), 'the 420 px floor where the screen has room').toBe(420)
     expect(resolve(floor, 22, 900)).toBe(420)
     expect(CHAT_CSS, 'no 72 px left in the column\'s block').not.toMatch(/\.msg-(?:right|split > \.split-handle) \{[^}]*100d?vh - 72px/)
+  })
+})
+
+describe('round two 1: Drop resets only when the route leaves the thread, not when the same route runs again', () => {
+  it('at #/messages with the chat beside the list, a reconnect re-runs the route: Drop stays; leaving for Today resets it', () => {
+    const a = loadChat(true)
+    a.route('messages', [])
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    a.route('messages', []); a.route('messages', [])
+    expect(a.chat._state.sendAs, 'the same route again keeps Drop').toBe('drop')
+    a.route('messages', ['cos'])
+    expect(a.chat._state.sendAs, 'into the thread itself keeps it').toBe('drop')
+    a.route('today', [])
+    expect(a.chat._state.sendAs, 'leaving resets').toBe('ask')
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    a.route('today', [])
+    expect(a.chat._state.sendAs, 'outside to outside is not a leaving').toBe('drop')
+  })
+})
+
+describe('round two 2: a route change closes the clip menu, and a stale menu never swallows Escape', () => {
+  function dispatch(listeners: Array<(e: any) => void>, key: string) {
+    let stopped = false
+    const e = { key, preventDefault() {}, stopImmediatePropagation: () => { stopped = true }, stopPropagation: () => { stopped = true } }
+    for (const fn of listeners) { if (stopped) break; fn(e) }
+    return stopped
+  }
+  it('open the menu, change the route, press Escape: the menu is closed and a later listener gets the key', () => {
+    const a = loadChat(true), d = clipDom()
+    a.route('messages', ['cos'])
+    a.fire('click', { target: d.btn, detail: 1 })
+    expect(d.menu.hidden).toBe(false)
+    a.route('messages', ['cos'])
+    expect(d.menu.hidden, 'the same route again leaves it open').toBe(false)
+    a.route('today', [])
+    expect([d.menu.hidden, d.attrs['aria-expanded']]).toEqual([true, 'false'])
+    let later = 0
+    const stopped = dispatch([(e: any) => a.fire('keydown', e), (e: any) => { if (e.key === 'Escape') later++ }], 'Escape')
+    expect([stopped, later]).toEqual([false, 1])
+  })
+  it('a menu drawn away (the composer drawn again) with no route change: Escape still goes on', () => {
+    const a = loadChat(true), d = clipDom()
+    a.fire('click', { target: d.btn, detail: 1 })
+    d.menu.isConnected = false
+    let later = 0
+    const stopped = dispatch([(e: any) => a.fire('keydown', e), (e: any) => { if (e.key === 'Escape') later++ }], 'Escape')
+    expect([stopped, later]).toEqual([false, 1])
+  })
+})
+
+describe('round two 3: every Drop hint names the action, and the shortest fits at his 0.85 zoom', () => {
+  it('four forms, each says Drop and ends with a period; the last is 129 px at 18.8 px, inside the 172 px field', () => {
+    const { chat } = loadChat(true)
+    const forms = /data-hints-drop="([^"]*)"/.exec(chat._chatSkeleton())![1]!.split('|')
+    expect(forms).toEqual(['Drop a thought. It is not sent to anyone.', 'Drop a thought. Not sent to anyone.', 'Drop. Not sent to anyone.', 'Drop, not sent.'])
+    for (const f of forms) { expect(f.startsWith('Drop'), f).toBe(true); expect(f.endsWith('.'), f).toBe(true) }
+    expect(Math.round(textWidth('Drop, not sent.', 18.8))).toBe(129)
+    expect(textWidth('Drop, not sent.', 18.8) + 2, 'the 0.85 zoom field').toBeLessThanOrEqual(172)
+    // The steps really get shorter at 16 px and at 18.8 px.
+    for (const px of [16, 18.8]) for (let i = 1; i < forms.length; i++) expect(textWidth(forms[i]!, px)).toBeLessThan(textWidth(forms[i - 1]!, px))
+  })
+  it('at his 0.85 zoom (172 px of room at 18.8 px) Drop chosen shows "Drop, not sent."; the Drop word\'s tooltip is the first form', () => {
+    const canvas = { font: '', measureText: (t: string) => ({ width: textWidth(t, Number(/(\d+(?:\.\d+)?)px/.exec(canvas.font)![1])) }) }
+    const a = loadChat(true, { style: { paddingLeft: '8px', paddingRight: '8px', fontStyle: 'normal', fontWeight: '400', fontSize: '18.8px', fontFamily: "'DM Sans'" }, canvas })
+    const attrs: Record<string, string> = { placeholder: 'Ask or drop', 'data-hints': 'Ask COS or drop a thought|Ask or drop a thought|Ask or drop',
+      'data-hints-drop': 'Drop a thought. It is not sent to anyone.|Drop a thought. Not sent to anyone.|Drop. Not sent to anyone.|Drop, not sent.' }
+    a.inputs['cos-input'] = { clientWidth: 188, value: '', focus() {}, getAttribute: (k: string) => attrs[k] ?? null, setAttribute: (k: string, v: string) => { attrs[k] = v } } as any
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    expect(attrs.placeholder).toBe('Drop, not sent.')
+    expect(chatParts(loadChat(true).chat._chatSkeleton()).line).toContain('title="Drop a thought. It is not sent to anyone.">Drop</button>')
+    expect(loadChat(true).chat._chatSkeleton(), 'one phrasing: the old sentence is drawn nowhere').not.toContain('A drop never sends anything to anyone')
   })
 })

@@ -422,7 +422,7 @@
     return '<div class="cc-sendline" data-cos-line>' +
       (drop ? '<span class="cc-mode" role="group" aria-label="Send as">' +
         '<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="ask" aria-pressed="' + (as === 'ask') + '">Ask</button>' +
-        '<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="drop" aria-pressed="' + (as === 'drop') + '" title="A drop never sends anything to anyone.">Drop</button></span>' : '') +
+        '<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="drop" aria-pressed="' + (as === 'drop') + '" title="Drop a thought. It is not sent to anyone.">Drop</button></span>' : '') +
       // Slide 5: Model and Effort at the line's end, always there (Default until the Mac's list is read).
       '<span class="cc-picks" data-cos-model-slot title="' + esc(meLabel()) + '">' + modelMenuHtml() + '</span>' +
       '</div>';
@@ -434,8 +434,19 @@
     fitHint();
   }
   // QA review 4: leaving the COS thread (Today, a numbered message, any pane) puts the line back on Ask, so Return after
-  // coming back asks; a route inside the thread (a card's link) keeps Drop.
-  if (W.onRoute) W.onRoute(function (r) { if (C.sendAs !== 'ask' && !(r && r.pane === 'messages' && r.args && r.args[0] === 'cos')) setSendAs('ask'); });
+  // coming back asks; a route inside the thread (a card's link) keeps Drop. Round two: only a change from in the thread
+  // to out of it counts. route() runs again on the same route (a reconnect), and at #/messages on the desk and the open
+  // Duo the chat is on screen beside the list, so that is in the thread too.
+  function inThread(r) { return !!(r && r.pane === 'messages' && r.args && (r.args.length === 0 || r.args[0] === 'cos')); }
+  var ROUTE_SEEN = { inThread: true, key: null };
+  if (W.onRoute) W.onRoute(function (r) {
+    var now = inThread(r), was = ROUTE_SEEN.inThread, key = r ? r.pane + '/' + (r.args || []).join('/') : '';
+    ROUTE_SEEN.inThread = now;
+    if (was && !now && C.sendAs !== 'ask') setSendAs('ask');
+    // Round two 2: a shortcut or a link that changes the route closes an open clip menu, so it never goes stale.
+    if (ROUTE_SEEN.key !== null && key !== ROUTE_SEEN.key && CLIP.open) clipClose(false);
+    ROUTE_SEEN.key = key;
+  });
   // The round button and Return: the chat sends as the line says; every other box asks (a reply has no Drop).
   function sendNow(k) { return k === CHAT && sendAsDrop() ? doDrop() : doAsk(k); }
   // 382 with the rail (FIELD WIDTHS, chatSkeleton): the field's 180 px of room is short of the whole hint's 201. Where a
@@ -516,8 +527,10 @@
       // 246 and 196; 390, 254 and 204; 449 or 450, 313 or 314 and 264. The whole hint (201 px at 16 px) fits without
       // the rail at every one of these; with it, fitHint steps down to a shorter form.
       composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Ask COS or drop a thought' : 'Ask COS', hints: drop ? ['Ask or drop a thought', 'Ask or drop'] : null,
-        // QA review 3: what a drop is, said where touch can see it, while Drop is chosen (fitHint picks the form).
-        dropHints: drop ? ['Drop a thought. It is not sent to anyone.', 'Drop a thought. Not sent to anyone.', 'Drop it. Not sent to anyone.', 'Not sent to anyone'] : null,
+        // QA review 3: what a drop is, said where touch can see it, while Drop is chosen (fitHint picks the form). Round
+        // two 3: every form names the action, the first is the Drop word's tooltip too, and the last ("Drop, not sent.",
+        // 129 px at his 0.85 zoom's 18.8 px type) fits the 172 px field.
+        dropHints: drop ? ['Drop a thought. It is not sent to anyone.', 'Drop a thought. Not sent to anyone.', 'Drop. Not sent to anyone.', 'Drop, not sent.'] : null,
         label: 'Message to COS' }) + '</div>' +
       '</section>';
   }
@@ -1788,6 +1801,8 @@
   // also close on Escape, Today's on this same document in the capture phase, registered after this one: so it stops here.
   document.addEventListener('keydown', function (e) {
     if (!CLIP.open || e.key !== 'Escape') return;
+    // Round two 2: only a menu that is open and in the page takes the key; a stale one lets it go on.
+    if (CLIP.open.menu.hidden || CLIP.open.menu.isConnected === false) { CLIP.open = null; return; }
     e.preventDefault(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); else if (e.stopPropagation) e.stopPropagation();
     clipClose(true);
   }, true);

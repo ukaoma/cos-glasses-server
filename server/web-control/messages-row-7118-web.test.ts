@@ -79,7 +79,8 @@ describe('7.0.118: the Messages composer is one row, as Sessions', () => {
     expect(form, 'no Drop inside the box').not.toContain('data-cos="drop"')
     expect(foot).not.toContain('Drop it instead')
     expect(html.match(/data-as="drop"/g) || []).toHaveLength(1)
-    expect(html).toContain('data-as="drop" aria-pressed="false" title="A drop never sends anything to anyone.">Drop</button>')
+    // Round two 3: the tooltip is the Drop hint's first form, one phrasing.
+    expect(html).toContain('data-as="drop" aria-pressed="false" title="Drop a thought. It is not sent to anyone.">Drop</button>')
     // Slide 5: no tune icon and no sheet; the foot holds only the keyboard help, shown with the reply expanded.
     expect(CMP).toContain(":is(form, div).cmp-shell.cc-composer:not([data-chat-size='full']) > .cc-foot { display: none; }")
   })
