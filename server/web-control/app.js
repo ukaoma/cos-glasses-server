@@ -12911,7 +12911,9 @@
       if (pullScrolled(t)) return no('scrolled');
       if (pullSideways(t)) return no('sideways');
       // Never while something is being typed (a field has focus, the keyboard is up): a refresh could redraw under it.
-      var ae = document.activeElement; if (ae && ae.matches && ae.matches(PULL_EDIT)) return no('field');
+      // Round two: only a field on screen in this page counts: WebKit can keep focus on a field in a pane a route hid.
+      var ae = document.activeElement, cur = $('pane-' + parseRoute().pane);
+      if (ae && ae.matches && ae.matches(PULL_EDIT) && ae.getClientRects && ae.getClientRects().length && (!cur || !cur.contains || cur.contains(ae) || !(ae.closest && ae.closest('.pane')))) return no('field');
       var btn = pullTarget(); if (!btn) return;
       PULL.g = { x0: e.touches[0].clientX, y0: e.touches[0].clientY, lock: '', scrolled: false, btn: btn, ready: false };
       document.addEventListener('touchmove', move, { passive: false });

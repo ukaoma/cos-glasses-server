@@ -150,10 +150,23 @@ describe('the pull, wired (sliced from app.js)', () => {
     const field = page(); field.row.isField = true; field.pull(DOWN); expect(field.clicks()).toBe(0)
   })
   it('never while something is being typed: a focused field anywhere on the page (the keyboard is up)', () => {
-    const typing = page(); typing.doc.activeElement = { matches: (sel: string) => sel.includes('textarea') }
+    const typing = page(); typing.doc.activeElement = { matches: (sel: string) => sel.includes('textarea'), getClientRects: () => [1], closest: () => null }
     typing.pull(DOWN); expect(typing.clicks()).toBe(0)
     const button = page(); button.doc.activeElement = { matches: () => false }
     button.pull(DOWN); expect(button.clicks()).toBe(1)
+  })
+  it('only a field on screen in this page refuses it: a focus WebKit kept in a pane a route hid does not (round two)', () => {
+    const field = (o: { rects: boolean; mine: boolean; inPane?: boolean }) => ({ matches: () => true, getClientRects: () => (o.rects ? [1] : []),
+      closest: (s: string) => (s === '.pane' && o.inPane !== false ? {} : null), mine: o.mine })
+    const here = page(); here.pane.contains = (el: any) => !!el.mine; here.doc.activeElement = field({ rects: true, mine: true })
+    here.pull(DOWN); expect(here.clicks()).toBe(0)
+    const hidden = page(); hidden.pane.contains = (el: any) => !!el.mine; hidden.doc.activeElement = field({ rects: false, mine: false })
+    hidden.pull(DOWN); expect(hidden.clicks()).toBe(1)
+    const other = page(); other.pane.contains = (el: any) => !!el.mine; other.doc.activeElement = field({ rects: true, mine: false })
+    other.pull(DOWN); expect(other.clicks()).toBe(1)
+    // A field outside every pane (a sheet's, the top bar's) on screen still counts.
+    const loose = page(); loose.pane.contains = () => false; loose.doc.activeElement = field({ rects: true, mine: false, inPane: false })
+    loose.pull(DOWN); expect(loose.clicks()).toBe(0)
   })
   it('a route change during the pull (the pane hidden, its button still in the page) presses nothing', () => {
     const p = page()
@@ -195,7 +208,7 @@ describe('the pull, wired (sliced from app.js)', () => {
     const fired = page(); fired.pull(DOWN)
     expect(fired.crumbs).toEqual([['pull', { pane: 'work', dist: 90 }]])
     const cases: Array<[string, ReturnType<typeof page>]> = [['scrolled', page({ scrolledAt: 40 })], ['sideways', page({ strip: true })], ['modal', page({ modal: 'ask' })]]
-    const field = page(); field.doc.activeElement = { matches: () => true }; cases.push(['field', field])
+    const field = page(); field.doc.activeElement = { matches: () => true, getClientRects: () => [1], closest: () => null }; cases.push(['field', field])
     const skip = page(); skip.row.isField = true; cases.push(['skip', skip])
     for (const [why, p] of cases) { p.pull(DOWN); expect(p.crumbs, why).toEqual([['pull-no', { pane: 'work', dist: 90, why }]]) }
     // A short or sideways refused gesture (an ordinary scroll) leaves nothing.
@@ -204,7 +217,7 @@ describe('the pull, wired (sliced from app.js)', () => {
     // The caps: 2 of a kind, 6 in all, a page load.
     const many = page({ scrolledAt: 40 }); for (let i = 0; i < 5; i++) many.pull(DOWN)
     expect(many.crumbs).toHaveLength(2)
-    many.doc.activeElement = { matches: () => true }; (many as any).row.parentElement.scrollTop = 0
+    many.doc.activeElement = { matches: () => true, getClientRects: () => [1], closest: () => null }; (many as any).row.parentElement.scrollTop = 0
     for (let i = 0; i < 5; i++) many.pull(DOWN)
     many.doc.activeElement = null
     for (let i = 0; i < 5; i++) many.pull(DOWN)
