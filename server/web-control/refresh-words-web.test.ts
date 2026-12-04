@@ -1,6 +1,6 @@
 /**
  * QA review (2026-12-04): on the phone and the folded Duo the Refresh icon is not drawn (the page is pulled), yet many
- * lines told the person to "Refresh". One helper (app.js refreshWords, W.refreshWords) gives this device's words: where
+ * lines told the person to "Refresh". One helper (app.js refreshHintWords, W.refreshHintWords) gives this device's words: where
  * the pull applies "Pull down to refresh" and its sentence forms, elsewhere the header's Refresh, as before. The routed
  * lines read it each time they are drawn. Today also says once, quietly, under its header, that the page pulls, until the
  * first pull on this device. The helper and the cue run sliced from app.js; three routed lines run sliced from their panes.
@@ -25,7 +25,7 @@ function app(pulls: boolean, store: Record<string, string> = {}) {
   const cue = { hidden: true }
   const win: any = { matchMedia: (q: string) => ({ matches: q === PULL_MQ ? pulls : false }), localStorage: { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v } },
     COSWeb: {}, addEventListener() {} }
-  const api = new Function('window', 'document', '$', 'parseRoute', 'modalLayer', 'setTimeout', 'layoutCrumb', PULL_SRC + '\nreturn { words: refreshWords, cueSync: pullCueSync, run: pullRun };')(
+  const api = new Function('window', 'document', '$', 'parseRoute', 'modalLayer', 'setTimeout', 'layoutCrumb', PULL_SRC + '\nreturn { words: refreshHintWords, cueSync: pullCueSync, run: pullRun };')(
     win, { addEventListener() {}, body: { appendChild() {} }, createElement: () => ({ classList: { toggle() {} }, style: {}, setAttribute() {} }) },
     (id: string) => (id === 'today-pull-cue' ? cue : null), () => ({ pane: 'today', args: [] }), () => '', () => 0, () => true)
   return { ...api, cue, store, win }
@@ -40,21 +40,21 @@ describe('one helper for the Refresh words', () => {
       .toEqual(['Refresh', 'Refresh to try again', 'Refresh for a current forecast', 'Refresh Work', 'Refresh in a moment', 'refresh'])
   })
   it('is handed to the panes, and each routed pane falls back to the same desk words without it', () => {
-    expect(app(true).win.COSWeb.refreshWords).toBeTypeOf('function')
+    expect(app(true).win.COSWeb.refreshHintWords).toBeTypeOf('function')
     for (const f of ['messages', 'settings', 'plan-ruler', 'speakers', 'work', 'today-actions', 'memories']) {
       const src = read('panes/' + f + '.js'), line = /\n(  function rw\(rest, mid\) \{[^\n]*\})\n/.exec(src)
       expect(line, f).toBeTruthy()
       const rw = (W: Record<string, unknown>) => new Function('W', line![1] + '\nreturn rw;')(W)
       expect(rw({})('to try again'), f).toBe('Refresh to try again')
       expect(rw({})('', true), f).toBe('refresh')
-      expect(rw({ refreshWords: (r: string) => 'Pull down ' + r })('to try again'), f).toBe('Pull down to try again')
+      expect(rw({ refreshHintWords: (r: string) => 'Pull down ' + r })('to try again'), f).toBe('Pull down to try again')
     }
   })
 })
 
 describe('the routed lines change with it (three of them, run from their panes)', () => {
-  const PULLW = { refreshWords: app(true).words }, DESKW = { refreshWords: app(false).words }
-  const rwOf = (W: any) => (rest?: string, mid?: boolean) => W.refreshWords(rest, mid)
+  const PULLW = { refreshHintWords: app(true).words }, DESKW = { refreshHintWords: app(false).words }
+  const rwOf = (W: any) => (rest?: string, mid?: boolean) => W.refreshHintWords(rest, mid)
   it('Messages’ archive error, Speakers’ held audio, Memories’ count age', () => {
     const msg = slice(read('panes/messages.js'), '  function archiveBody() {', '\n  }\n') + '\n  }\n'
     const archive = (W: any) => new Function('S', 'esc', 'rw', msg + 'return archiveBody();')({ q: '', daysState: 'error' }, (s: string) => s, rwOf(W))

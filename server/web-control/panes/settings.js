@@ -9,8 +9,8 @@
 (function () {
   'use strict';
   var W = window.COSWeb;
-  // QA review: the Refresh instruction in this device's words (app.js refreshWords: "Pull down to ..." where the page is pulled).
-  function rw(rest, mid) { if (W.refreshWords) return W.refreshWords(rest, mid); var o = 'Refresh' + (rest ? ' ' + rest : ''); return mid ? 'r' + o.slice(1) : o; }
+  // QA review: the Refresh instruction in this device's words (app.js refreshHintWords: "Pull down to ..." where the page is pulled).
+  function rw(rest, mid) { if (W.refreshHintWords) return W.refreshHintWords(rest, mid); var o = 'Refresh' + (rest ? ' ' + rest : ''); return mid ? 'r' + o.slice(1) : o; }
   var $ = W.$, esc = W.esc, api = W.api;
   var pane = $('pane-settings');
   var S = { data: null, state: 'idle', refreshing: false, refreshAt: 0, loadedAt: 0, failedAt: 0 };

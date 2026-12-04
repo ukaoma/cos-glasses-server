@@ -5802,12 +5802,12 @@
       }
       receipt.textContent = job.status === 'completed' ? 'Session finished.' : 'Session requested. Waiting for the assistant…';
       if (job.status === 'completed') return;
-      if (pass >= 8) { receipt.textContent = 'Session requested. ' + refreshWords('the list to check its progress') + '.'; return; }
+      if (pass >= 8) { receipt.textContent = 'Session requested. ' + refreshHintWords('the list to check its progress') + '.'; return; }
       setTimeout(function () {
         if (lastJob !== id) return;
         api('/api/query-jobs/by-client/' + id + '?generation=1').then(function (data) {
           showJob(data.job, id, pass + 1);
-        }, function () { if (lastJob === id) receipt.textContent = 'Session requested. ' + refreshWords('the list to check its progress') + '.'; });
+        }, function () { if (lastJob === id) receipt.textContent = 'Session requested. ' + refreshHintWords('the list to check its progress') + '.'; });
       }, Math.min(1000 * (pass + 1), 5000));
     }
     // What Start would send now. The key is the admission's identity: the same key re-sends the same clientJobId.
@@ -12783,16 +12783,17 @@
   }
   function pullOn() { try { return !!(window.matchMedia && window.matchMedia(PULL_MQ).matches); } catch (_e) { return false; } }
   /** QA review: the words for Refresh on this device. Where the page is pulled (the icon is not drawn) they say so:
-   *  refreshWords() "Pull down to refresh", refreshWords('to try again') "Pull down to try again", refreshWords('Work')
-   *  "Pull down to refresh Work"; elsewhere the header's Refresh: "Refresh", "Refresh to try again", "Refresh Work".
-   *  mid: lower case first, for the middle of a sentence. Read each time it is drawn, so a fold changes it. */
-  function refreshWords(rest, mid) {
+   *  refreshHintWords() "Pull down to refresh", refreshHintWords('to try again') "Pull down to try again",
+   *  refreshHintWords('Work') "Pull down to refresh Work"; elsewhere the header's Refresh: "Refresh", "Refresh to try
+   *  again", "Refresh Work". mid: lower case first, for the middle of a sentence. Read each time it is drawn, so a fold
+   *  changes it. Not refreshWords: that is Today's summary-answer helper above (round two blocker, 12/04). */
+  function refreshHintWords(rest, mid) {
     var r = rest ? String(rest) : '', out;
     if (!pullOn()) out = 'Refresh' + (r ? ' ' + r : '');
     else out = /^(to|for) /.test(r) ? 'Pull down ' + r : 'Pull down to refresh' + (r ? ' ' + r : '');
     return mid ? out.charAt(0).toLowerCase() + out.slice(1) : out;
   }
-  if (typeof window !== 'undefined' && window.COSWeb) window.COSWeb.refreshWords = refreshWords;
+  if (typeof window !== 'undefined' && window.COSWeb) window.COSWeb.refreshHintWords = refreshHintWords;
   // QA review: the hidden icon tells a sighted touch user nothing, so Today says it once, quietly, under its header, until
   // the first pull that refreshes on this device (remembered in this browser, never shown again). The slide draws only
   // the arrow while pulling; this one muted line is the first-open cue.
