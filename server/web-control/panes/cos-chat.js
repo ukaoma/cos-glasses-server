@@ -394,7 +394,7 @@
     var hint = keyboardFirst() ? (drop ? 'Return sends. Option-Return drops. Shift-Return starts a new line.' : 'Return asks. Shift-Return starts a new line.') : '';
     return '<form class="cc-composer cmp-shell" data-cos-form="' + esc(k.name) + '" autocomplete="off">' +
       '<div class="cc-entry"><div class="cc-chips hidden" data-cos-chips></div>' +
-      '<span class="cc-file-count" data-cos-file-count role="status" aria-atomic="true" hidden></span>' +
+      '<span class="cc-file-count" data-cos-file-count role="status" hidden></span>' +
       '<textarea class="field cc-input cmp-field" id="' + esc(k.inputId) + '" rows="1" maxlength="2000" placeholder="' + esc(o.placeholder) + '" aria-label="' + esc(o.label) + '"' +
         (o.hints ? ' data-hints="' + esc([o.placeholder].concat(o.hints).join('|')) + '"' : '') +
         (o.dropHints ? ' data-hints-drop="' + esc(o.dropHints.join('|')) + '"' : '') + '></textarea>' +
