@@ -1565,6 +1565,8 @@
     }
     function intent(e) {
       if (!tailShown(t)) return;
+      // Dragging the editor handle or using its size keys should preserve follow-latest.
+      if (e.type !== 'wheel' && e.target && e.target.closest && e.target.closest('[data-chat-divider]')) return;
       var sourceEnter = e.key === 'Enter' && e.target && e.target.closest && e.target.closest('.reply-sources > summary');
       if (e.type === 'keydown' && !sourceEnter && (!/^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/.test(e.key) || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target && e.target.tagName))) return;
       t.following = false;
