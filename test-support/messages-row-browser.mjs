@@ -153,7 +153,7 @@ async function run(size, height) {
       const middle = b => b.y + b.height / 2;
       check(d.y >= formBox.y + formBox.height - 2 && Math.abs(middle(d) - middle(m)) < 3 && Math.abs(middle(m) - middle(e)) < 3 &&
         d.x + d.width <= m.x + 2 && m.x + m.width <= e.x + 2, tag + ': mode and both pickers fit the line under the box');
-      check((await drop.getAttribute('title') || '').includes('never sends anything'), tag + ': Drop explains what it does');
+      check(/never sends anything to anyone|not sent to anyone/i.test((await drop.getAttribute('title')) || ''), tag + ': Drop explains that it sends nothing to anyone');
       const grip = form.locator('[data-chat-divider]');
       await grip.press('Home');
       check(!(await mode.isVisible()) && !(await input.isVisible()), tag + ': conversation-only hides both the field and its controls');
