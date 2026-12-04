@@ -1174,7 +1174,7 @@ function routeRegion() {
   const PANES: Record<string, any> = {}
   const barShows: unknown[] = []
   const deps: Record<string, unknown> = {
-    document: { getElementById: (id: string) => (id === 'lazy-panes' ? { textContent: JSON.stringify({ work: '/control/panes/work.js' }) } : null),
+    document: { documentElement: { classList: { remove() {}, contains() { return false }, toggle() {} } }, getElementById: (id: string) => (id === 'lazy-panes' ? { textContent: JSON.stringify({ work: '/control/panes/work.js' }) } : null),
       createElement: () => { const s: any = {}; scripts.push(s); s.remove = () => {}; return s }, body: { appendChild: () => {} },
       querySelector: () => null, querySelectorAll: () => [] },
     $: (id: string) => (els[id] ??= mk()), state: { pane: 'today', lastLoad: {}, sessions: [] }, PANES, TITLES: { work: 'Work', today: 'Today' }, ROOT_PANES: ['today', 'work'],

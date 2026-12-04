@@ -44,13 +44,16 @@ describe('a session notification opens the existing explicit Sessions tab route'
   it('stops the previous reader when a notification opens the Sessions list in the same tab', () => {
     const cleared: number[] = []
     let closed = false
-    const state = { turnPoll: 7, reading: { heldTimer: 8 }, stream: { close: () => { closed = true } } }
+    const rootClasses = new Set(['sx-reader-fullscreen'])
+    const state = { turnPoll: 7, reading: { heldTimer: 8, feedTimer: 9 }, stream: { close: () => { closed = true } } }
     const ctx = vm.createContext({ state, r: { pane: 'sessions', args: ['t', 'sessions'] },
+      document: { documentElement: { classList: { remove: (name: string) => rootClasses.delete(name) } } },
       $: () => null, readerImagesStop() {}, clearInterval: (id: number) => cleared.push(id) })
     vm.runInContext(cut('  function isTabRoute(args) {', '\n') +
       cut('    var sessionReader =', "    if (r.pane !== 'meetings'"), ctx)
     expect(closed).toBe(true)
-    expect(cleared).toEqual([7, 8])
+    expect(cleared).toEqual([7, 8, 9])
+    expect(rootClasses.has('sx-reader-fullscreen')).toBe(false)
     expect(state.reading).toBeNull()
   })
   it('an explicit session reader still selects Sessions and stays a reader', () => {
