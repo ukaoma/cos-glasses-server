@@ -109,8 +109,13 @@ describe('7.0.118: the Messages composer is one row, as Sessions', () => {
     expect(ph).toBe('Ask COS or drop a thought')
     expect(ph).not.toMatch(/[—→]/)
   })
-  it('the row cannot wrap: beside two 44 px icons (slide 5) the words give way below 160 px, and one line is the icons\' height', () => {
-    expect(CMP).toContain(':is(form, div).cmp-shell.cc-composer > .cmp-field { min-width: min(160px, calc(100% - 92px)); padding-block: calc((44px - 1.4em) / 2); }')
+  it('the clip and send stay 44 px wide while the field can shrink between them', () => {
+    const entry = /form\.cc-composer\.cmp-shell > \.cc-entry\s*\{([^}]+)\}/.exec(CMP)?.[1]
+    expect(entry).toContain('grid-template-columns: 44px minmax(0, 1fr) 44px')
+    expect(entry).toContain("'clip input send'")
+    const field = /form\.cc-composer\.cmp-shell \.cc-entry > \.cmp-field\s*\{([^}]+)\}/.exec(CMP)?.[1]
+    expect(field).toContain('grid-area: input; min-width: 0;')
+    expect(field).toContain('padding-block: calc((44px - 1.4em) / 2)')
     expect(CMP).toContain(':is(form, div).cmp-shell.cc-composer > .cc-foot { order: 5; padding: 4px 6px 2px; flex-wrap: wrap; }')
   })
 })
