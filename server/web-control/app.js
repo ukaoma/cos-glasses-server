@@ -1017,6 +1017,16 @@
     var t = Object.prototype.hasOwnProperty.call(RAIL_TABLE, r.pane) && r.pane !== 'usage' ? RAIL_TABLE[r.pane] : null;
     return t && (!t.when || t.when(r)) ? r.pane : '';
   }
+  /** The fourth review: whether this route's bar will carry actions (from RAIL_TABLE and the route, never from drawn
+   *  buttons), so from 600 px the bar is there from the first paint of #/work or #/memories, before the pane's own
+   *  script has drawn the controls its buttons press, and the page does not drop when they arrive. Messages' list beside
+   *  its chat on a wide touch screen carries Jump to latest and Full screen the same way (focusSync). */
+  function navActsDue(r) {
+    r = r || parseRoute();
+    var key = railPaneKey(r), acts = key ? RAIL_TABLE[key].acts : [];
+    for (var i = 0; i < acts.length; i++) if (acts[i].bar) return true;
+    return r.pane === 'messages' && !r.args.length && typeof openChatFits === 'function' && openChatFits();
+  }
   function railPaneButton(cls, words, key) {
     return function (a, i) {
       return '<button type="button" class="' + cls + '"' + (a.focus ? ' data-focus="' + a.focus + '"' : ' data-rail-pane="' + esc(key + ':' + i) + '"') +
@@ -12105,7 +12115,8 @@
   window.COSWeb.pane = function (name) { return PANES[name] || null; };
   // S1: shell.js's pane shortcuts ask the same question Cmd/Ctrl+K does: is a layer on screen?
   window.COSWeb.modalLayer = modalLayer;
-  window.COSWeb.apiReadTimeoutMs = API_READ_TIMEOUT_MS;   // a pane's own read gives up when api()'s reads do (settings.js)
+  window.COSWeb.apiReadTimeoutMs = API_READ_TIMEOUT_MS;
+  window.COSWeb.navActsDue = navActsDue;   // shell.js paintNavbar: the bar shows from the first paint where it will act   // a pane's own read gives up when api()'s reads do (settings.js)
   window.COSWeb.plainMessage = plainMessage; window.COSWeb.notSetUp = notSetUp;
   // Tap, then tap again (Today's Dismiss, Stop and Send anyway; a question card's Allow, Deny and Send): the second tap
   // counts only once the first has been on screen ARM_CONFIRM_MS, so a double tap or a finger bounce arms and never
