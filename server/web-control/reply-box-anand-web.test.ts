@@ -275,12 +275,20 @@ describe('slide 4: Ask | Drop in words, on a line under the box', () => {
     a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'ask' }))
     expect([send.textContent, send.disabled]).toEqual(['Ask', false])
   })
-  it('the line: a pill switch whose words take 44 px of tap, hidden with the box when the grip folds it or an Answer has the keyboard', () => {
+  it('the line: two words with a rule between, whose words take 44 px of tap, hidden with the box when the grip folds it or an Answer has the keyboard', () => {
     expect(CMP).toContain('.cc-line { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 44px;')
     expect(CMP).toContain(".cc-line:empty, .chat-divider-dock[data-chat-size='focus'] + .cc-line { display: none; }")
     expect(CMP).toContain('@media (min-width: 860px) { html.kb-rr .msg-right .cc-composer[data-cos-form="chat"] + .cc-line { display: none; } }')
     expect(CMP).toContain(".cc-mode-btn::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }")
-    expect(CMP).toContain(".cc-mode-btn[aria-pressed='true'] { background: var(--ink); color: var(--page); }")
+    // The lead (house rule): not a pill with the chosen side filled. Words, a thin rule, no border, no fill; the chosen
+    // word ink and semibold, the other muted, never orange.
+    expect(CMP).toContain(".cc-mode { display: inline-flex; flex: none; align-items: center; margin: 0; padding: 0; border: 0; background: transparent; }")
+    expect(CMP).toContain('.cc-mode-btn + .cc-mode-btn { border-left: 1px solid var(--btn-border); }')
+    expect(CMP).toContain(".cc-mode-btn[aria-pressed='true'] { color: var(--ink); font-weight: 600; }")
+    expect(CMP).toContain('color: var(--sub); font: 500 13px/18px var(--body); }')
+    const mode = CMP.slice(CMP.indexOf('.cc-mode {'), CMP.indexOf('.cc-mode-btn:focus-visible'))
+    expect(mode, 'no pill, no fill, no orange').not.toMatch(/border-radius: 999px|background: var\(--ink\)|color: var\(--(?:accent|link|hot)\)/)
+    expect(CMP).toContain('.cc-mode-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }')
   })
   it('after the keyboard, the dock (box and line) is what meets the bottom of the screen, so a reader up the page stays put', () => {
     const dock = { getBoundingClientRect: () => ({ bottom: 760 }) }
@@ -440,15 +448,16 @@ describe('the lead\'s 382 px check: the hint shows whole and the line under the 
     expect(CMP).toContain('@container (max-width: 330px) { .cc-pick-brand { display: none; } }')
     expect(CMP).toContain('.cc-pick:first-child { flex: 0 1 auto; }')
     expect(CMP).toMatch(/\.cc-picks \{[^}]*min-width: 0;[^}]*overflow: hidden;[^}]*font: 500 13px\/1\.2 var\(--body\); \}/)
-    expect(CMP).toContain(".cc-mode-btn { position: relative; min-height: 28px; margin: 0; padding: 0 12px;")
-    // The row's own numbers: Ask | Drop (13 px words, 12 px padding each side, 1 px padding and border), 8 px gap, then the
-    // model, 6 px, the dot, 6 px, the effort, 6 px, the 14 px chevron. The line's content is its width less 8 px.
-    const mode = textWidth('Ask', 13) + textWidth('Drop', 13) + 4 * 12 + 4
+    expect(CMP).toContain(".cc-mode-btn { position: relative; height: 18px; min-height: 0; margin: 0; padding: 0 10px;")
+    // The row's own numbers: Ask | Drop (13 px words, 10 px each side but 2 px at the start, the 1 px rule, 3 px for the
+    // chosen word's semibold), 8 px gap, then the model, 6 px, the dot, 6 px, the effort, 6 px, the 14 px chevron. The
+    // line's content is its width less 8 px.
+    const mode = textWidth('Ask', 13) + textWidth('Drop', 13) + 2 + 3 * 10 + 1 + 3
     const row = (model: string, effort: string) => mode + 8 + textWidth(model, 13) + 6 + textWidth('·', 13) + 6 + textWidth(effort, 13) + 6 + 14
     const content = (dock: number) => dock - 8
     const comet = content(300)
     expect(comet, 'the 382 px line is under the 330 px switch').toBeLessThanOrEqual(330)
-    expect(row('Claude Opus', 'Default effort'), 'the long words did not fit at 382 px (they wrapped)').toBeGreaterThan(comet)
+    expect(row('Claude Sonnet', 'Default effort'), 'the long words do not fit at 382 px (they wrapped)').toBeGreaterThan(comet)
     for (const m of ['Opus', 'Fable', 'Sonnet']) for (const e of ['Default effort', 'Extra high effort', 'Ultracode effort']) expect(row(m, e), m + ' · ' + e).toBeLessThanOrEqual(comet)
     for (const dock of [358, 368, 417]) {
       expect(content(dock), dock + ' px dock keeps "Claude "').toBeGreaterThan(330)
