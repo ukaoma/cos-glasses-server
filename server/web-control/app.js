@@ -12786,28 +12786,32 @@
   function pullHook() {
     if (PULL.hooked || typeof document === 'undefined' || !document.addEventListener) return;
     PULL.hooked = true;
+    // The move listener cannot be passive (a pull takes its moves from the browser), so it is attached only while a pull
+    // could be starting and taken off again: every other scroll on the page stays on passive listeners.
+    var clear = function () { PULL.g = null; if (document.removeEventListener) document.removeEventListener('touchmove', move, { passive: false }); };
+    var move = function (e) {
+      var g = PULL.g; if (!g || !e.touches || e.touches.length !== 1) { clear(); pullIdle(); return; }
+      var d = pullDecide({ x0: g.x0, y0: g.y0, x: e.touches[0].clientX, y: e.touches[0].clientY, scrolled: g.scrolled, lock: g.lock, slop: PULL.slop, threshold: PULL.threshold });
+      g.lock = d.lock; g.ready = d.ready;
+      if (d.lock === 'off') { clear(); pullIdle(); return; }
+      if (d.hold && e.cancelable) e.preventDefault();
+      if (d.lock === 'pull') pullShow(d.dist, d.ready, false);
+    };
     document.addEventListener('touchstart', function (e) {
-      PULL.g = null;
+      clear();
       if (PULL.running || !e.touches || e.touches.length !== 1 || !pullOn() || modalLayer()) return;
       var t = e.target;
       if (t && t.closest && t.closest(PULL_SKIP)) return;
-      if (document.documentElement.classList.contains('focus')) return;
+      if (document.documentElement.classList.contains('focus') || pullScrolled(t)) return;
       var btn = pullTarget(); if (!btn) return;
-      PULL.g = { x0: e.touches[0].clientX, y0: e.touches[0].clientY, lock: '', scrolled: pullScrolled(t), btn: btn, ready: false };
+      PULL.g = { x0: e.touches[0].clientX, y0: e.touches[0].clientY, lock: '', scrolled: false, btn: btn, ready: false };
+      document.addEventListener('touchmove', move, { passive: false });
     }, { passive: true });
-    document.addEventListener('touchmove', function (e) {
-      var g = PULL.g; if (!g || !e.touches || e.touches.length !== 1) { if (g) { PULL.g = null; pullIdle(); } return; }
-      var d = pullDecide({ x0: g.x0, y0: g.y0, x: e.touches[0].clientX, y: e.touches[0].clientY, scrolled: g.scrolled, lock: g.lock, slop: PULL.slop, threshold: PULL.threshold });
-      g.lock = d.lock; g.ready = d.ready;
-      if (d.lock === 'off') { PULL.g = null; pullIdle(); return; }
-      if (d.hold && e.cancelable) e.preventDefault();
-      if (d.lock === 'pull') pullShow(d.dist, d.ready, false);
-    }, { passive: false });
     document.addEventListener('touchend', function () {
-      var g = PULL.g; PULL.g = null; if (!g) return;
+      var g = PULL.g; clear(); if (!g) return;
       if (g.lock === 'pull' && g.ready && !g.btn.disabled && g.btn.isConnected) pullRun(g.btn); else pullIdle();
     }, { passive: true });
-    document.addEventListener('touchcancel', function () { if (PULL.g) { PULL.g = null; pullIdle(); } }, { passive: true });
+    document.addEventListener('touchcancel', function () { var g = PULL.g; clear(); if (g) pullIdle(); }, { passive: true });
   }
 
   // Every pane module is a plain script after this one; boot waits for all of them.

@@ -65,6 +65,7 @@ function page(o: { mq?: boolean; still?: boolean; modal?: string; route?: string
     documentElement: { classList: mk(), scrollTop: 0 }, scrollingElement: { scrollTop: o.pageY || 0 },
     body: { appendChild: (el: any) => { ind = el } },
     addEventListener: (name: string, fn: Fn, opt: any) => { (on[name] ||= []).push(fn); opts[name] = opt },
+    removeEventListener: (name: string, fn: Fn) => { on[name] = (on[name] || []).filter(f => f !== fn) },
     createElement: () => ({ classList: mk(), style: {} as Record<string, string>, setAttribute() {}, innerHTML: '' }),
   }
   const win: any = { scrollY: o.pageY || 0, matchMedia: (q: string) => ({ matches: q.includes('reduced-motion') ? !!o.still : o.mq !== false }) }
@@ -96,6 +97,10 @@ describe('the pull, wired (sliced from app.js)', () => {
     expect(moves.every(m => m.prevented)).toBe(true)
     expect(p.opts.touchmove).toEqual({ passive: false })
     expect(p.opts.touchstart).toEqual({ passive: true })
+    // The non-passive move listener is on only while a pull could be starting; after the finger lifts it is off.
+    expect(p.on.touchmove).toEqual([])
+    const flat = page({ mq: false }); flat.fire('touchstart', 100, 120)
+    expect(flat.on.touchmove || []).toEqual([])
   })
   it('short of the threshold, sideways, or upward: nothing is pressed and the browser keeps the move', () => {
     const short = page(); short.pull([[100, 120], [100, 150]]); expect(short.clicks()).toBe(0)
