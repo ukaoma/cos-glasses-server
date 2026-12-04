@@ -5,7 +5,7 @@
  * what it proves and the picture check stays with the lead.
  */
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -83,31 +83,191 @@ describe('slide 8: every tab strip on the phone and folded Duo is 32 px with 15 
 
 // ── Slides 20 and 21, and Orange_text_where_it_is_and_the_fix.pdf: orange text is only a link ─────────────────────────
 // An action is a bordered button with ink text; a warning keeps an orange dot and its words turn ink; a tag is muted grey.
-// The guard below fails if any rule, at any width, gives one of the PDF's non-link items an orange text colour again, and
-// checks that the rule that turns it ink beats the orange base it sits on (specificity, then load order).
+// The guard models each item as the element the page draws (its tag, classes and the real chain of containers around it)
+// and reads EVERY rule of every stylesheet the page loads (index.html's boot list, amber.css, the graph's), inside every
+// at-rule. A rule counts when its selector can match that element: its subject (last compound) asks only for classes the
+// element has, whatever pseudo-classes or attribute selectors follow them, and its other compounds match containers in
+// the chain (html's state classes and attributes always may). Then, for each such rule that paints the words orange, it
+// must be beaten (by !important, specificity, then load order) by a rule that is not orange and applies whenever the
+// orange one does (the same or no at-rule, and no condition the orange one lacks). Review QA 2026-12-04: the first
+// version matched selectors ending in the item's class, so `.cc-pin-status.hot:not(:empty)` escaped.
 const ORANGE = /var\(--(?:accent|gold|hot|amber|run-open)\)/
-function specificity(sel: string): number {
-  const s = sel.replace(/::?[a-z-]+\([^)]*\)/g, m => (m.startsWith('::') ? ' e' : ' .c')).replace(/::[a-z-]+/g, ' e')
-  const ids = (s.match(/#[\w-]+/g) || []).length
-  const cls = (s.match(/\.[\w-]+|\[[^\]]+\]|:[a-z-]+/g) || []).length
-  const el = (s.replace(/#[\w-]+|\.[\w-]+|\[[^\]]+\]|:[a-z-]+/g, ' ').match(/(^|[\s>+~])[a-z][\w-]*/g) || []).length
-  return ids * 10000 + cls * 100 + el
+const LOADED = (() => {
+  const html = read('index.html')
+  const boot = JSON.parse(/id="boot-styles">([^<]*)<\/script>/.exec(html)![1]!) as string[]
+  const amber = JSON.parse(/id="amber-style">([^<]*)<\/script>/.exec(html)![1]!) as string
+  return [...boot, amber, '/control/memories/graph-explorer.css'].map(u => u.replace(/^\/control\//, ''))
+})()
+type Simple = { kind: 'tag' | 'id' | 'class' | 'attr' | 'pseudo' | 'element'; name: string; arg?: string }
+type Part = { comb: string; simples: Simple[] }
+/** A selector as compounds, left to right, each with the combinator before it. Parens are kept whole. */
+function compounds(sel: string): Part[] {
+  const parts: Part[] = []; let cur = '', depth = 0, comb = '', i = 0
+  const flush = () => { if (cur.trim()) { parts.push({ comb, simples: simples(cur.trim()) }); comb = '' } cur = '' }
+  for (; i < sel.length; i++) {
+    const ch = sel[i]!
+    if (ch === '(' || ch === '[') depth++
+    if (ch === ')' || ch === ']') depth--
+    if (depth === 0 && (ch === '>' || ch === '+' || ch === '~')) { flush(); comb = ch; continue }
+    if (depth === 0 && /\s/.test(ch)) { flush(); if (!comb) comb = ' '; continue }
+    cur += ch
+  }
+  flush()
+  if (parts[0]) parts[0].comb = ''
+  return parts
 }
-const order = (file: string) => FILES.indexOf(file)
-type Guard = { what: string; item: RegExp; winner: [string, string]; base?: [string, string]; colour: RegExp }
-/** No rule whose selector names this item (any media) paints its words orange; the ink rule beats the orange base. */
+function simples(c: string): Simple[] {
+  const out: Simple[] = []
+  const re = /^(\*|[a-zA-Z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([^\]]*)\]|::([\w-]+)(?:\(([^()]*)\))?|:([\w-]+)/y
+  let i = 0
+  while (i < c.length) {
+    if (c[i] === ':' && c[i + 1] !== ':') {   // :name or :name(args with nested parens)
+      const m = /^:([\w-]+)/.exec(c.slice(i))!; let j = i + m[0].length, arg: string | undefined
+      if (c[j] === '(') { let d = 0, k = j; for (; k < c.length; k++) { if (c[k] === '(') d++; else if (c[k] === ')' && --d === 0) break } arg = c.slice(j + 1, k); j = k + 1 }
+      out.push({ kind: 'pseudo', name: m[1]!, arg }); i = j; continue
+    }
+    re.lastIndex = i
+    const m = re.exec(c)
+    if (!m || m[0] === '') throw new Error('cannot read selector part: ' + c.slice(i))
+    if (m[1]) out.push({ kind: 'tag', name: m[1] })
+    else if (m[2]) out.push({ kind: 'id', name: m[2] })
+    else if (m[3]) out.push({ kind: 'class', name: m[3] })
+    else if (m[4] !== undefined) out.push({ kind: 'attr', name: m[4] })
+    else if (m[5]) out.push({ kind: 'element', name: m[5], arg: m[6] })
+    i = re.lastIndex
+  }
+  return out
+}
+/** [ids, classes, tags] per Selectors 4: :is/:not/:has take their most specific argument, :where counts nothing. */
+function spec(sel: string): number[] {
+  const t = [0, 0, 0]
+  for (const part of compounds(sel)) for (const x of part.simples) {
+    if (x.kind === 'id') t[0]!++
+    else if (x.kind === 'class' || x.kind === 'attr') t[1]!++
+    else if (x.kind === 'tag' && x.name !== '*') t[2]!++
+    else if (x.kind === 'element') t[2]!++
+    else if (x.kind === 'pseudo') {
+      if (x.name === 'where') continue
+      if (['is', 'not', 'has', 'matches'].includes(x.name) && x.arg) {
+        const best = splitList(x.arg).map(spec).sort((a, b) => b[0]! - a[0]! || b[1]! - a[1]! || b[2]! - a[2]!)[0]!
+        t[0]! += best[0]!; t[1]! += best[1]!; t[2]! += best[2]!
+      } else t[1]!++
+    }
+  }
+  return t
+}
+const cmpSpec = (a: number[], b: number[]) => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!
+type Box = { tag: string; id?: string; cls: string[] }
+type Model = { what: string; el: Box; chain: Box[]; sibs?: Box[] }   // chain: nearest container first, out to html; sibs: the element's own siblings
+const PAGE = (pane: string, ...inner: Box[]): Box[] => [...inner, { tag: 'section', id: 'pane-' + pane, cls: ['pane'] },
+  { tag: 'main', id: 'workspace', cls: ['workspace'] }, { tag: 'div', cls: ['main-col'] }, { tag: 'div', id: 'app-shell', cls: ['app-shell'] },
+  { tag: 'body', cls: [] }, { tag: 'html', cls: [] }]
+const BAR = (...inner: Box[]): Box[] => [...inner, { tag: 'div', cls: ['main-col'] }, { tag: 'div', id: 'app-shell', cls: ['app-shell'] }, { tag: 'body', cls: [] }, { tag: 'html', cls: [] }]
+/** The classes the page puts on <html> at run time (short-screen, focus, kb-chat, pg-frame ...): every class any loaded
+ *  sheet writes on an html compound. Only these may match the root without being modelled. */
+const HTML_STATES = (() => {
+  const out = new Set<string>()
+  for (const file of LOADED) for (const r of parse(file)) if (!/@(?:-webkit-)?keyframes/.test(r.media)) for (const sel of r.selectors) for (const part of compounds(sel))
+    if (part.simples.some(x => x.kind === 'tag' && x.name === 'html')) for (const x of part.simples) if (x.kind === 'class') out.add(x.name)
+  return out
+})()
+function boxMatches(x: Simple[], box: Box, isRoot: boolean): boolean {
+  for (const s of x) {
+    if (s.kind === 'tag' && s.name !== '*' && s.name.toLowerCase() !== box.tag) return false
+    if (s.kind === 'id' && s.name !== box.id) return false
+    if (s.kind === 'class' && !box.cls.includes(s.name) && !(isRoot && HTML_STATES.has(s.name))) return false   // html's state classes may be on
+    if (s.kind === 'pseudo' && s.name === 'root' && !isRoot) return false
+  }
+  return true   // attributes and pseudo-classes may match
+}
+/** Can this selector reach the element in this chain? A sibling combinator must name one of the element's modelled
+ *  siblings (a container's siblings are not modelled, so a selector through one does not reach). */
+function reaches(sel: string, m: Model): boolean {
+  const parts = compounds(sel)
+  const subject = parts[parts.length - 1]!
+  if (subject.simples.some(s => s.kind === 'element' && !['first-line', 'first-letter'].includes(s.name))) return false   // another box
+  if (!boxMatches(subject.simples, m.el, false)) return false
+  const chain = m.chain
+  // match parts[pi] right to left; `level` is where parts[pi + 1] matched (-1 the element, k chain[k]), `from` its parent
+  const walk = (pi: number, from: number, level: number): boolean => {
+    if (pi < 0) return true
+    const comb = parts[pi + 1]!.comb
+    if (comb === '+' || comb === '~') return level === -1 && (m.sibs || []).some(b => boxMatches(parts[pi]!.simples, b, false)) && walk(pi - 1, from, -1)
+    for (let k = from; k < chain.length; k++) {
+      if (boxMatches(parts[pi]!.simples, chain[k]!, chain[k]!.tag === 'html')) { if (walk(pi - 1, k + 1, k)) return true }
+      if (comb === '>') break
+    }
+    return false
+  }
+  return walk(parts.length - 2, 0, -1)
+}
+/** The parts of a selector that only sometimes hold: attributes, pseudo-classes, html's classes. */
+function conditions(sel: string): string[] {
+  const out: string[] = []
+  for (const part of compounds(sel)) {
+    const root = part.simples.some(s => (s.kind === 'tag' && s.name === 'html') || (s.kind === 'pseudo' && s.name === 'root'))
+    for (const s of part.simples) if (s.kind === 'attr' || (s.kind === 'pseudo' && s.name !== 'root') || (root && s.kind === 'class')) out.push(s.kind + ':' + s.name + (s.arg ? '(' + s.arg + ')' : ''))
+  }
+  return out
+}
+type Hit = { file: string; media: string; sel: string; color: string; important: boolean; spec: number[]; at: number }
+type Extra = { file: string; css: string }
+function colourRules(m: Model, extra?: Extra): Hit[] {
+  const out: Hit[] = []; let at = 0
+  for (const file of LOADED) for (const r of parse(file, read(file) + (extra && extra.file === file ? '\n' + extra.css : ''))) {
+    at++
+    const raw = r.decl.color
+    if (raw === undefined || /@(?:-webkit-)?keyframes/.test(r.media)) continue
+    for (const sel of r.selectors) if (reaches(sel, m)) out.push({ file, media: r.media, sel, color: raw.replace(/\s*!important$/, ''), important: /!important$/.test(raw), spec: spec(sel), at })
+  }
+  return out
+}
+/** Every orange colour that can reach the item, and is not always beaten by a colour that is not orange. */
+function orangeLeaks(m: Model, extra?: Extra): string[] {
+  const hits = colourRules(m, extra)
+  return hits.filter(h => ORANGE.test(h.color)).filter(o => !hits.some(w => !ORANGE.test(w.color)
+    && (w.media === '' || w.media === o.media)
+    && conditions(w.sel).every(c => conditions(o.sel).includes(c))
+    && (w.important !== o.important ? w.important : (cmpSpec(w.spec, o.spec) > 0 || (cmpSpec(w.spec, o.spec) === 0 && w.at > o.at)))))
+    .map(o => o.file + (o.media ? ' @ ' + o.media : '') + ': ' + o.sel + ' { color: ' + o.color + ' }')
+}
+type Guard = { what: string; model: Model; winner: [string, string]; colour: RegExp }
+/** No orange text colour can win on this item at any width, and the rule meant to colour it says what we expect. */
 function guard(g: Guard) {
-  const orange = ALL().flatMap(r => r.selectors.filter(s => g.item.test(s) && !/::(before|after)$/.test(s))
-    .filter(() => ORANGE.test(r.decl.color || '')).map(s => r.file + (r.media ? ' @ ' + r.media : '') + ': ' + s))
-  expect(orange, g.what).toEqual([])
+  expect(orangeLeaks(g.model), g.what).toEqual([])
   const [wf, ws] = g.winner
   expect(decls(wf, ws).color, g.what).toMatch(g.colour)
-  if (g.base) {
-    const [bf, bs] = g.base
-    expect(decls(bf, bs).color, g.what + ' (the orange base it overrides)').toMatch(ORANGE)
-    const a = specificity(ws), b = specificity(bs)
-    expect(a > b || (a === b && order(wf) > order(bf)), g.what + ': the ink rule must win').toBe(true)
-  }
+  // the rule meant to colour it is one the matcher sees, so the check above looked at the right element
+  expect(colourRules(g.model).some(h => h.file === wf && h.sel === ws), g.what + ': the matcher reaches ' + ws).toBe(true)
+}
+const MODELS: Record<string, Model> = {
+  pin: { what: '1 waiting on your reply', el: { tag: 'span', cls: ['cc-pin-status', 'hot'] }, chain: PAGE('messages',
+    { tag: 'span', cls: ['cx-meta'] }, { tag: 'span', cls: ['cx-row-body'] }, { tag: 'button', cls: ['cx-row', 'cc-pin'] }, { tag: 'div', cls: ['cx-list'] },
+    { tag: 'div', id: 'msg-left', cls: ['msg-left'] }, { tag: 'div', cls: ['msg-split'] }) },
+  tag: { what: 'Routine', el: { tag: 'span', cls: ['cx-tag'] }, chain: PAGE('messages',
+    { tag: 'span', cls: ['cx-meta', 'cx-facts'] }, { tag: 'span', cls: ['cx-row-body'] }, { tag: 'button', cls: ['cx-row', 'cx-msgrow'] }, { tag: 'div', cls: ['cx-list'] },
+    { tag: 'div', id: 'msg-left', cls: ['msg-left'] }, { tag: 'div', cls: ['msg-split'] }) },
+  all: { what: 'All messages', el: { tag: 'button', cls: ['link-btn', 'cc-all'] }, chain: PAGE('messages',
+    { tag: 'div', cls: ['cc-head-acts'] }, { tag: 'header', cls: ['cc-head'] }, { tag: 'section', cls: ['cc'] }, { tag: 'div', id: 'msg-right', cls: ['msg-right'] }, { tag: 'div', cls: ['msg-split'] }) },
+  read: { what: 'Mark all read', el: { tag: 'button', cls: ['link-btn'] }, chain: PAGE('messages',
+    { tag: 'div', cls: ['cc-head-acts'] }, { tag: 'header', cls: ['cc-head'] }, { tag: 'section', cls: ['cc'] }, { tag: 'div', id: 'msg-right', cls: ['msg-right'] }, { tag: 'div', cls: ['msg-split'] }) },
+  latest: { what: 'Jump to latest', el: { tag: 'button', cls: ['link-btn', 'cc-latest'] }, chain: PAGE('messages',
+    { tag: 'div', cls: ['cc-latest-row'] }, { tag: 'div', cls: ['cc-reply-dock'] }, { tag: 'section', cls: ['cc'] }, { tag: 'div', id: 'msg-right', cls: ['msg-right'] }, { tag: 'div', cls: ['msg-split'] }) },
+  navLatest: { what: 'the bar\'s Jump to latest', el: { tag: 'button', cls: ['nav-btn'] }, chain: BAR(
+    { tag: 'div', id: 'nav-chat-actions', cls: ['nav-chat-actions'] }, { tag: 'nav', id: 'navbar', cls: ['navbar'] }) },
+  topLatest: { what: 'the top bar\'s Latest', el: { tag: 'button', id: 'topbar-latest', cls: ['topbar-latest'] }, chain: BAR({ tag: 'header', id: 'topbar', cls: ['topbar'] }) },
+  status: { what: 'Needs attention', el: { tag: 'p', cls: ['wk-status'] }, chain: PAGE('work',
+    { tag: 'button', cls: ['wk-card-tap'] }, { tag: 'article', cls: ['wk-card'] }, { tag: 'div', cls: ['wk-col-body'] }, { tag: 'section', cls: ['wk-col'] },
+    { tag: 'div', cls: ['wk-columns'] }, { tag: 'section', cls: ['wk-board'] }, { tag: 'div', cls: ['cx', 'wk'] }) },
+  start: { what: 'Start work', el: { tag: 'button', cls: ['wk-text-btn'] }, chain: PAGE('work',
+    { tag: 'div', cls: ['wk-card-foot'] }, { tag: 'article', cls: ['wk-card'] }, { tag: 'div', cls: ['wk-col-body'] }, { tag: 'section', cls: ['wk-col'] },
+    { tag: 'div', cls: ['wk-columns'] }, { tag: 'section', cls: ['wk-board'] }, { tag: 'div', cls: ['cx', 'wk'] }) },
+  cost: { what: 'Usage is still reading N log files', el: { tag: 'p', cls: ['warn'] }, chain: PAGE('sessions',
+    { tag: 'div', cls: ['sx-cost-status'] }, { tag: 'div', id: 'sessions-usage', cls: [] }, { tag: 'div', cls: ['cx', 'sx'] }) },
+  session: { what: 'Start a session', el: { tag: 'button', cls: ['cx-btn', 'sx-start-session'] }, chain: PAGE('sessions',
+    { tag: 'div', cls: ['sx-lh-top'] }, { tag: 'div', cls: ['sx-lhead'] }, { tag: 'div', cls: ['split-list'] }, { tag: 'div', cls: ['split', 'sx-split'] }, { tag: 'div', cls: ['cx', 'sx'] }) },
+  memory: { what: 'Set up memory', el: { tag: 'button', cls: ['cx-btn', 'quiet'] }, chain: PAGE('memories',
+    { tag: 'p', cls: [] }, { tag: 'div', cls: ['mm-hl'] }, { tag: 'div', id: 'mm-health', cls: [] }, { tag: 'div', id: 'mm-root', cls: ['cx', 'mm'] }) },
 }
 const INK = /^var\(--ink\)$/, MUTED = /^var\(--tertiary\)$/
 const bordered = (d: Record<string, string>) => {
@@ -117,7 +277,7 @@ const bordered = (d: Record<string, string>) => {
 
 describe('slides 20 and 21: Messages and the COS thread', () => {
   it('"1 waiting on your reply" (span.cc-pin-status.hot): ink words and a small orange ring', () => {
-    guard({ what: 'cc-pin-status', item: /\.cc-pin-status(\.hot)?$/, winner: ['panes/cos-chat.css', '.cc-pin-status.hot'], colour: INK })
+    guard({ what: 'cc-pin-status', model: MODELS.pin!, winner: ['panes/cos-chat.css', '.cc-pin-status.hot'], colour: INK })
     const dot = decls('panes/cos-chat.css', '.cc-pin-status.hot::before')
     expect(dot.content).toBe("''")
     expect(dot['border-radius']).toBe('50%')
@@ -125,14 +285,14 @@ describe('slides 20 and 21: Messages and the COS thread', () => {
     expect(dot.width).toBe('7px')
   })
   it('"Routine" (span.cx-tag in a message row): muted grey and the same type as the Sonnet beside it', () => {
-    guard({ what: 'cx-tag', item: /\.cx-tag$/, winner: ['control.css', '.cx-facts .cx-tag'], colour: MUTED })
+    guard({ what: 'cx-tag', model: MODELS.tag!, winner: ['control.css', '.cx-facts .cx-tag'], colour: MUTED })
     const tag = decls('control.css', '.cx-facts .cx-tag'), model = decls('control.css', '.cx-facts .cx-model')
     expect(tag.font).toBe(model.font)
     expect(tag.color).toBe(model.color)
   })
   it('All messages, Mark all read (button.link-btn in .cc-head-acts) and Jump to latest (button.link-btn.cc-latest): bordered buttons, ink words, one size', () => {
     for (const ws of ['.cc-head-acts .link-btn', '.cc-latest']) {
-      guard({ what: ws, item: new RegExp(ws.replace(/[.]/g, '\\.') + '$'), winner: ['panes/cos-chat.css', ws], base: ['app.css', '.link-btn'], colour: INK })
+      for (const m of ws === '.cc-latest' ? [MODELS.latest!] : [MODELS.all!, MODELS.read!]) guard({ what: m.what, model: m, winner: ['panes/cos-chat.css', ws], colour: INK })
       const d = decls('panes/cos-chat.css', ws)
       bordered(d)
       expect(d['font-size']).toBe('14px')
@@ -148,7 +308,7 @@ describe('slides 20 and 21: Messages and the COS thread', () => {
 
 describe('slides 20 and 21: Work', () => {
   it('"Needs attention" and every status line (p.wk-status): ink words, the dot or icon keeps the tone, a dotless line gets a dot', () => {
-    guard({ what: 'wk-status', item: /\.wk-status$/, winner: ['panes/work.css', '.wk-status'], colour: INK })
+    guard({ what: 'wk-status', model: MODELS.status!, winner: ['panes/work.css', '.wk-status'], colour: INK })
     expect(decls('panes/work.css', '.wk-status > .wk-dot').color).toBe('var(--tone, var(--accent))')
     expect(decls('panes/work.css', '.wk-status > .icon').color).toBe('var(--tone, var(--accent))')
     expect(decls('panes/work.css', '.wk-dot').background).toBe('currentColor')
@@ -159,7 +319,7 @@ describe('slides 20 and 21: Work', () => {
     expect(read('panes/work.js')).toContain('<p class="wk-status" data-tone="accent"><span class="wk-dot hollow"></span>Needs attention</p>')
   })
   it('"Start work" (button.wk-text-btn in the card foot): a bordered button with ink words, as tall as the stage menu', () => {
-    guard({ what: 'Start work', item: /\.wk-card-foot \.wk-text-btn$/, winner: ['panes/work.css', '.wk-card-foot .wk-text-btn'], base: ['panes/work.css', '.wk-text-btn'], colour: INK })
+    guard({ what: 'Start work', model: MODELS.start!, winner: ['panes/work.css', '.wk-card-foot .wk-text-btn'], colour: INK })
     const d = decls('panes/work.css', '.wk-card-foot .wk-text-btn')
     bordered(d)
     expect(d['min-height']).toBe(decls('panes/work.css', '.wk-stage')['--wk-stage-h'])
@@ -196,7 +356,7 @@ describe('slides 20 and 21: one link size across the app', () => {
 
 describe('slides 20 and 21: COS cost', () => {
   it('"Usage is still reading N log files" (p.warn in .sx-cost-status): a grey note with a small orange dot', () => {
-    guard({ what: 'sx-cost-status warn', item: /\.sx-cost-status (p)?\.warn$/, winner: ['panes/sessions.css', '.sx-cost-status .warn'], colour: /^var\(--sub\)$/ })
+    guard({ what: 'sx-cost-status warn', model: MODELS.cost!, winner: ['panes/sessions.css', '.sx-cost-status .warn'], colour: /^var\(--sub\)$/ })
     const dot = decls('panes/sessions.css', '.sx-cost-status .warn::before')
     expect(dot.background).toBe('var(--amber)')
     expect(dot['border-radius']).toBe('50%')
@@ -209,14 +369,14 @@ describe('slides 20 and 21: COS cost', () => {
 
 describe('slide 20: Sessions', () => {
   it('"Start a session" is the same bordered ink button as the rest of the page, not an orange outline', () => {
-    guard({ what: 'Start a session', item: /\.sx-start-session$/, winner: ['control.css', '.cx-btn'], colour: INK })
+    guard({ what: 'Start a session', model: MODELS.session!, winner: ['control.css', '.cx-btn'], colour: INK })
     const d = decls('panes/sessions.css', '.cx-btn.sx-start-session')
     expect(d['border-color']).toBe(decls('control.css', '.cx-btn.quiet')['border-color'])
     for (const k of ['color', 'background', 'background-color', 'font-weight']) expect(d, k).not.toHaveProperty(k)
     expect(d['min-height']).toBe('44px')
   })
   it('every bordered button keeps ink words: .cx-btn and .cx-btn.quiet never take an orange text colour', () => {
-    guard({ what: 'cx-btn', item: /^\.cx-btn(\.quiet)?$/, winner: ['control.css', '.cx-btn'], colour: INK })
+    guard({ what: 'cx-btn', model: MODELS.memory!, winner: ['control.css', '.cx-btn'], colour: INK })
   })
 })
 
@@ -330,8 +490,7 @@ describe('slide 20 follow-up: the visible Jump to latest buttons in the bars', (
     const base = decls('control.css', '.nav-btn', '(min-width: 600px)')
     bordered(base)
     expect(base.color).toBe('var(--ink)')
-    const orange = ALL().flatMap(r => r.selectors.filter(s => /\.nav-chat-actions \.nav-btn$/.test(s) && ORANGE.test(r.decl.color || '')).map(s => r.file + ' @ ' + r.media + ': ' + s))
-    expect(orange).toEqual([])
+    expect(orangeLeaks(MODELS.navLatest!)).toEqual([])
   })
   it('.topbar-latest (phone and folded Duo): a bordered button with ink words; 44 px, and the chat nav hit on touch', () => {
     const d = parse('panes/cos-chat.css').find(r => r.media === '@media (max-width: 599px)' && r.selectors.length === 1 && r.selectors[0] === '.topbar-latest')!.decl
@@ -342,7 +501,47 @@ describe('slide 20 follow-up: the visible Jump to latest buttons in the bars', (
     expect(d['min-width']).toBe('44px')
     const touch = parse('panes/cos-chat.css').find(r => r.media === '@media (max-width: 599px) and (any-pointer: coarse)' && r.selectors.includes('.topbar-latest'))!
     expect(touch.decl).toMatchObject({ 'min-width': 'var(--chat-nav-hit)', 'min-height': 'var(--chat-nav-hit)' })
-    const orange = ALL().flatMap(r => r.selectors.filter(s => /\.topbar-latest$/.test(s) && ORANGE.test(r.decl.color || '')).map(s => r.file + ' @ ' + r.media + ': ' + s))
-    expect(orange).toEqual([])
+    expect(orangeLeaks(MODELS.topLatest!)).toEqual([])
+  })
+})
+
+// Review QA (2026-12-04): the guard itself. It must read every stylesheet the page loads, see the orange bases the ink
+// rules beat, decide by !important, specificity and load order (not by first match), and catch an orange rule that comes
+// back with a pseudo-class or attribute suffix, in any file or at-rule. Each mutation here is a rule that would ship.
+describe('the orange guard reads the whole cascade and catches a suffixed or media-scoped orange rule', () => {
+  it('reads index.html\'s boot list, amber.css and the graph\'s sheet, and every panes/*.css on disk is in it', () => {
+    expect(LOADED.slice(0, 2)).toEqual(['app.css', 'control.css'])
+    expect(LOADED).toContain('amber.css')
+    expect(LOADED).toContain('memories/graph-explorer.css')
+    const panes = readdirSync(join(HERE, 'panes')).filter(f => f.endsWith('.css')).map(f => 'panes/' + f)
+    expect(panes.filter(f => !LOADED.includes(f))).toEqual([])
+    expect(Object.keys(MODELS).length).toBe(12)
+    expect(HTML_STATES.has('short-screen') && HTML_STATES.has('focus')).toBe(true)
+  })
+  it('sees the orange base each ink rule beats, and decides by specificity and load order', () => {
+    const base = (m: Model, file: string, sel: string) => colourRules(m).find(h => h.file === file && h.sel === sel)
+    expect(base(MODELS.latest!, 'app.css', '.link-btn')!.color).toBe('var(--accent)')
+    expect(base(MODELS.start!, 'panes/work.css', '.wk-text-btn')!.color).toBe('var(--accent)')
+    expect(base(MODELS.navLatest!, 'panes/cos-chat.css', '.nav-chat-actions .nav-btn')!.color).toBe('var(--ink)')
+    // an orange rule beaten on specificity and order is not a leak; the same rule later and stronger is
+    expect(orangeLeaks(MODELS.latest!, { file: 'app.css', css: '.link-btn { color: var(--accent); }' })).toEqual([])
+    expect(orangeLeaks(MODELS.latest!, { file: 'amber.css', css: '.link-btn.cc-latest { color: var(--accent); }' })).toHaveLength(1)
+    // !important beats specificity
+    expect(orangeLeaks(MODELS.start!, { file: 'app.css', css: '.wk-text-btn { color: var(--accent) !important; }' })).toHaveLength(1)
+    // a rule for another box (a dot, a layer) or for an element the item is not, is not its colour
+    expect(orangeLeaks(MODELS.pin!, { file: 'amber.css', css: '.cc-pin-status.hot::after { color: var(--hot); } .cc-pin-status.cold { color: var(--hot); } .run-panel .cc-pin-status { color: var(--hot); }' })).toEqual([])
+  })
+  it('mutation 1 (the reviewer\'s): `.cc-pin-status.hot:not(:empty) { color: var(--hot) }` in amber.css is caught', () => {
+    expect(orangeLeaks(MODELS.pin!, { file: 'amber.css', css: '.cc-pin-status.hot:not(:empty) { color: var(--hot); }' }))
+      .toEqual(['amber.css: .cc-pin-status.hot:not(:empty) { color: var(--hot) }'])
+  })
+  it('mutation 2 (the reviewer\'s): `.cx-facts .cx-tag:not(.x) { color: var(--gold) }` in amber.css is caught', () => {
+    expect(orangeLeaks(MODELS.tag!, { file: 'amber.css', css: '.cx-facts .cx-tag:not(.x) { color: var(--gold); }' }))
+      .toEqual(['amber.css: .cx-facts .cx-tag:not(.x) { color: var(--gold) }'])
+  })
+  it('mutation 3 (inside an at-rule): Start work and Mark all read turning orange again on the phone or on touch are caught', () => {
+    expect(orangeLeaks(MODELS.start!, { file: 'panes/work.css', css: '@media (max-width: 599px) { .wk-card-foot .wk-text-btn { color: var(--accent); } }' }))
+      .toEqual(['panes/work.css @ @media (max-width: 599px): .wk-card-foot .wk-text-btn { color: var(--accent) }'])
+    expect(orangeLeaks(MODELS.read!, { file: 'panes/cos-chat.css', css: '@media (any-pointer: coarse) { @supports (color: red) { html.focus .cc-head-acts [data-cos="read-all"] { color: var(--accent); } } }' })).toHaveLength(1)
   })
 })
