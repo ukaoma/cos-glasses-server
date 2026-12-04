@@ -287,3 +287,32 @@ describe('slide 23: one 8 px corner for buttons and fields, 44 px calendar arrow
     expect(rules.indexOf(touch[0]!)).toBeGreaterThan(rules.indexOf(wide))
   })
 })
+
+// Review follow-up (lead and Codex, 2026-12-04): in dark the accent is light, so a white knob on it read 2.21:1 (Amber)
+// and 2.03:1 (Espresso). The on knob there is --on-accent, the dark ink every accent fill already carries: 7.99:1 and
+// 9.18:1. The light theme keeps its white knob; the off knob stays white on the off track (16.6:1 and 15.0:1 in dark).
+describe('slide 22 follow-up: the on knob in dark is the dark ink, through one variable beside --switch-on', () => {
+  it('--switch-knob is white in light and --on-accent in dark, and the on knob paints with it', () => {
+    expect(decls('app.css', ':root')['--switch-knob']).toBe('#fff')
+    const dark = decls('app.css', ":root[data-theme='dark']")
+    expect(dark['--switch-knob']).toBe('var(--on-accent)')
+    expect(decls('app.css', ".switch[aria-checked='true']::after").background).toBe('var(--switch-knob)')
+    // the off knob (and the light theme) stay as they were
+    expect(decls('app.css', '.switch::after').background).toBe('#fff')
+  })
+  it('both dark looks resolve the on knob to a dark ink that reads on their accent; never white', () => {
+    const hex = (h: string) => [0, 2, 4].map(i => parseInt(h.slice(1 + i, 3 + i), 16) / 255).map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    const lum = (h: string) => { const [r, g, b] = hex(h); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! }
+    const ratio = (a: string, b: string) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
+    const espresso = decls('app.css', ":root[data-theme='dark']")
+    const amber = parse('amber.css').find(r => r.selectors[0] === "html[data-look='amber'][data-theme='dark']")!.decl
+    // amber.css sets no knob of its own, so the dark rule's var(--on-accent) takes Amber's own --on-accent
+    expect(parse('amber.css').some(r => '--switch-knob' in r.decl)).toBe(false)
+    for (const [look, p] of [['Espresso dark', espresso], ['Amber dark', amber]] as const) {
+      const knob = p['--on-accent']!, track = p['--accent']!
+      expect(knob, look).not.toMatch(/^#f{3,6}$/i)
+      expect(ratio(knob, track), look + ' on knob').toBeGreaterThanOrEqual(4.5)
+      expect(ratio('#ffffff', track), look + ' (the white knob it replaced)').toBeLessThan(3)
+    }
+  })
+})
