@@ -405,7 +405,9 @@
       // The keyboard help, shown with the reply expanded (composer.css).
       '<div class="cc-foot">' + (hint ? '<span class="cc-hint">' + esc(hint) + '</span>' : '') + '</div>' +
       '<p class="cc-note hidden" data-cos-note role="status"></p>' +
-      '</form>' + (k === CHAT ? lineHtml(drop) : '');
+      // The line under the box: the COS thread's Ask | Drop and Model and Effort; a numbered Reply's Model and Effort
+      // (the lead's regression check: base drew them in every Reply's foot). Ask | Drop is the thread's alone.
+      '</form>' + lineHtml(k === CHAT && drop);
   }
   // Anand slide 4 (Miles on the Dec 2 call: Ask versus Drop in words, liked): the chat's line under the box, outside it,
   // so the field keeps the row. Ask | Drop picks what the one round button and Return do; Option-Return still drops.
@@ -3275,7 +3277,8 @@
       // 7.0.30 item 2 (Anand: "the reply box stays at the bottom"): the box sits OUTSIDE the section, as a child of the
       // reader's column, so the composer's own sticky rule keeps it at the bottom of the screen while he reads the
       // message above (a sticky box cannot leave its parent, and the section is only at the end of the page).
-      composerHtml(k, { drop: false, placeholder: label, label: label }).replace('class="cc-composer cmp-shell"', 'class="cc-composer cmp-shell cx-reply-form"');
+      // The box and its line stick to the bottom together (cos-chat.css .cx-reply-dock).
+      '<div class="cx-reply-dock">' + composerHtml(k, { drop: false, placeholder: label, label: label }).replace('class="cc-composer cmp-shell"', 'class="cc-composer cmp-shell cx-reply-form"') + '</div>';
   }
   function replyFeedHtml(key) {
     return C.asks.filter(function (a) { return a.replyKey === replyName(key); }).map(function (a) { return askHtml(a, false); }).join('');

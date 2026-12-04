@@ -11,6 +11,8 @@
  *    cut off at the top, and the model and effort as one line under the box (slide 5), so no sheet.
  *  - the lead's 382 px check (Codex, Comet 382x557 with the side rail): the field was 196 px, the hint did not fit and
  *    the line wrapped to two rows. Now the hint is the short form where the whole one does not fit, and the line is one row.
+ *  - the lead's regression check: a numbered Reply lost Model and Effort with slide 5. It has them on its line again, and
+ *    the model and the effort chosen there reach the request, from the COS thread and from a Reply.
  *  - slide 23 (the Ask box only): the Today Ask box is 44 px tall with an 8 px corner (was 52 and 14). Every other
  *    corner and button height is lane W-B's.
  * The chat runs for real against a small fake DOM (vm), and the clip's menu runs through its own document listeners.
@@ -228,11 +230,12 @@ describe('slide 4: Ask | Drop in words, on a line under the box', () => {
     expect(form, 'no Drop inside the box, by word or by icon').not.toMatch(/data-cos="drop"|cmp-i-drop|Drop it instead/)
     expect(line, 'the words are on screen, not only for screen readers').not.toContain('sr-only')
   })
-  it('no Drop on this Mac (Ask only), no switch; a message reader\'s Reply box has no line at all', () => {
+  it('no Drop on this Mac (Ask only), no switch; a numbered Reply\'s line has Model and Effort and never Ask | Drop', () => {
     const { chat } = loadChat(true, { dropIt: false })
     expect(chatParts(chat._chatSkeleton()).line).not.toContain('data-cos="send-as"')
     expect(CHAT.slice(CHAT.indexOf('  function replyHtml(key, turn) {'), CHAT.indexOf('  function replyFeedHtml(key) {'))).toContain("composerHtml(k, { drop: false")
-    expect(CHAT).toContain("'</form>' + (k === CHAT ? lineHtml(drop) : '');")
+    // The lead's regression check: a Reply keeps Model and Effort (base drew them in its foot); Ask | Drop is the thread's.
+    expect(CHAT).toContain("'</form>' + lineHtml(k === CHAT && drop);")
   })
   it('Drop chosen: the round button and Return drop; Option-Return always drops; Ask chosen again, Return asks', async () => {
     const pressed: Record<string, string> = {}
@@ -488,5 +491,56 @@ describe('the lead\'s 382 px check: the hint shows whole and the line under the 
       expect(content(dock), dock + ' px dock keeps "Claude "').toBeGreaterThan(330)
       for (const m of ['Claude Opus', 'Claude Fable', 'Claude Sonnet']) expect(row(m, 'Default effort'), dock + ': ' + m).toBeLessThanOrEqual(content(dock))
     }
+  })
+})
+
+describe('the lead\'s regression check: a numbered Reply has Model and Effort, and the choice reaches the request', () => {
+  it('a Reply: the box, then its line with Model and Effort and no Ask | Drop, the two in one dock', () => {
+    const { chat } = loadChat(true)
+    const html = chat.replyHtml('m7', { sessionId: 's1', no: 7 })
+    const dock = html.slice(html.indexOf('<div class="cx-reply-dock">'))
+    expect(dock.startsWith('<div class="cx-reply-dock"><form class="cc-composer cmp-shell cx-reply-form" data-cos-form="reply-m7"'), dock.slice(0, 120)).toBe(true)
+    const line = dock.slice(dock.indexOf('</form>') + 7)
+    expect(line.startsWith('<div class="cc-line" data-cos-line><span class="cc-picks" data-cos-model-slot'), line.slice(0, 120)).toBe(true)
+    expect(line).toContain('data-cos-model aria-label="Model for Ask"')
+    expect(line).toContain('data-cos-effort aria-label="Effort for Ask"')
+    expect(line, 'Ask | Drop is the COS thread\'s alone').not.toContain('data-cos="send-as"')
+    expect(line.endsWith('</div></div>'), 'the line closes inside the dock').toBe(true)
+  })
+  it('the dock sticks where the Reply box stuck, on the bottom and on the keyboard; the box inside it is static', () => {
+    expect(CHAT_CSS).toContain('.cx-reply-dock { position: sticky; bottom: 0; z-index: 5; background: var(--page); }')
+    expect(CHAT_CSS).toContain('.cx-reply-dock > .cx-reply-form { position: static; }')
+    expect(CHAT_CSS).toContain('html.kb-reply .cx-reply-dock { bottom: var(--vv-below, 0px); }')
+    expect(CHAT_CSS).toContain('  html.rd-frame.kb-reply .cx-reply-dock { bottom: 0; }')
+    expect(CHAT_CSS).toContain('  html.messages-reading:is(.short-screen, .focus).kb-reply .cx-reply-dock { bottom: 0; }')
+    expect(APP, 'the reader\'s place anchor skips the dock\'s words too').toContain("n.parentElement.closest('.cx-reply-form, .cx-reply-dock')")
+  })
+  const pick = (attr: string, value: string) => ({ value, hasAttribute: (a: string) => a === attr })
+  it('the COS thread: the model and the effort chosen on the line go out with the Ask', async () => {
+    const a = loadChat(true)
+    a.chat._state.models = [{ value: 'sonnet', label: 'Claude Sonnet', available: true }]
+    a.chat._chatSkeleton()
+    a.chat.onChange({ target: pick('data-cos-model', 'sonnet') })
+    a.chat.onChange({ target: pick('data-cos-effort', 'xhigh') })
+    a.inputs['cos-input'] = { value: 'What is on today?', focus() {} }
+    a.chat.onClick(tapOn({ 'data-cos': 'ask' }))
+    await flush(); await flush()
+    const ask = a.posts.find(p => p.path === '/api/query-jobs')
+    expect(ask, 'an Ask went out').toBeTruthy()
+    expect(ask!.body).toMatchObject({ query: 'What is on today?', model: 'sonnet', effort: 'xhigh' })
+  })
+  it('a numbered Reply: the model and the effort chosen on its line go out with the Reply, in its own conversation', async () => {
+    const a = loadChat(true)
+    a.chat._state.models = [{ value: 'opus', label: 'Claude Opus', available: true }]
+    a.chat.replyHtml('m7', { sessionId: 's1', no: 7 })
+    a.chat.onChange({ target: pick('data-cos-model', 'opus') })
+    a.chat.onChange({ target: pick('data-cos-effort', 'max') })
+    a.inputs['cos-in-reply-m7'] = { value: 'And the follow-up?', focus() {} }
+    const form = { getAttribute: (n: string) => (n === 'data-cos-form' ? 'reply-m7' : null) }
+    a.chat.onClick({ getAttribute: (n: string) => (n === 'data-cos' ? 'ask' : null), closest: (s: string) => (s === '[data-cos-form]' ? form : null), tagName: 'BUTTON' })
+    await flush(); await flush()
+    const reply = a.posts.find(p => p.path === '/api/query-jobs')
+    expect(reply, 'the Reply went out').toBeTruthy()
+    expect(reply!.body).toMatchObject({ query: 'And the follow-up?', model: 'opus', effort: 'max', sessionId: 's1' })
   })
 })

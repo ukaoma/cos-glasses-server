@@ -4470,7 +4470,7 @@
     for (var dy = 2; dy <= 62; dy += 12) {
       for (var i = 0; i < xs.length; i++) {
         var hit = document.caretRangeFromPoint ? document.caretRangeFromPoint(xs[i], top + dy) : null, n = hit && hit.startContainer;
-        if (!n || n.nodeType !== 3 || !cx.contains(n) || n.parentElement.closest('.cx-reply-form')) continue;
+        if (!n || n.nodeType !== 3 || !cx.contains(n) || n.parentElement.closest('.cx-reply-form, .cx-reply-dock')) continue;
         var r = rdPosRect(n, hit.startOffset);
         if (r) return (RD_POS.a = { key: key, node: n, offset: hit.startOffset, dy: r.top - top });
       }
