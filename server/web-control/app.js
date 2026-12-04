@@ -12801,6 +12801,19 @@
     setTimeout(check, 150);
   }
   function pullIdle() { if (!PULL.running) pullShow(0); }
+  // Third review: breadcrumbs through the app's own channel (layoutCrumb, POST /api/diag/client): a pull that fired, and a
+  // gesture that would have been one (down past the threshold) but was refused, with why: scrolled, sideways, field,
+  // modal, skip (a field, the rail, a divider, a dialog...). Fixed labels and numbers only, never text. At most
+  // PULL_CRUMB_MAX rows a page load, and PULL_CRUMB_KIND of any one kind.
+  var PULL_CRUMB_MAX = 6, PULL_CRUMB_KIND = 2, PULL_CRUMBS = { n: 0, by: {} };
+  function pullCrumb(what, why, dist) {
+    var key = what + ':' + (why || '');
+    if (PULL_CRUMBS.n >= PULL_CRUMB_MAX || (PULL_CRUMBS.by[key] || 0) >= PULL_CRUMB_KIND || typeof layoutCrumb !== 'function') return false;
+    PULL_CRUMBS.n++; PULL_CRUMBS.by[key] = (PULL_CRUMBS.by[key] || 0) + 1;
+    var data = { pane: String(parseRoute().pane || '').slice(0, 24), dist: Math.round(dist || 0) };
+    if (why) data.why = why;
+    return layoutCrumb(what, data);
+  }
   function pullHook() {
     if (PULL.hooked || typeof document === 'undefined' || !document.addEventListener) return;
     PULL.hooked = true;
@@ -12810,28 +12823,37 @@
     var move = function (e) {
       var g = PULL.g; if (!g || !e.touches || e.touches.length !== 1) { clear(); pullIdle(); return; }
       var d = pullDecide({ x0: g.x0, y0: g.y0, x: e.touches[0].clientX, y: e.touches[0].clientY, scrolled: g.scrolled, lock: g.lock, slop: PULL.slop, threshold: PULL.threshold });
-      g.lock = d.lock; g.ready = d.ready;
+      g.lock = d.lock; g.ready = d.ready; g.dist = d.dist;
       if (d.lock === 'off') { clear(); pullIdle(); return; }
       if (d.hold && e.cancelable) e.preventDefault();
       if (d.lock === 'pull') pullShow(d.dist, d.ready, false);
     };
     document.addEventListener('touchstart', function (e) {
-      clear();
-      if (PULL.running || !e.touches || e.touches.length !== 1 || !pullOn() || modalLayer()) return;
-      var t = e.target;
-      if (t && t.closest && t.closest(PULL_SKIP)) return;
-      if (document.documentElement.classList.contains('focus') || pullScrolled(t) || pullSideways(t)) return;
+      clear(); PULL.no = null;
+      if (PULL.running || !e.touches || e.touches.length !== 1 || !pullOn()) return;
+      var t = e.target, no = function (why) { PULL.no = { why: why, x0: e.touches[0].clientX, y0: e.touches[0].clientY }; };
+      if (modalLayer()) return no('modal');
+      if (t && t.closest && t.closest(PULL_SKIP)) return no('skip');
+      if (document.documentElement.classList.contains('focus')) return;
+      if (pullScrolled(t)) return no('scrolled');
+      if (pullSideways(t)) return no('sideways');
       // Never while something is being typed (a field has focus, the keyboard is up): a refresh could redraw under it.
-      var ae = document.activeElement; if (ae && ae.matches && ae.matches(PULL_EDIT)) return;
+      var ae = document.activeElement; if (ae && ae.matches && ae.matches(PULL_EDIT)) return no('field');
       var btn = pullTarget(); if (!btn) return;
       PULL.g = { x0: e.touches[0].clientX, y0: e.touches[0].clientY, lock: '', scrolled: false, btn: btn, ready: false };
       document.addEventListener('touchmove', move, { passive: false });
     }, { passive: true });
-    document.addEventListener('touchend', function () {
-      var g = PULL.g; clear(); if (!g) return;
+    document.addEventListener('touchend', function (e) {
+      var g = PULL.g, no = PULL.no; clear(); PULL.no = null;
+      if (no) {
+        var c = e && e.changedTouches && e.changedTouches[0], dy = c ? c.clientY - no.y0 : 0, dx = c ? c.clientX - no.x0 : 0;
+        if (dy >= PULL.threshold && Math.abs(dx) < dy) pullCrumb('pull-no', no.why, dy);   // it would have been a pull
+        return;
+      }
+      if (!g) return;
       // Panes are hidden, not removed: a route change during the pull leaves its button in the page, so it must still be
       // the page's own Refresh on screen now (the second review).
-      if (g.lock === 'pull' && g.ready && !g.btn.disabled && g.btn.isConnected && g.btn === pullTarget()) pullRun(g.btn); else pullIdle();
+      if (g.lock === 'pull' && g.ready && !g.btn.disabled && g.btn.isConnected && g.btn === pullTarget()) { pullCrumb('pull', '', g.dist); pullRun(g.btn); } else pullIdle();
     }, { passive: true });
     document.addEventListener('touchcancel', function () { var g = PULL.g; clear(); if (g) pullIdle(); }, { passive: true });
   }

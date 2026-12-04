@@ -74,10 +74,11 @@ function page(o: { mq?: boolean; still?: boolean; modal?: string; route?: string
   }
   const win: any = { scrollY: o.pageY || 0, matchMedia: (q: string) => ({ matches: q.includes('reduced-motion') ? !!o.still : o.mq !== false }),
     getComputedStyle: (el: any) => ({ overflowX: el.overflowX || 'visible' }) }
-  const timers: Function[] = []
-  const api = new Function('document', 'window', '$', 'parseRoute', 'modalLayer', 'setTimeout', PULL_SRC + '\nreturn { hook: pullHook, PULL: PULL, MQ: PULL_MQ, target: pullTarget, scrolled: pullScrolled };')(
+  const timers: Function[] = [], crumbs: Array<[string, Record<string, unknown>]> = []
+  const api = new Function('document', 'window', '$', 'parseRoute', 'modalLayer', 'setTimeout', 'layoutCrumb', PULL_SRC + '\nreturn { hook: pullHook, PULL: PULL, MQ: PULL_MQ, target: pullTarget, scrolled: pullScrolled, crumb: pullCrumb };')(
     doc, win, (id: string) => (id === 'pane-' + (o.route || 'work') ? pane : id === 'pull-ind' ? ind : null),
-    () => ({ pane: o.route || 'work', args: [] }), () => o.modal || '', (fn: Function) => { timers.push(fn); return timers.length })
+    () => ({ pane: o.route || 'work', args: [] }), () => o.modal || '', (fn: Function) => { timers.push(fn); return timers.length },
+    (what: string, data: Record<string, unknown>) => { crumbs.push([what, data]); return true })
   api.hook()
   const fire = (name: string, x: number, y: number, target = row) => {
     const ev: any = { target, touches: [{ clientX: x, clientY: y }], cancelable: true, prevented: false, preventDefault() { this.prevented = true } }
@@ -87,10 +88,11 @@ function page(o: { mq?: boolean; still?: boolean; modal?: string; route?: string
   const pull = (path: Array<[number, number]>, target = row) => {
     fire('touchstart', path[0][0], path[0][1], target)
     const moves = path.slice(1).map(([x, y]) => fire('touchmove', x, y, target))
-    ;(on.touchend || []).forEach(fn => fn({ target, touches: [] }))
+    const [lx, ly] = path[path.length - 1]
+    ;(on.touchend || []).forEach(fn => fn({ target, touches: [], changedTouches: [{ clientX: lx, clientY: ly }] }))
     return moves
   }
-  return { api, on, opts, pull, fire, row, btn, pane, doc, timers, ind: () => ind, clicks: () => clicks }
+  return { api, on, opts, pull, fire, row, btn, pane, doc, timers, crumbs, ind: () => ind, clicks: () => clicks }
 }
 const DOWN: Array<[number, number]> = [[100, 120], [101, 126], [102, 150], [102, 210]]
 
@@ -176,6 +178,32 @@ describe('the pull, wired (sliced from app.js)', () => {
     moving.fire('touchstart', 100, 120); moving.fire('touchmove', 101, 126); moving.fire('touchmove', 101, 190)
     expect(moving.ind().style.transform).toMatch(/^translateY\(\d+px\) rotate\(\d+deg\)$/)
     expect(APP_CSS).toContain('@media (prefers-reduced-motion: reduce) { .pull-ind { transition: none; } .pull-ind.busy .icon { animation: none; } }')
+  })
+  it('breadcrumbs: a pull that fired, and a would-be pull refused with why; fixed labels and numbers, at most 6 a page load and 2 of a kind', () => {
+    const fired = page(); fired.pull(DOWN)
+    expect(fired.crumbs).toEqual([['pull', { pane: 'work', dist: 90 }]])
+    const cases: Array<[string, ReturnType<typeof page>]> = [['scrolled', page({ scrolledAt: 40 })], ['sideways', page({ strip: true })], ['modal', page({ modal: 'ask' })]]
+    const field = page(); field.doc.activeElement = { matches: () => true }; cases.push(['field', field])
+    const skip = page(); skip.row.isField = true; cases.push(['skip', skip])
+    for (const [why, p] of cases) { p.pull(DOWN); expect(p.crumbs, why).toEqual([['pull-no', { pane: 'work', dist: 90, why }]]) }
+    // A short or sideways refused gesture (an ordinary scroll) leaves nothing.
+    const scroll = page({ scrolledAt: 40 }); scroll.pull([[100, 300], [100, 250], [100, 120]]); scroll.pull([[100, 120], [180, 130]])
+    expect(scroll.crumbs).toEqual([])
+    // The caps: 2 of a kind, 6 in all, a page load.
+    const many = page({ scrolledAt: 40 }); for (let i = 0; i < 5; i++) many.pull(DOWN)
+    expect(many.crumbs).toHaveLength(2)
+    many.doc.activeElement = { matches: () => true }; (many as any).row.parentElement.scrollTop = 0
+    for (let i = 0; i < 5; i++) many.pull(DOWN)
+    many.doc.activeElement = null
+    for (let i = 0; i < 5; i++) many.pull(DOWN)
+    expect(many.crumbs.length).toBeLessThanOrEqual(6)
+    expect(many.crumbs.map(c => c[0] + ':' + (c[1].why || ''))).toEqual(['pull-no:scrolled', 'pull-no:scrolled', 'pull-no:field', 'pull-no:field', 'pull:'])
+    for (const [, d] of many.crumbs) for (const v of Object.values(d)) expect(['number', 'string']).toContain(typeof v)
+    // The page-load cap, straight: five kinds, three tries each, gives 2 of each until 6 in all.
+    const cap = page()
+    for (const why of ['scrolled', 'sideways', 'field', 'modal', 'skip']) for (let i = 0; i < 3; i++) cap.api.crumb('pull-no', why, 80)
+    expect(cap.crumbs.map(c => c[1].why)).toEqual(['scrolled', 'scrolled', 'sideways', 'sideways', 'field', 'field'])
+    expect(APP).toContain('var PULL_CRUMB_MAX = 6, PULL_CRUMB_KIND = 2')
   })
   it('boot hooks it once; the skip list keeps a pull off the rail, fields, dividers, the graph, dialogs and sheets', () => {
     expect(slice(APP, '  function boot() {', '\n  }\n')).toContain("if (typeof pullHook === 'function') pullHook();")
@@ -356,9 +384,11 @@ describe('Settings: the web app’s own row (slide 19)', () => {
     const paneEl = { querySelector: (sel: string) => (sel === '#set-webapp' ? new Proxy(box, { set: (o: any, k, v) => { if (k === 'innerHTML') o.writes++; o[k] = v; return true } }) : null) }
     const signals: any[] = []
     const f2 = (url: string, opts: any) => { signals.push(opts && opts.signal); return fetcher(url, { cache: opts.cache, credentials: opts.credentials }) }
+    const crumbs: Array<[string, Record<string, unknown>]> = []
     const api = new Function('document', 'window', 'fetch', 'DOMParser', 'S', 'render', 'group', 'row', 'esc', 'location', 'pane', 'W', BLOCK + '\nreturn { check: webAppCheck, group: webAppRows, wrap: webAppGroup, reload: webAppReload, files: webAppFiles, W: WEBAPP };')(
-      { ...doc(mine), activeElement: null }, { CosLoad: { tryAgain } }, f2, FakeParser, { data: { health } }, () => { renders++ }, group, row, esc, loc, paneEl, { apiReadTimeoutMs: 20000 })
-    return { api, calls, loc, replaced, box, signals, renders: () => renders }
+      { ...doc(mine), activeElement: null }, { CosLoad: { tryAgain } }, f2, FakeParser, { data: { health } }, () => { renders++ }, group, row, esc, loc, paneEl,
+      { apiReadTimeoutMs: 20000, layoutCrumb: (w: string, d: Record<string, unknown>) => { crumbs.push([w, d]); return true } })
+    return { api, calls, loc, replaced, box, signals, crumbs, renders: () => renders }
   }
   const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
   it('the same files from the Mac: up to date, with the server’s real version; it asks for a fresh copy of the page', async () => {
@@ -408,7 +438,8 @@ describe('Settings: the web app’s own row (slide 19)', () => {
       const hang = new Promise<never>(() => {})   // a fetch that never settles
       const stuck = kit(html()); (stuck as any).api = new Function('document', 'window', 'fetch', 'DOMParser', 'S', 'render', 'group', 'row', 'esc', 'location', 'pane', 'W', BLOCK + '\nreturn { check: webAppCheck, group: webAppRows, W: WEBAPP };')(
         { ...doc(html()), activeElement: null }, {}, (_u: string, o: any) => { stuck.signals.push(o.signal); return hang }, class { parseFromString(s: string) { return doc(s) } }, { data: { health: { server_version: '7.0.123' } } }, () => {}, (t: string, _b: string, r: string) => t + '|' + r,
-        (n: string, d: string, c: string) => n + '|' + d + '|' + c, (s: unknown) => String(s), {}, { querySelector: () => null }, { apiReadTimeoutMs: 20000 })
+        (n: string, d: string, c: string) => n + '|' + d + '|' + c, (s: unknown) => String(s), {}, { querySelector: () => null },
+        { apiReadTimeoutMs: 20000, layoutCrumb: (w: string, d: Record<string, unknown>) => { stuck.crumbs.push([w, d]); return true } })
       stuck.api.check()
       expect(stuck.api.W.state).toBe('checking')
       expect(stuck.api.group()).toContain('disabled')
@@ -419,6 +450,7 @@ describe('Settings: the web app’s own row (slide 19)', () => {
       expect(stuck.api.group()).toContain('Could not check for an update.')
       expect(stuck.api.group()).not.toContain('disabled')
       expect(stuck.signals[0] && stuck.signals[0].aborted).toBe(true)
+      expect(stuck.crumbs).toEqual([['webapp-check', { result: 'timeout', ms: 20000 }]])   // third review: the timeout is its own kind
     } finally { vi.useRealTimers() }
     // The number is api()'s own (app.js API_READ_TIMEOUT_MS), handed to the panes, not a second copy.
     expect(APP).toContain('  window.COSWeb.apiReadTimeoutMs = API_READ_TIMEOUT_MS;')
@@ -449,6 +481,17 @@ describe('Settings: the web app’s own row (slide 19)', () => {
       expect(k.api.W.state, JSON.stringify(bad)).toBe('current')
     }
     expect(read('index.html')).toContain('<meta name="cos-document-revision" content="__COS_DOCUMENT_REVISION__">')
+  })
+  it('breadcrumbs: failed and unavailable leave one row each a page load (a fixed label and how long it took); up to date and ready none', async () => {
+    const bad = kit(new TypeError('Failed to fetch'))
+    bad.api.check(); await flush(); bad.api.check(); await flush()
+    expect(bad.crumbs.map(c => c[0] + ':' + c[1].result)).toEqual(['webapp-check:failed'])
+    expect(typeof bad.crumbs[0]![1].ms).toBe('number')
+    const odd = kit(html({ ...LISTS, 'lazy-panes': null })); odd.api.check(); await flush()
+    expect(odd.crumbs.map(c => c[1].result)).toEqual(['unavailable'])
+    const fine = kit(html()); fine.api.check(); await flush()
+    const ready = kit(html({ ...LISTS, 'boot-scripts': LISTS['boot-scripts'].replace('c1', 'c9') })); ready.api.check(); await flush()
+    expect([fine.crumbs, ready.crumbs]).toEqual([[], []])
   })
   it('a failed read says it could not check; a 503 too', async () => {
     const bad = kit(new TypeError('Failed to fetch')); bad.api.check(); await flush()

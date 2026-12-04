@@ -834,6 +834,14 @@
     });
     return ok && n ? Object.keys(seen).sort().join('\n') : '';
   }
+  // Third review: a check that failed, timed out or could not compare leaves one breadcrumb (W.layoutCrumb, the app's
+  // channel), at most once per kind a page load: a fixed label and how long it took, nothing else.
+  var WEBAPP_CRUMBS = {};
+  function webAppCrumb(result, ms) {
+    if (WEBAPP_CRUMBS[result] || !W.layoutCrumb) return;
+    WEBAPP_CRUMBS[result] = true;
+    try { W.layoutCrumb('webapp-check', { result: result, ms: Math.round(ms || 0) }); } catch (_e) { /* a report is never a failure */ }
+  }
   /** The page's own revision: 16 lowercase hex digits, or '' (missing, empty, the unreplaced placeholder, anything else). */
   function webAppStamp(doc) {
     var el = doc && typeof doc.querySelector === 'function' ? doc.querySelector('meta[name="cos-document-revision"]') : null;
@@ -842,15 +850,19 @@
   }
   function webAppCheck() {
     if (WEBAPP.state === 'checking') return;
-    if (typeof fetch !== 'function' || typeof DOMParser !== 'function') { WEBAPP.state = 'unavailable'; webAppPaint(); return; }
+    if (typeof fetch !== 'function' || typeof DOMParser !== 'function') { WEBAPP.state = 'unavailable'; webAppPaint(); webAppCrumb('unavailable', 0); return; }
     WEBAPP.state = 'checking'; webAppPaint();
     var mine = webAppFiles(document), mineStamp = webAppStamp(document);
     // The second review: a Mac asleep or a stalled link left "Checking" and a disabled button until the browser gave up.
     // It gives up when the app's own reads do (app.js API_READ_TIMEOUT_MS, W.apiReadTimeoutMs): failed, button back.
     var ms = typeof W.apiReadTimeoutMs === 'number' ? W.apiReadTimeoutMs : 0, done = false, timer = 0;
     var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-    var finish = function (state) { if (done) return; done = true; clearTimeout(timer); WEBAPP.state = state; WEBAPP.at = Date.now(); webAppPaint(); };
-    if (ms > 0) timer = setTimeout(function () { if (ctrl) { try { ctrl.abort(); } catch (_e) { /* settled */ } } finish('failed'); }, ms);
+    var started = Date.now();
+    var finish = function (state, why) {
+      if (done) return; done = true; clearTimeout(timer); WEBAPP.state = state; WEBAPP.at = Date.now(); webAppPaint();
+      if (state === 'failed' || state === 'unavailable') webAppCrumb(why || state, Date.now() - started);
+    };
+    if (ms > 0) timer = setTimeout(function () { if (ctrl) { try { ctrl.abort(); } catch (_e) { /* settled */ } } finish('failed', 'timeout'); }, ms);
     fetch('/control/', { cache: 'no-store', credentials: 'same-origin', signal: ctrl ? ctrl.signal : undefined }).then(function (r) {
       if (!r || !r.ok) throw new Error('not read');
       return r.text();
