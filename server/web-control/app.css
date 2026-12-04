@@ -235,8 +235,10 @@ select.field {
 /* Anand slide 12, as Miles decided on the Dec 2 call ("it should take up everything"; his 11-10 rule, no max-width cap
    leaving unused space): every pane uses the main area's full width, on the header's own left and right edges. One
    switch, --page-max: none is the decided rule. 720px tries the deck's drawing: the one-column pages (control.css:
-   Settings, Dictation, Threads, the Meetings list, Sessions' Usage and COS cost) stop there on the header's left edge,
-   their tinted headers still run to the right edge, and the two-pane and grid pages never take it. */
+   Settings, Dictation, Threads, the Meetings list, Sessions' Usage and COS cost, a Speakers voice or review) stop there
+   on the header's left edge, their tinted headers still run to the right edge, and the two-pane and grid pages never
+   take it. Every other max-width under a pane is a reading measure, a form or media width, or a dialog's (the audit
+   is page-width-web.test.ts's allow list). */
 :root { --page-max: none; }
 /* 7.0.2 (A2, the Duo audit): the COS chat route ends at its composer (panes/messages.js sets ws-chat). The 96 px above
    (and the 40 px from 600 px up) held room for a bottom bar that is gone; under the sticky composer it was blank page

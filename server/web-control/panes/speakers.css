@@ -55,7 +55,8 @@
 .sp-empty .cx-glyph { color: var(--tint, var(--accent)); }
 
 /* ── Samples to review ───────────────────────────────── */
-.sp-card { background: var(--panel); border: 1px solid var(--panel-border); border-radius: 12px; padding: 14px 16px; max-width: 980px; }
+/* Anand slide 12: the card runs the page's full width (it stopped at 980 px, 132 px short at 1440x900). */
+.sp-card { background: var(--panel); border: 1px solid var(--panel-border); border-radius: 12px; padding: 14px 16px; }
 .sp-card-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .sp-add-glyph { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: var(--gold-bg); color: var(--accent); flex: none; }
 .sp-add-glyph .icon { width: 17px; height: 17px; }
@@ -122,7 +123,7 @@
 .sp-metric b { font: 600 12px/1.2 var(--mono); color: var(--ink); white-space: nowrap; }
 .sp-metric small { font-size: 10px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .sp-nomatch { padding: 24px 16px; text-align: center; color: var(--sub); font-size: 13.5px; }
-.sp-voice { max-width: 980px; }
+/* A voice's page and a meeting's review are one-column pages: control.css caps them only through --page-max (slide 12). */
 .sp-vhead { display: flex; gap: 14px; align-items: flex-start; padding: 14px 0 6px; }
 .sp-vhead .cx-glyph { width: 46px; height: 46px; }
 .sp-vh-title { font: 600 22px/1.2 var(--body); margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; overflow-wrap: anywhere; }
@@ -144,7 +145,6 @@
 .sp-match small { font-size: 10.5px; color: var(--sub); }
 
 /* ── the review ──────────────────────────────────────── */
-.sp-review { max-width: 980px; }
 .sp-rhead { align-items: flex-start; }
 .sp-rtitle { min-width: 0; flex: 1 1 320px; }
 .sp-display { font: 500 22px/1.2 var(--display) !important; overflow-wrap: anywhere; }

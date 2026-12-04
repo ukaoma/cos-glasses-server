@@ -455,10 +455,11 @@ html, body { overscroll-behavior-y: none; }
 .intake-n { font: 600 12px/1.6 var(--mono); color: var(--sub); }
 .intake-foot { margin: 6px 0 0; font-size: 12.5px; color: var(--tertiary); }
 
-/* Anand slide 12 (app.css --page-max): Settings and Dictation (720 px since 6.99.30), Threads, the Meetings list and
-   Sessions' Usage and COS cost are the one-column pages; they run the full width unless --page-max is set. A meeting
-   with its Ask panel beside it is two panes and never takes the cap. Prose lines still stop at about 68 characters. */
-#pane-settings, #pane-dictation, #pane-threads, #pane-meetings:not(:has(.split-side)), #sessions-usage { max-width: var(--page-max); }
+/* Anand slide 12 (app.css --page-max): Settings and Dictation (720 px since 6.99.30), Threads, the Meetings list,
+   Sessions' Usage and COS cost, and a voice's page and a meeting's review in Speakers (980 px before) are the one-column
+   pages; they run the full width unless --page-max is set. A meeting with its Ask panel beside it is two panes and never
+   takes the cap. Prose lines still stop at about 68 characters. */
+#pane-settings, #pane-dictation, #pane-threads, #pane-meetings:not(:has(.split-side)), #sessions-usage, #pane-speakers > .sp-voice, #pane-speakers > .sp-review { max-width: var(--page-max); }
 .cx-set-desc, .cx-set-blurb, .wk-fine { max-width: 68ch; }
 /* Anand slide 14 (open Duo): their tinted header and its hairline ended with the 720 px column (842 px of a page that runs
    to 936 at 951 wide). They now run on to the page's right edge. Painted as a border-image outset, which is ink overflow:
