@@ -357,3 +357,69 @@ describe('slide 7 review: failures that happen while the page is open (one timer
     expect(h.rtTimers()).toBe(0)
   })
 })
+
+describe('slide 7 review: Run it now waits a bounded time and says each refusal in plain words', () => {
+  const RUN = '/api/routines/morning-brief/run'
+  const todayFailed = () => {
+    const t = new Date(); t.setHours(7, 0, 0, 0)
+    return briefRun({ globalMsgNum: 8, day: 'today', firedAt: iso(t), status: 'failed' })
+  }
+  const refused = (code: string, message: string, status = 409) => Object.assign(new Error(message), { code, status })
+  async function tapWith(answer: unknown, routines: unknown = ROUTINES) {
+    const h = load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': routines, [BRIEF_RUNS]: { runs: [todayFailed()] }, [SKILL_RUNS]: { runs: [] }, [RUN]: answer })
+    h.chat._loadHistory(); await flush()
+    expect(h.feed.innerHTML).toContain('data-cos="rt-run"')
+    h.tap('rt-run', { 'data-id': 'morning-brief' }); await flush()
+    return h
+  }
+  it('the POST carries the page\'s job-admission wait (30 s), so Starting never sticks', async () => {
+    const h = await tapWith({ run: { id: 'r' } })
+    expect(h.calls.find(c => c.path === RUN)!.opts).toMatchObject({ method: 'POST', timeoutMs: 30000 })
+  })
+  const CASES: Array<[string, Error, string]> = [
+    ['routines_off', refused('routines_off', 'Routines are off on this Mac (COS_ROUTINES=0).'), 'Routines are turned off for the COS server on your Mac, so this one cannot run. Turn routines back on there, then try again.'],
+    ['durable_jobs_off', refused('durable_jobs_off', 'Turn on Background jobs in COS Control to run the brief.'), 'Background jobs are off on your Mac. Turn them on in COS Control, then try again.'],
+    ['admissions_closed', refused('admissions_closed', 'The server is in maintenance. Try again in a moment.', 503), 'COS on your Mac is in maintenance. Try again in a moment.'],
+    ['brief_in_progress', refused('brief_in_progress', 'A brief is already running. It will land in the inbox when it finishes.'), 'It is already running. It shows here when it is done.'],
+    ['routine_in_progress', refused('routine_in_progress', 'This routine is already running. It lands in the inbox when it finishes.'), 'It is already running. It shows here when it is done.'],
+    ['manual_runs_exhausted', refused('manual_runs_exhausted', 'Run now is limited to 3 briefs a day.', 429), 'It has run as often as it can today. It runs again at its next scheduled time.'],
+    ['daily_cap_reached', refused('daily_cap_reached', 'This routine is capped at 2 runs a day.', 429), 'It has run as often as it can today. It runs again at its next scheduled time.'],
+    ['global_cap_reached', refused('global_cap_reached', 'Routines together are capped at 20 runs a day.', 429), 'It has run as often as it can today. It runs again at its next scheduled time.'],
+    ['skill_missing', refused('skill_missing', '/weekly-planner is no longer in this COS workspace.'), 'Its skill is no longer in this COS workspace. Change the routine in COS Control on your Mac.'],
+    ['routine_not_found', refused('routine_not_found', 'That routine does not exist.', 404), 'This routine no longer exists on your Mac.'],
+    ['a submit error', refused('provider_unavailable', 'spawn claude ENOENT', 503), 'It did not start. Try again in a moment.'],
+    ['the route\'s own failure', refused('routine_run_failed', 'The routine could not be read or saved.', 500), 'It did not start. Try again in a moment.'],
+    ['no code at all', new Error('The server answered 502.'), 'It did not start. Try again in a moment.'],
+  ]
+  for (const [name, err, line] of CASES) {
+    it(name, async () => {
+      const h = await tapWith(err)
+      expect(h.toasts).toEqual([line])
+      expect(h.toasts.join(' ')).not.toMatch(/COS_|=0|\d{4}-\d{2}-\d{2}T|ENOENT/)
+      expect(h.feed.innerHTML, 'the button is back').toContain('>Run it now</button>')
+    })
+  }
+  it('paused after repeated failures: the time it may run again in local words, never the stamp', async () => {
+    const until = new Date(); until.setHours(15, 40, 0, 0); if (until.getTime() < Date.now()) until.setTime(Date.now() + 3600000)
+    const clock = until.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    const stamp = until.toISOString()
+    // From the refusal's own words (an older routine list without breakerState)
+    const h = await tapWith(refused('breaker_open', 'Paused after 3 failed runs. Reset it, or wait until ' + stamp + '.', 423))
+    expect(h.toasts).toEqual(['Paused after repeated failures. Try again after ' + clock + '.'])
+    expect(h.toasts[0]).not.toContain(stamp)
+    // From the routine list's breakerState, which wins
+    const later = new Date(until.getTime() + 2 * 86400000)
+    const withState = { protocolVersion: 1, routines: [{ id: 'morning-brief', name: 'Morning brief', enabled: true, breakerState: { state: 'open', openUntil: later.toISOString() } }] }
+    const h2 = await tapWith(refused('breaker_open', 'Paused after 3 failed runs. Reset it, or wait until ' + stamp + '.', 423), withState)
+    expect(h2.toasts[0]).toBe('Paused after repeated failures. Try again after ' + later.toLocaleDateString(undefined, { weekday: 'short' }) + ' ' + later.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) + '.')
+    // No time anywhere
+    const h3 = await tapWith(refused('breaker_open', 'Paused.', 423))
+    expect(h3.toasts).toEqual(['Paused after repeated failures. Try again later.'])
+  })
+  it('no answer in time: the button comes back, it says so, and the runs are read again in case it started', async () => {
+    const h = await tapWith(Object.assign(new Error('Your Mac did not answer in 30 seconds. Check that it is awake, then try again.'), { code: 'timeout' }))
+    expect(h.toasts).toEqual(['Your Mac did not answer in time. Try again in a moment.'])
+    expect(h.feed.innerHTML).toContain('>Run it now</button>')
+    expect(h.calls.filter(c => c.path === BRIEF_RUNS).length, 'read again').toBe(2)
+  })
+})

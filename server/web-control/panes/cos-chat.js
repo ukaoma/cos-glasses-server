@@ -2516,7 +2516,7 @@
   // the Mac already keeps: the routines' own run records (GET /api/routines and their runs: status, times, the start of
   // the answer), matched to a message by its era and number. No model is called and no stored row is rewritten, so old
   // rows read the same way. A server without these routes, or a message no run names, is drawn as before.
-  var RT = { state: 'idle', at: 0, names: {}, enabled: {}, nextRuns: [], runs: [], byKey: {}, running: {}, polls: 0, timer: null, timerAt: 0, sawAt: 0, shown: false, owed: false };
+  var RT = { state: 'idle', at: 0, names: {}, enabled: {}, until: {}, nextRuns: [], runs: [], byKey: {}, running: {}, polls: 0, timer: null, timerAt: 0, sawAt: 0, shown: false, owed: false };
   var RT_RUNS = 30, RT_LINE_MAX = 120, RT_NAME_MAX = 60, RT_PREVIEW_CHARS = 120, RT_POLL_MS = 60000, RT_POLLS = 30;
   // A read older than RT_STALE_MS is made again when the thread is shown or the page is visible again; a routine's
   // scheduled run is read RT_AFTER_RUN_MS after its time (a brief takes minutes); a new note is read RT_SAW_MS on.
@@ -2667,10 +2667,12 @@
       RT.at = Date.now();
       // Nothing answered (an older server, or the Mac out of reach): drawn as before, and read again with the history.
       if (!r[0] && !r[1] && !r[2]) { RT.state = 'idle'; return; }
-      var names = {}, enabled = {}, nextRuns = [], runs = [], byKey = {};
+      var names = {}, enabled = {}, nextRuns = [], runs = [], byKey = {}, until = {};
       (r[0] && Array.isArray(r[0].routines) ? r[0].routines : []).forEach(function (x) {
         if (x && typeof x.id === 'string' && typeof x.name === 'string' && x.name.trim()) { names[x.id] = x.name; enabled[x.id] = x.enabled !== false; }
         var next = x && typeof x.nextRunAt === 'string' ? Date.parse(x.nextRunAt) : NaN;
+        var open = x && x.breakerState && typeof x.breakerState.openUntil === 'string' ? Date.parse(x.breakerState.openUntil) : NaN;
+        if (x && typeof x.id === 'string' && isFinite(open)) until[x.id] = open;
         if (isFinite(next)) nextRuns.push(next);
       });
       [[r[1], 'morning-brief'], [r[2], '']].forEach(function (p) {
@@ -2682,7 +2684,7 @@
           if (Number.isInteger(run.globalMsgNum) && !byKey[rtKey(run.messageEra, run.globalMsgNum)]) byKey[rtKey(run.messageEra, run.globalMsgNum)] = run;
         });
       });
-      RT.names = names; RT.enabled = enabled; RT.nextRuns = nextRuns; RT.runs = runs; RT.byKey = byKey; RT.state = 'ready';
+      RT.names = names; RT.enabled = enabled; RT.until = until; RT.nextRuns = nextRuns; RT.runs = runs; RT.byKey = byKey; RT.state = 'ready';
       if (!RT.runs.some(rtGoing)) RT.polls = 0;
       rtNext();
       if (timelineOn() && C.hist.state === 'ready') paintFeed(false);
@@ -2749,18 +2751,49 @@
     RT.sawAt = Math.max(Date.now(), RT.at + RT_SAW_MS);
     rtSet(RT.sawAt);
   }
+  // Run now waits at most RT_RUN_WAIT_MS (the wait every job admission on this page uses), so Starting never sticks; a
+  // run that did start in the meantime shows on the read made after it.
+  var RT_RUN_WAIT_MS = 30000;
+  /** When a paused routine may run again, in local words ("3:40 PM", or "Fri 3:40 PM" on another day), or ''. From the
+   *  routine list's breakerState, else the time in the refusal itself; never the stamp as the server wrote it. */
+  function rtUntil(id, err) {
+    var t = RT.until && isFinite(RT.until[id]) ? RT.until[id] : NaN;
+    if (!isFinite(t)) { var m = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})/.exec(String((err && err.message) || '')); t = m ? Date.parse(m[0]) : NaN; }
+    if (!isFinite(t)) return '';
+    var d = new Date(t), clock = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    return d.toDateString() === new Date().toDateString() ? clock : d.toLocaleDateString(undefined, { weekday: 'short' }) + ' ' + clock;
+  }
+  /** Run now refused or not answered: one plain line that says what to do, by the refusal's code (lib/morning-brief-
+   *  scheduler.ts runNowInner, lib/routines-scheduler.ts runNow, routes/routines.ts). Never the server's own text, which
+   *  names an environment setting and writes the breaker's time as a stamp. */
+  function rtRefusal(id, err) {
+    var code = err && err.code ? String(err.code) : '';
+    if (code === 'routines_off') return 'Routines are turned off for the COS server on your Mac, so this one cannot run. Turn routines back on there, then try again.';
+    if (code === 'durable_jobs_off') return 'Background jobs are off on your Mac. Turn them on in COS Control, then try again.';
+    if (code === 'admissions_closed') return 'COS on your Mac is in maintenance. Try again in a moment.';
+    if (code === 'breaker_open') { var t = rtUntil(id, err); return 'Paused after repeated failures. ' + (t ? 'Try again after ' + t + '.' : 'Try again later.'); }
+    if (code === 'brief_in_progress' || code === 'routine_in_progress') return 'It is already running. It shows here when it is done.';
+    if (code === 'manual_runs_exhausted' || code === 'daily_cap_reached' || code === 'global_cap_reached') return 'It has run as often as it can today. It runs again at its next scheduled time.';
+    if (code === 'skill_missing') return 'Its skill is no longer in this COS workspace. Change the routine in COS Control on your Mac.';
+    if (code === 'routine_not_found') return 'This routine no longer exists on your Mac.';
+    if (code === 'timeout') return 'Your Mac did not answer in time. Try again in a moment.';
+    if (code === 'unreachable') return 'Your Mac cannot be reached. Check that it is awake, then try again.';
+    return 'It did not start. Try again in a moment.';
+  }
   /** Run it now, on today's failed run (POST /api/routines/:id/run, the routine's own Run now and its limits). */
   function rtRun(id) {
     if (!id || RT.running[id]) return;
     RT.running[id] = true; paintFeed(false);
-    api('/api/routines/' + encodeURIComponent(id) + '/run', { method: 'POST', body: {} }).then(function () {
+    api('/api/routines/' + encodeURIComponent(id) + '/run', { method: 'POST', body: {}, timeoutMs: RT_RUN_WAIT_MS }).then(function () {
       RT.running[id] = false; RT.polls = 0; RT.owed = false;
       W.toast(routineName(id, '') + ' started. It shows here when it is done.');
       loadRoutines(true);
     }, function (err) {
       RT.running[id] = false;
-      W.toast((err && err.message) || 'It did not start. Try again in a moment.');
+      W.toast(rtRefusal(id, err));
       paintFeed(false);
+      // No answer in time: it may have started anyway, and the next read shows it.
+      if (err && (err.code === 'timeout' || err.code === 'unreachable')) loadRoutines(true);
     });
   }
   W.routineTitles = { view: routineView, finding: routineFinding, name: routineName, _state: function () { return RT; }, _shown: rtShown };
