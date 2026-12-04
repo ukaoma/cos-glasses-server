@@ -2581,13 +2581,16 @@
   // the Mac already keeps: the routines' own run records (GET /api/routines and their runs: status, times, the start of
   // the answer), matched to a message by its era and number. No model is called and no stored row is rewritten, so old
   // rows read the same way. A server without these routes, or a message no run names, is drawn as before.
-  var RT = { state: 'idle', at: 0, names: {}, enabled: {}, until: {}, nextRuns: [], runs: [], byKey: {}, running: {}, polls: 0, late: false, timer: null, timerAt: 0, sawAt: 0, shown: false, owed: false };
+  var RT = { state: 'idle', at: 0, names: {}, enabled: {}, until: {}, nextRuns: [], runs: [], byKey: {}, running: {}, polls: 0, late: false, timer: null, timerAt: 0, sawAt: 0, shown: false, owed: false, owedAt: 0 };
   var RT_RUNS = 30, RT_LINE_MAX = 120, RT_NAME_MAX = 60, RT_PREVIEW_CHARS = 120, RT_POLL_MS = 60000, RT_POLLS = 30;
   // A read older than RT_STALE_MS is made again when the thread is shown or the page is visible again; a routine's
   // scheduled run is read RT_AFTER_RUN_MS after its time (a brief takes minutes); a new note is read RT_SAW_MS on.
   var RT_STALE_MS = 10 * 60000, RT_AFTER_RUN_MS = 5 * 60000, RT_SAW_MS = 30000;
   // A run still going after RT_POLLS reads a minute apart (a provider run can take 21 minutes and more waiting to start)
-  // gets one more read RT_LATE_MS after the last, then none until the thread is shown or the page visible again.
+  // gets one more read RT_LATE_MS after the last. After that the poll never resumes for it while `late` is set; a run
+  // that finishes later is picked up by the next read of any other kind: the next scheduled run's read, the thread shown
+  // or the page visible again with the last read over RT_STALE_MS old or owed (rtWake), a new message note no run names
+  // (rtSaw), or Run it now. The read that finds no run going clears `late` and the poll count.
   var RT_LATE_MS = 30 * 60000;
   var RT_FAILED = { failed: 1, interrupted: 1, submit_failed: 1 };
   var RT_ENDED = { completed: 1, failed: 1, interrupted: 1, canceled: 1, submit_failed: 1, unknown: 1 };
@@ -2786,8 +2789,9 @@
   // RT_AFTER_RUN_MS, and RT_SAW_MS after a new message note no run names. So a brief that fails at
   // 07:00 while the page has been open since 06:30 gets its row at about 07:05 with no reload.
   // How it stops: setting a timer first clears the one alive, so there is never more than one. It is cleared when the
-  // thread leaves the screen (mount(host, false), or a route away from Messages) and set again only once it is shown
-  // and a read has landed. It reads at most once when it fires; on a hidden page it reads nothing and owes the read,
+  // thread leaves the screen (mount(host, false), or any route that is not the COS thread while its chat is not on
+  // screen: another pane, a numbered message, an archive day), and the read it would have made is owed from its time:
+  // shown again after that time, the read is made at once; before it, the timer is set again. It reads at most once when it fires; on a hidden page it reads nothing and owes the read,
   // which is made when the page is visible again (and then sets the next one). A read that fails sets none. With no run
   // going and no routine scheduled, none is set. Shown again, or visible again, with the last read more than
   // RT_STALE_MS old, one read is made.
@@ -2819,21 +2823,26 @@
     if (RT.sawAt) at = Math.min(at, RT.sawAt);
     rtSet(at);
   }
-  /** The thread is on screen (mount) or not; off clears the timer. */
+  /** The thread is on screen (mount) or not. Off clears the timer; the read it would have made is owed from its time
+   *  (RT.owedAt), so shown again after that time it is made at once, and before it the timer is simply set again. */
   function rtShown(on) {
     var was = RT.shown;
     RT.shown = !!on;
-    if (!RT.shown) { rtClear(); return; }
+    if (!RT.shown) { if (RT.timer) RT.owedAt = RT.owedAt ? Math.min(RT.owedAt, RT.timerAt) : RT.timerAt; rtClear(); return; }
     if (!was) rtWake();
   }
   /** Shown again, or the page visible again: the read it owes, or one if the last is stale, else the next timer. */
   function rtWake() {
     if (!RT.shown || document.hidden || !timelineOn() || RT.state === 'loading') return;
-    if (RT.owed || (RT.at && Date.now() - RT.at > RT_STALE_MS)) { RT.owed = false; loadRoutines(true); return; }
+    var owed = RT.owed || (RT.owedAt && RT.owedAt <= Date.now());
+    RT.owedAt = 0;
+    if (owed || (RT.at && Date.now() - RT.at > RT_STALE_MS)) { RT.owed = false; loadRoutines(true); return; }
     rtNext();
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden) rtWake(); });
-  if (W.onRoute) W.onRoute(function (r) { if (!r || r.pane !== 'messages') rtShown(false); });
+  // Left the COS thread: the reply box's own test for it (setSendAs above), unless its chat is still on screen beside the
+  // list (a desk at #/messages). A numbered message or an archive day replaces the pane without mount(host, false).
+  if (W.onRoute) W.onRoute(function (r) { if (!(r && r.pane === 'messages' && r.args && r.args[0] === 'cos') && !chatVisible()) rtShown(false); });
   // New message notes that no run names yet (a routine that fired while the chat was open): the runs are read again,
   // RT_SAW_MS after the last read at the soonest, on the same timer.
   function rtSaw(list) {
@@ -2859,17 +2868,18 @@
    *  names an environment setting and writes the breaker's time as a stamp. */
   function rtRefusal(id, err) {
     var code = err && err.code ? String(err.code) : '';
-    if (code === 'routines_off') return 'Routines are turned off for the COS server on your Mac, so this one cannot run. Turn routines back on there, then try again.';
-    if (code === 'durable_jobs_off') return 'Background jobs are off on your Mac. Turn them on in COS Control, then try again.';
+    // COS_ROUTINES has no switch in COS Control (read 2026-12-04), so the line says where it is: COS on your Mac.
+    if (code === 'routines_off') return 'Routines are off for COS on your Mac, so this one can\u2019t run. Turn routines back on for COS on your Mac, then try again.';
+    if (code === 'durable_jobs_off') return 'Background jobs are off for COS on your Mac. Turn them on in COS Control, then try again.';
     if (code === 'admissions_closed') return 'COS on your Mac is in maintenance. Try again in a moment.';
     if (code === 'breaker_open') { var t = rtUntil(id, err); return 'Paused after repeated failures. ' + (t ? 'Try again after ' + t + '.' : 'Try again later.'); }
-    if (code === 'brief_in_progress' || code === 'routine_in_progress') return 'It is already running. It shows here when it is done.';
-    if (code === 'manual_runs_exhausted' || code === 'daily_cap_reached' || code === 'global_cap_reached') return 'It has run as often as it can today. It runs again at its next scheduled time.';
-    if (code === 'skill_missing') return 'Its skill is no longer in this COS workspace. Change the routine in COS Control on your Mac.';
-    if (code === 'routine_not_found') return 'This routine no longer exists on your Mac.';
-    if (code === 'timeout') return 'Your Mac did not answer in time. Try again in a moment.';
-    if (code === 'unreachable') return 'Your Mac cannot be reached. Check that it is awake, then try again.';
-    return 'It did not start. Try again in a moment.';
+    if (code === 'brief_in_progress' || code === 'routine_in_progress') return 'It\u2019s already running. It shows here when it\u2019s done.';
+    if (code === 'manual_runs_exhausted' || code === 'daily_cap_reached' || code === 'global_cap_reached') return 'It can\u2019t run again today. It runs again at its next scheduled time.';
+    if (code === 'skill_missing') return 'Its skill isn\u2019t in this COS workspace anymore. Change the routine in COS Control on your Mac.';
+    if (code === 'routine_not_found') return 'This routine doesn\u2019t exist on your Mac anymore.';
+    if (code === 'timeout') return 'Your Mac didn\u2019t answer in time. Try again in a moment.';
+    if (code === 'unreachable') return 'Your Mac can\u2019t be reached. Check that it\u2019s awake, then try again.';
+    return 'It didn\u2019t start. Try again in a moment.';
   }
   /** Run it now, on today's failed run (POST /api/routines/:id/run, the routine's own Run now and its limits). */
   function rtRun(id) {
@@ -2877,7 +2887,7 @@
     RT.running[id] = true; paintFeed(false);
     api('/api/routines/' + encodeURIComponent(id) + '/run', { method: 'POST', body: {}, timeoutMs: RT_RUN_WAIT_MS }).then(function () {
       RT.running[id] = false; RT.polls = 0; RT.late = false; RT.owed = false;
-      W.toast(routineName(id, '') + ' started. It shows here when it is done.');
+      W.toast(routineName(id, '') + ' started. It shows here when it\u2019s done.');
       loadRoutines(true);
     }, function (err) {
       RT.running[id] = false;
