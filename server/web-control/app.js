@@ -12105,6 +12105,7 @@
   window.COSWeb.pane = function (name) { return PANES[name] || null; };
   // S1: shell.js's pane shortcuts ask the same question Cmd/Ctrl+K does: is a layer on screen?
   window.COSWeb.modalLayer = modalLayer;
+  window.COSWeb.apiReadTimeoutMs = API_READ_TIMEOUT_MS;   // a pane's own read gives up when api()'s reads do (settings.js)
   window.COSWeb.plainMessage = plainMessage; window.COSWeb.notSetUp = notSetUp;
   // Tap, then tap again (Today's Dismiss, Stop and Send anyway; a question card's Allow, Deny and Send): the second tap
   // counts only once the first has been on screen ARM_CONFIRM_MS, so a double tap or a finger bounce arms and never

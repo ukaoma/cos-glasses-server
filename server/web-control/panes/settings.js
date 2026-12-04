@@ -834,13 +834,19 @@
     if (typeof fetch !== 'function' || typeof DOMParser !== 'function') { WEBAPP.state = 'unavailable'; webAppPaint(); return; }
     WEBAPP.state = 'checking'; webAppPaint();
     var mine = webAppFiles(document);
-    fetch('/control/', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
+    // The second review: a Mac asleep or a stalled link left "Checking" and a disabled button until the browser gave up.
+    // It gives up when the app's own reads do (app.js API_READ_TIMEOUT_MS, W.apiReadTimeoutMs): failed, button back.
+    var ms = typeof W.apiReadTimeoutMs === 'number' ? W.apiReadTimeoutMs : 0, done = false, timer = 0;
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var finish = function (state) { if (done) return; done = true; clearTimeout(timer); WEBAPP.state = state; WEBAPP.at = Date.now(); webAppPaint(); };
+    if (ms > 0) timer = setTimeout(function () { if (ctrl) { try { ctrl.abort(); } catch (_e) { /* settled */ } } finish('failed'); }, ms);
+    fetch('/control/', { cache: 'no-store', credentials: 'same-origin', signal: ctrl ? ctrl.signal : undefined }).then(function (r) {
       if (!r || !r.ok) throw new Error('not read');
       return r.text();
     }).then(function (html) {
       var theirs = webAppFiles(new DOMParser().parseFromString(String(html || ''), 'text/html'));
-      WEBAPP.state = !mine || !theirs ? 'unavailable' : theirs !== mine ? 'ready' : 'current';
-    }, function () { WEBAPP.state = 'failed'; }).then(function () { WEBAPP.at = Date.now(); webAppPaint(); });
+      finish(!mine || !theirs ? 'unavailable' : theirs !== mine ? 'ready' : 'current');
+    }, function () { finish('failed'); });
   }
   // The check runs by itself when Settings opens, so its start and its answer redraw this one row in place, never the
   // pane: a field being typed in elsewhere on Settings keeps its words, caret, selection and focus (Codex, WebKit, 12/04).

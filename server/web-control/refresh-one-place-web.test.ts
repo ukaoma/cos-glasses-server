@@ -321,9 +321,11 @@ describe('Settings: the web app’s own row (slide 19)', () => {
     // The row's own box on screen: the check redraws it, never the pane (webAppPaint).
     const box = { innerHTML: '', writes: 0, contains: () => false, querySelector: () => null }
     const paneEl = { querySelector: (sel: string) => (sel === '#set-webapp' ? new Proxy(box, { set: (o: any, k, v) => { if (k === 'innerHTML') o.writes++; o[k] = v; return true } }) : null) }
-    const api = new Function('document', 'window', 'fetch', 'DOMParser', 'S', 'render', 'group', 'row', 'esc', 'location', 'pane', BLOCK + '\nreturn { check: webAppCheck, group: webAppRows, wrap: webAppGroup, reload: webAppReload, files: webAppFiles, W: WEBAPP };')(
-      { ...doc(mine), activeElement: null }, { CosLoad: { tryAgain } }, fetcher, FakeParser, { data: { health } }, () => { renders++ }, group, row, esc, loc, paneEl)
-    return { api, calls, loc, replaced, box, renders: () => renders }
+    const signals: any[] = []
+    const f2 = (url: string, opts: any) => { signals.push(opts && opts.signal); return fetcher(url, { cache: opts.cache, credentials: opts.credentials }) }
+    const api = new Function('document', 'window', 'fetch', 'DOMParser', 'S', 'render', 'group', 'row', 'esc', 'location', 'pane', 'W', BLOCK + '\nreturn { check: webAppCheck, group: webAppRows, wrap: webAppGroup, reload: webAppReload, files: webAppFiles, W: WEBAPP };')(
+      { ...doc(mine), activeElement: null }, { CosLoad: { tryAgain } }, f2, FakeParser, { data: { health } }, () => { renders++ }, group, row, esc, loc, paneEl, { apiReadTimeoutMs: 20000 })
+    return { api, calls, loc, replaced, box, signals, renders: () => renders }
   }
   const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
   it('the same files from the Mac: up to date, with the server’s real version; it asks for a fresh copy of the page', async () => {
@@ -366,6 +368,28 @@ describe('Settings: the web app’s own row (slide 19)', () => {
     expect(files).toEqual([...files].sort())
     expect(k.api.files(doc(html(LISTS, TAGS + '<link rel="icon" href="/control/plain.svg">')))).toBe(files.join('\n'))
     expect(k.api.files(doc(html(LISTS, TAGS + '<noscript><link rel="stylesheet" href="/control/only-here.css?v=ab12"></noscript>')))).toBe(files.join('\n'))
+  })
+  it('a page that never answers (a Mac asleep, a stalled link) gives up at the app’s read timeout: failed, button enabled, read aborted', async () => {
+    vi.useFakeTimers()
+    try {
+      const hang = new Promise<never>(() => {})   // a fetch that never settles
+      const stuck = kit(html()); (stuck as any).api = new Function('document', 'window', 'fetch', 'DOMParser', 'S', 'render', 'group', 'row', 'esc', 'location', 'pane', 'W', BLOCK + '\nreturn { check: webAppCheck, group: webAppRows, W: WEBAPP };')(
+        { ...doc(html()), activeElement: null }, {}, (_u: string, o: any) => { stuck.signals.push(o.signal); return hang }, class { parseFromString(s: string) { return doc(s) } }, { data: { health: { server_version: '7.0.123' } } }, () => {}, (t: string, _b: string, r: string) => t + '|' + r,
+        (n: string, d: string, c: string) => n + '|' + d + '|' + c, (s: unknown) => String(s), {}, { querySelector: () => null }, { apiReadTimeoutMs: 20000 })
+      stuck.api.check()
+      expect(stuck.api.W.state).toBe('checking')
+      expect(stuck.api.group()).toContain('disabled')
+      await vi.advanceTimersByTimeAsync(19999)
+      expect(stuck.api.W.state).toBe('checking')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(stuck.api.W.state).toBe('failed')
+      expect(stuck.api.group()).toContain('Could not check for an update.')
+      expect(stuck.api.group()).not.toContain('disabled')
+      expect(stuck.signals[0] && stuck.signals[0].aborted).toBe(true)
+    } finally { vi.useRealTimers() }
+    // The number is api()'s own (app.js API_READ_TIMEOUT_MS), handed to the panes, not a second copy.
+    expect(APP).toContain('  window.COSWeb.apiReadTimeoutMs = API_READ_TIMEOUT_MS;')
+    expect(BLOCK).not.toMatch(/\b20000\b/)
   })
   it('a failed read says it could not check; a 503 too', async () => {
     const bad = kit(new TypeError('Failed to fetch')); bad.api.check(); await flush()
