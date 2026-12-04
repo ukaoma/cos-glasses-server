@@ -12729,7 +12729,7 @@
   var PULL_MQ = '(max-width: 599px) and (pointer: coarse) and (hover: none) and (not (any-pointer: fine))';
   var PULL = { slop: 10, threshold: 72, hooked: false, g: null, running: false };
   var PULL_EDIT = 'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable]:not([contenteditable="false"])';
-  var PULL_SKIP = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .rail, dialog, [aria-modal="true"], .sheet-backdrop, .mm-backdrop, .ta-layer, .rm-view, .split-handle, .sx-handle, .mm-graph, canvas, [data-no-pull]';
+  var PULL_SKIP = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .rail, dialog, [aria-modal="true"], .sheet-backdrop, .mm-backdrop, .ta-layer, .rm-view, .split-handle, .sx-handle, .mm-graph, canvas';
   /** One pull, from where it started to where the finger is now. Pure. p: { x0, y0, x, y, scrolled (a scroller under the
    *  finger, or the page, was scrolled down when it started), lock ('' undecided, 'pull', 'off'), slop, threshold }.
    *  Returns { lock, dist, ready, hold }: hold is "take this move from the browser" (its overscroll and its own pull),
@@ -12771,7 +12771,7 @@
     return false;
   }
   function pullStill() { try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_e) { return false; } }
-  /** The round arrow: follows the finger and turns (still under Reduce Motion), and turns while the page reads. */
+  /** The round arrow: follows the finger and turns (still under Reduce Motion), and turns after the pull (pullRun). */
   function pullShow(dist, ready, busy) {
     var el = $('pull-ind');
     if (!el) {
@@ -12784,7 +12784,9 @@
     el.classList.toggle('on', dist > 0 || !!busy); el.classList.toggle('ready', !!ready); el.classList.toggle('busy', !!busy);
     el.style.transform = 'translateY(' + y + 'px)' + (busy || still ? '' : ' rotate(' + Math.round(dist * 3) + 'deg)');
   }
-  /** Press the page's own Refresh; the arrow turns at least 600 ms, and while that control stays disabled (8 s at most). */
+  /** Press the page's own Refresh; the arrow turns at least 600 ms, and longer only while that control stays disabled
+   *  (8 s at most). Only Today, Work, Meetings, Speakers and Sessions disable theirs while reading; on the other pages the
+   *  arrow stops at 600 ms whether or not the read has finished: there is no shared "still reading" signal to wait on. */
   function pullRun(btn) {
     var started = Date.now();
     PULL.running = true;

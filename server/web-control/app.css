@@ -262,7 +262,10 @@ select.field {
 /* Anand slides 15 and 16: the header's one line, the date and then what is happening in COS. */
 .today-sum:not(:empty)::before { content: ' \00B7  '; }
 /* Anand slides 18 and 19: the round arrow a pull shows (app.js pullShow), over the top of the page and centred on it, the
-   rail left out. It follows the finger and turns; under Reduce Motion it only appears. It turns while the page reads. */
+   rail left out. It follows the finger and turns; under Reduce Motion it only appears. After the pull it turns for at
+   least 600 ms, and longer only while the page's Refresh stays disabled: Today, Work, Meetings, Speakers and Sessions
+   disable theirs while they read; Threads, Dictation, Memories, Messages and Settings do not, so there it stops at
+   600 ms whether or not the read has finished (app.js pullRun). */
 .pull-ind { position: fixed; z-index: 65; top: calc(var(--safe-top) + 6px); left: calc((100% - var(--rail-w, 0px)) / 2);
   width: 36px; height: 36px; margin-left: -18px; display: grid; place-items: center; border-radius: 50%;
   border: 1px solid var(--panel-border); background: var(--panel); color: var(--sub); box-shadow: 0 2px 8px rgba(43, 33, 26, 0.12);

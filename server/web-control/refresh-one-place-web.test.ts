@@ -180,6 +180,11 @@ describe('the pull, wired (sliced from app.js)', () => {
   it('boot hooks it once; the skip list keeps a pull off the rail, fields, dividers, the graph, dialogs and sheets', () => {
     expect(slice(APP, '  function boot() {', '\n  }\n')).toContain("if (typeof pullHook === 'function') pullHook();")
     for (const s of ['input', 'textarea', '.rail', 'dialog', '[aria-modal="true"]', '.sheet-backdrop', '.ta-layer', '.rm-view', '.split-handle', '.sx-handle', '.mm-graph']) expect(PULL_SRC).toContain(s)
+    // Third review: no hook that nothing sets. Nothing in the web app sets data-no-pull, so the skip list does not name it.
+    expect(PULL_SRC).not.toContain('data-no-pull')
+    // And the arrow's comments say what it does: it waits only on a disabled Refresh (no shared "still reading" signal).
+    expect(APP_CSS).not.toContain('It turns while the page reads.')
+    expect(APP_CSS).toContain('so there it stops at\n   600 ms whether or not the read has finished (app.js pullRun).')
   })
 })
 
