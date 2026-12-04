@@ -69,6 +69,9 @@ const REQUEST = (d: string) => 'Morning brief for Anand. ' + d + ', 07:00 Americ
 const msgNote = (id: string, when: Date, no: number, line = 'Morning brief for Anand. Friday, November 27, 2026, 07:00 A…') =>
   ({ id: 'b:' + id.padEnd(20, '0'), at: iso(when), kind: 'message', line, ref: { type: 'message', no, era: 'E1' } })
 const briefRun = (o: Record<string, unknown>) => ({ id: 'run-' + String(o.globalMsgNum ?? 'x'), day: '2026-11-27', trigger: 'scheduled', attempt: 1, clientJobId: 'c', generation: 1, sessionId: 's', messageEra: 'E1', ...o })
+/** A run's preview exactly as both schedulers cut it (lib/morning-brief-scheduler.ts listRuns, lib/routines-scheduler.ts
+ *  listRuns): whitespace folded, trimmed, the first 120 characters. Pinned to their source below. */
+const serverPreview = (answer: string) => answer.replace(/\s+/g, ' ').trim().slice(0, 120)
 const BRIEF = 'CALENDAR\nNo meetings today.\nFROM RECENT MEETINGS\nNothing decision-grade.\nDUE\nNothing due this week.\nOrder your energy: protect the morning.'
 
 describe('slide 7: the rule that turns an answer into its finding (no model, bounded)', () => {
@@ -161,7 +164,7 @@ describe('slide 7: Messages\' Recent rows (panes/messages.js)', () => {
 
 describe('slide 7: the COS thread', () => {
   const nov27 = local(2026, 11, 27, 7, 0)
-  const done = briefRun({ globalMsgNum: 7, firedAt: iso(nov27), status: 'completed', completedAt: iso(local(2026, 11, 27, 7, 3)), preview: BRIEF.replace(/\s+/g, ' ') })
+  const done = briefRun({ globalMsgNum: 7, firedAt: iso(nov27), status: 'completed', completedAt: iso(local(2026, 11, 27, 7, 3)), preview: serverPreview(BRIEF) })
   const open = async (entries: unknown[], runs: unknown[], extra: Record<string, unknown> = {}) => {
     const h = load({ [HT]: page(entries), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES, [BRIEF_RUNS]: { runs }, [SKILL_RUNS]: { runs: [] }, ...extra })
     h.chat._loadHistory(); await flush()
@@ -199,7 +202,7 @@ describe('slide 7: the COS thread', () => {
   it('a failed run followed by one that worked the same day gets no row of its own, and its note offers no Run it now', async () => {
     const t = new Date(); t.setHours(7, 0, 0, 0)
     const later = new Date(t); later.setHours(9, 0)
-    const runs = [briefRun({ globalMsgNum: 9, day: 'same', firedAt: iso(later), status: 'completed', completedAt: iso(later), preview: 'CALENDAR One meeting.' }),
+    const runs = [briefRun({ globalMsgNum: 9, day: 'same', firedAt: iso(later), status: 'completed', completedAt: iso(later), preview: serverPreview('CALENDAR\nOne meeting.') }),
       briefRun({ globalMsgNum: 8, day: 'same', firedAt: iso(t), status: 'failed' })]
     const h = await open([], runs)
     expect(h.feed.innerHTML).not.toContain('cc-rt')
@@ -246,14 +249,35 @@ describe('slide 7: the COS thread', () => {
     let n = 0
     const running = briefRun({ globalMsgNum: 7, firedAt: iso(new Date(Date.now() - 60000)), status: 'running' })
     const h = load({ [HT]: page([msgNote('k', new Date(Date.now() - 60000), 7)]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES,
-      [BRIEF_RUNS]: () => (++n < 3 ? { runs: [running] } : { runs: [{ ...running, status: 'completed', completedAt: iso(new Date()), preview: 'CALENDAR Two meetings.' }] }), [SKILL_RUNS]: { runs: [] } })
+      [BRIEF_RUNS]: () => (++n < 3 ? { runs: [running] } : { runs: [{ ...running, status: 'completed', completedAt: iso(new Date()), preview: serverPreview('CALENDAR\nTwo meetings.') }] }), [SKILL_RUNS]: { runs: [] } })
     h.RT._shown(true)
     h.chat._loadHistory(); await flush(40)
     expect(n).toBe(3)
     expect(words(h.feed.innerHTML)).toContain('Morning brief Two meetings. Open #7')
   })
+  it('a first line the server cut mid-word ends at the last whole word with an ellipsis', async () => {
+    const answer = 'CALENDAR\nBoard prep with Jeremy at 9:00, then the pricing review with Silas and Niala, then customer calls with the Jewel360 team until late\nDUE\nNothing due.'
+    const preview = serverPreview(answer)
+    expect(preview.length, 'the fixture is what the server sends: 120 characters').toBe(120)
+    expect(preview.endsWith(' the Jewe'), 'and it was cut inside a word').toBe(true)
+    const h = await open([msgNote('m', nov27, 7)], [{ ...done, preview }])
+    const line = /<span class="cc-rt-line">([^<]*)<\/span>/.exec(h.feed.innerHTML)![1]!
+    expect(line).toBe('Board prep with Jeremy at 9:00, then the pricing review with Silas and Niala, then customer calls with the\u2026')
+    // A line that ends before the cut is whole, with no ellipsis.
+    const short = await open([msgNote('n', nov27, 7)], [{ ...done, preview: serverPreview('CALENDAR\nTwo meetings.\nDUE\n' + 'x '.repeat(80)) }])
+    expect(/<span class="cc-rt-line">([^<]*)<\/span>/.exec(short.feed.innerHTML)![1]).toBe('Two meetings.')
+  })
+  it('pin on another module\u2019s constant: both schedulers still cut a preview at 120 characters (RT_PREVIEW_CHARS)', () => {
+    // A source read, on purpose: RT_PREVIEW_CHARS restates the servers' literal, and this fails if either one changes.
+    const cut = "preview: answer.replace(/\\s+/g, ' ').trim().slice(0, 120)"
+    for (const file of ['morning-brief-scheduler.ts', 'routines-scheduler.ts']) {
+      const src = readFileSync(join(HERE, '..', 'lib', file), 'utf8')
+      expect(src.split(cut).length - 1, file).toBe(1)
+    }
+    expect(CHAT).toMatch(/RT_PREVIEW_CHARS = 120\b/)
+  })
   it('the words are escaped', async () => {
-    const h = await open([msgNote('i', nov27, 7)], [{ ...done, preview: 'CALENDAR <img src=x> at nine' }])
+    const h = await open([msgNote('i', nov27, 7)], [{ ...done, preview: serverPreview('CALENDAR\n<img src=x> at nine') }])
     expect(h.feed.innerHTML).not.toContain('<img')
   })
 })
