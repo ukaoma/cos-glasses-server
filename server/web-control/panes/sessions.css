@@ -1180,7 +1180,9 @@ html.sx-frame.kb-up .sx-dock #session-files:has(#session-file-timing:not([hidden
 }
 #section-btn.is-switch .caret { display: inline-block !important; }
 html.short-screen #section-btn.is-switch { cursor: pointer; }
-html.short-screen .sx-start-session { display: none; }
+@media (max-width: 599px) and (pointer: coarse) {
+  html.short-screen .sx-start-session { display: none; }
+}
 .sx-search.sx-sort-in { position: relative; display: flex; align-items: center; }
 .sx-search.sx-sort-in #sessions-q { padding-right: 118px; }
 .sx-search.sx-sort-in #sessions-sort {
@@ -1214,3 +1216,25 @@ html.short-screen .sx-start-session { display: none; }
   .sx-st.run { animation: sx-st-breathe 2s ease-in-out infinite; }
 }
 @keyframes sx-st-breathe { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--run-green) 10%, transparent); } }
+
+/* Reader actions stay with its title while the transcript and reply dock scroll independently.
+   The New session launcher in the title is needed only when the list launcher is offscreen. */
+.sx-head-line .sx-screen-btn, .sx-head-line .sx-reader-start {
+  display: inline-flex; justify-content: center; align-items: center; flex: none;
+  width: 44px; min-height: 44px; padding: 0;
+}
+@media (min-width: 760px) {
+  .sx-split:not(.sx-full) .sx-head-line .sx-reader-start { display: none; }
+}
+/* Keep the saved list width and the composer intact when the session fills the window. */
+html.sx-frame.sx-reader-fullscreen .app-shell { display: flex; flex-direction: column; }
+html.sx-frame.sx-reader-fullscreen :is(.rail, .navbar, .topbar, #sessions-hero, #sessions-views),
+html.sx-reader-fullscreen #sessions-split > :is(.split-list, .sx-handle),
+html.sx-reader-fullscreen #session-reader .sx-full-btn { display: none; }
+html.sx-reader-fullscreen #sessions-split { grid-template-columns: minmax(0, 1fr); }
+html.sx-reader-fullscreen .sx-head-line .sx-reader-start { display: inline-flex; }
+html.sx-frame.sx-reader-fullscreen .main-col { width: 100%; }
+html.sx-frame.sx-reader-fullscreen .workspace {
+  padding-top: max(8px, var(--safe-top)); padding-left: max(var(--gutter), env(safe-area-inset-left));
+  padding-right: max(var(--gutter), env(safe-area-inset-right), var(--safe-right));
+}

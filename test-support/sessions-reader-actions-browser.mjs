@@ -1,0 +1,119 @@
+// Exercise the actual session reader, list, and new-session form against isolated HTTP fixtures.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { extname } from 'node:path';
+const { webkit, chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright/test');
+const origin = 'https://studio.fixture.ts.net';
+const assets = new URL('../server/web-control/', import.meta.url);
+const route = origin + '/control/#/sessions';
+const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml' };
+const sample = { id: 'session-fixture', provider: 'claude', display_label: 'Morning review', recent_turns:
+  Array.from({ length: 50 }, (_, i) => ({ role: 'assistant', text: 'Transcript line ' + i + '. '.repeat(20) })) };
+const detailRoute = route + '/claude/' + sample.id;
+const answers = {
+  '/api/web-session/status': { authenticated: true, serverName: 'Fixture' },
+  '/api/agent-sessions': { sessions: [sample] },
+  ['/api/agent-sessions/claude/' + sample.id]: sample,
+  '/api/agent-sessions/claude/new-fixture': { ...sample, id: 'new-fixture', display_label: 'New fixture session' },
+  '/api/health': { status: 'ok', features: { durableQueryJobs: true, durableQueryJobsProtocol: 1, claude: true } },
+  '/api/models': { options: [] },
+  '/api/message-counter': { era: 'fixture-era' },
+};
+for (const engine of [webkit, chromium]) {
+  const browser = await engine.launch(engine === chromium ? { channel: 'chrome' } : {});
+  try {
+    for (const [width, height, touch, right] of [[1119, 787, true, 84], [951, 539, true, 34], [390, 844, true, 0], [1440, 900, false, 0]]) {
+      const narrow = width < 760;
+      const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, serviceWorkers: 'block',
+        // A Duo keeps reporting its folded screen shape even with an open, much wider PWA viewport.
+        screen: touch && !narrow ? { width: 466, height: 678 } : { width, height } });
+      const submits = [];
+      await context.addInitScript(duo => {
+        Object.defineProperty(navigator, 'standalone', { value: true });
+        if (duo) Object.defineProperty(visualViewport, 'scale', { value: 0.85 });
+      }, touch && !narrow);
+      await context.route('**/*', async r => {
+        const u = new URL(r.request().url());
+        if (u.origin !== origin) return r.abort();
+        if (r.request().resourceType() === 'eventsource') return r.fulfill({ status: 204, contentType: 'text/event-stream' });
+        if (u.pathname === '/api/query-jobs' && r.request().method() === 'POST') {
+          const body = r.request().postDataJSON();
+          submits.push(body);
+          return r.fulfill({ status: 201, json: { job: { ...body, status: 'running', provider: 'claude',
+            cliSessionId: 'new-fixture', providerOwnershipConfirmedAt: new Date().toISOString() } } });
+        }
+        if (u.pathname.startsWith('/api/')) return r.fulfill({ json: answers[u.pathname] || {} });
+        if (!u.pathname.startsWith('/control/')) return r.fulfill({ status: 404 });
+        const name = u.pathname.slice('/control/'.length) || 'index.html';
+        try { return await r.fulfill({ body: await readFile(new URL(name, assets)), contentType: types[extname(name)] }); }
+        catch (e) { if (e.code !== 'ENOENT') throw e; return r.fulfill({ status: 404 }); }
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      await page.goto(detailRoute);
+      await page.locator('#session-input').waitFor();
+      await page.evaluate(right => {
+        document.documentElement.style.setProperty('--safe-right', right + 'px');
+        document.documentElement.style.setProperty('--safe-bottom', '34px');
+      }, right);
+      if (touch && !narrow) assert.ok(await page.locator('html.short-screen').count());
+      const list = page.locator('#sessions-list-col');
+      const hide = page.getByRole('button', { name: 'Hide list', exact: true });
+      const show = page.getByRole('button', { name: 'Show list', exact: true });
+      if (!narrow) {
+        assert.ok(await list.isVisible());
+        assert.ok(await list.getByRole('button', { name: 'Start a session' }).isVisible());
+        await hide.click();
+        assert.equal(await list.isVisible(), false);
+        await show.click();
+        assert.equal(await list.isVisible(), true);
+        await hide.click();
+        // Returning to the list while the full-width preference is set must not leave a dead, mislabeled reader.
+        await page.goto(route);
+        await list.waitFor();
+        assert.equal(await show.isVisible(), false);
+        await page.goto(detailRoute);
+        await show.waitFor();
+        assert.equal(await list.isVisible(), false);
+        await show.click();
+      }
+      const field = page.locator('#session-input');
+      await field.fill('Keep the current draft');
+      await field.blur();
+      const expand = page.getByRole('button', { name: 'Full screen', exact: true });
+      await expand.click();
+      const exit = page.getByRole('button', { name: 'Exit full screen', exact: true });
+      await exit.waitFor();
+      assert.equal(await list.isVisible(), false);
+      assert.equal(await page.locator('.rail').isVisible(), false);
+      const top = (await exit.boundingBox()).y;
+      await page.locator('#session-body').evaluate(el => { el.scrollTop = 0; });
+      await page.locator('#session-body').evaluate(el => { el.scrollTop = el.scrollHeight; });
+      const box = await exit.boundingBox();
+      assert.ok(Math.abs(box.y - top) < 1 && box.width >= 44 && box.height >= 44 && box.x + box.width <= width - right + 1, JSON.stringify(box));
+      assert.ok(await exit.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }));
+      assert.equal(await field.inputValue(), 'Keep the current draft');
+      await page.keyboard.press('Escape');
+      await expand.waitFor();
+      assert.equal(await list.isVisible(), !narrow);
+      if (!narrow) await hide.click();
+      await page.getByRole('button', { name: 'New session', exact: true }).click();
+      const dialog = page.locator('#session-start-dialog');
+      await dialog.waitFor();
+      await dialog.locator('#session-start-prompt').fill('Isolated launch canary');
+      await dialog.locator('#session-start-submit').click();
+      await dialog.waitFor({ state: 'hidden' });
+      assert.equal(submits.length, 1);
+      assert.equal(submits[0].query, 'Isolated launch canary');
+      assert.equal(submits[0].messageEra, 'fixture-era');
+      assert.equal(await field.inputValue(), 'Keep the current draft');
+      await page.getByRole('link', { name: 'Open session' }).click();
+      await page.getByRole('heading', { name: 'New fixture session' }).waitFor();
+      console.log(engine.name(), width, height, 'PASS');
+      await context.close();
+    }
+  } finally { await browser.close(); }
+}

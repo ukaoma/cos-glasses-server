@@ -1340,7 +1340,18 @@
     document.querySelectorAll('.rail-btn,.rail-settings').forEach(function (b) { if (b.getAttribute('data-pane') === railPane) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     var sessionReader = r.pane === 'sessions' && r.args.length === 2 && !isTabRoute(r.args);
     if (state.stream && !sessionReader) { state.stream.close(); state.stream = null; }
-    if (!sessionReader) { readerImagesStop($('session-turns')); clearInterval(state.turnPoll); if (state.reading) clearInterval(state.reading.heldTimer); state.reading = null; }
+    if (!sessionReader) {
+      readerImagesStop($('session-turns'));
+      clearInterval(state.turnPoll);
+      if (state.reading) { clearInterval(state.reading.heldTimer); clearInterval(state.reading.feedTimer); }
+      state.reading = null;
+      document.documentElement.classList.remove('sx-reader-fullscreen');
+      // An index route has no active session. Keeping the previous reader here leaves stale actions beside the list.
+      var oldReader = $('session-reader');
+      if (r.pane === 'sessions' && oldReader && oldReader.querySelector('.sx-reader-head')) {
+        oldReader.innerHTML = '<p class="reader-placeholder">Pick a session to read it and send it a turn.</p>';
+      }
+    }
     if (r.pane !== 'meetings' && state.livePoll) { clearInterval(state.livePoll); state.livePoll = null; }
 
     var reading = r.args.length > 0 && !isTabRoute(r.args);
@@ -5992,12 +6003,19 @@
       if (act === 'check-delivery' && rd) return sxCheckDelivery(rd);
       if (/^dock-/.test(act)) return sxDockClick(act);
       if (act === 'full') { if (SX_SPLIT) SX_SPLIT.toggleFull(); return; }
+      if (act === 'reader-fullscreen' && rd) return sxReaderFullscreen(t);
       if (act === 'retry' && rd) { rd.refusal = null; renderVerdict(rd); return sendSessionTurn(!!rd.retryFork); }
       if (act === 'caution-send' && rd) { rd.cautionAck = true; rd.cautionAsk = false; renderVerdict(rd); if (rd.cautionVia === 'phone') { rd.cautionVia = null; return approveOnPhone(); } return sendSessionTurn(false); }
       if (act === 'caution-cancel' && rd) { rd.cautionAsk = false; rd.cautionVia = null; renderVerdict(rd); return; }
       if (act === 'turnend' && rd) return sendTurnEndChoice(rd, Number(t.getAttribute('data-i')));
       if (act === 'usage-clear') { SX.uTool = 'All tools'; SX.uModel = 'All models'; SX.uToolBefore = null; uSliceChanged(); return paintUsage(); }
       if (act === 'usage-range') return uOpenRange(t, true);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || e.defaultPrevented || !document.documentElement.classList.contains('sx-reader-fullscreen') ||
+          document.querySelector('dialog[open], [aria-modal="true"]:not([hidden]):not(.hidden)')) return;
+      var button = sxPane.querySelector('[data-sx="reader-fullscreen"]');
+      if (button) { sxReaderFullscreen(button); button.focus({ preventScroll: true }); }
     });
     sxPane.addEventListener('keydown', sxDockKey);
     sxPane.addEventListener('pointerdown', sxDockDown);
@@ -6371,9 +6389,22 @@
   }
 
   // Wide layouts: give the reader the whole width, or bring the list back (sxSplitKit). Hidden under 760 px by CSS.
-  function sxFullButton() {
+  function sxListButton() {
     var full = !!(SX_SPLIT && SX_SPLIT.state().full);
     return '<button type="button" class="cx-btn quiet sx-full-btn" data-sx="full" aria-controls="sessions-list-col" aria-pressed="' + full + '">' + (full ? 'Show list' : 'Hide list') + '</button>';
+  }
+  function sxReaderFullscreen(button) {
+    var on = document.documentElement.classList.toggle('sx-reader-fullscreen');
+    var label = on ? 'Exit full screen' : 'Full screen';
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    button.setAttribute('aria-pressed', String(on));
+    button.querySelector('use').setAttribute('href', on ? '#i-collapse' : '#i-expand');
+  }
+  function sxFullButton() {
+    var on = document.documentElement.classList.contains('sx-reader-fullscreen'), label = on ? 'Exit full screen' : 'Full screen';
+    return sxListButton() + '<button type="button" class="cx-btn quiet sx-reader-start" data-sx="start-session" aria-label="New session" title="New session"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>' +
+      '<button type="button" class="cx-btn quiet sx-screen-btn" data-sx="reader-fullscreen" aria-label="' + label + '" title="' + label + '" aria-pressed="' + on + '"><svg class="icon" aria-hidden="true"><use href="' + (on ? '#i-collapse' : '#i-expand') + '"/></svg></button>';
   }
   function openSession(provider, id) {
     var reader = $('session-reader');
@@ -6693,7 +6724,7 @@
   var SX_DOCK_PX = { focus: 68, middle: 126, keep: 48 }, SX_DOCK_DRAG_PX = 6;
   var SX_DOCK = { h: null, drag: null, dragged: false, stopAsk: false, hooked: false };
   var SX_BUBBLE_SVG = '<svg class="sx-dock-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5V15h0.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
-  var SX_EXPAND_SVG = '<svg class="sx-dock-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 4H4v4M16 4h4v4M8 20H4v-4M16 20h4v-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+  var SX_EXPAND_SVG = '<svg class="sx-dock-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h16v16H4zM4 15h16M9 9l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
   var SX_DOCK_WORDS = { focus: 'the thread', middle: 'the thread and the reply box', full: 'every action' };
   function sxDockRead() {
     try { var v = window.localStorage ? window.localStorage.getItem(SX_DOCK_KEY) : null; return SX_DOCK_HEIGHTS.indexOf(v) >= 0 ? v : 'middle'; }
