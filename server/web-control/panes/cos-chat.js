@@ -1707,12 +1707,19 @@
   function clipPlace() {
     var o = CLIP.open; if (!o) return;
     if (!o.btn.isConnected || !o.btn.getClientRects().length) { clipClose(false); return; }
-    var r = o.btn.getBoundingClientRect(), vw = window.innerWidth || 0, vh = window.innerHeight || 0, m = o.menu;
+    // The visible box is the visual viewport where there is one (Codex, WebKit: with the keyboard up it ended at 549 px
+    // while the window said 760, and the menu was placed under the keyboard), else the window.
+    var vv = window.visualViewport, r = o.btn.getBoundingClientRect(), m = o.menu;
+    var vt = vv && vv.height > 0 ? vv.offsetTop || 0 : 0, vl = vv && vv.width > 0 ? vv.offsetLeft || 0 : 0;
+    var vh = vv && vv.height > 0 ? vv.height : window.innerHeight || 0, vw = vv && vv.width > 0 ? vv.width : window.innerWidth || 0;
+    // The clip wholly out of sight (under the keyboard, panned away): the menu closes rather than float without it.
+    if (r.bottom <= vt || r.top >= vt + vh || r.right <= vl || r.left >= vl + vw) { clipClose(false); return; }
     m.style.left = '0px'; m.style.top = '0px';
-    // Where 0,0 lands (a transformed sheet moves a fixed box), then the box's own size.
+    // Where 0,0 lands (a transformed sheet moves a fixed box), then the box's own size. The whole menu stays in sight:
+    // above the clip, else below it, else as low as the visible box allows.
     var at = m.getBoundingClientRect(), w = at.width, h = at.height;
-    var top = r.top - h - 6 >= 8 ? r.top - h - 6 : Math.max(8, Math.min(r.bottom + 6, vh - h - 8));
-    var left = Math.max(8, Math.min(r.left, vw - w - 8));
+    var top = r.top - h - 6 >= vt + 8 ? r.top - h - 6 : Math.max(vt + 8, Math.min(r.bottom + 6, vt + vh - h - 8));
+    var left = Math.max(vl + 8, Math.min(r.left, vl + vw - w - 8));
     m.style.left = Math.round(left - at.left) + 'px'; m.style.top = Math.round(top - at.top) + 'px';
   }
   function clipToggle(btn) {

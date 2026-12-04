@@ -809,3 +809,20 @@ describe('QA review 8: no dead wiring', () => {
     expect(CHAT).not.toMatch(/cmp-i-(?:tune|drop)/)
   })
 })
+
+describe('QA review 5, Codex\'s WebKit check: the menu is placed inside the visual viewport, not the window', () => {
+  const vvOf = (offsetTop: number, height: number) => ({ offsetTop, offsetLeft: 0, height, width: 390, addEventListener() {}, removeEventListener() {} })
+  it('the keyboard leaves 300 to 549 px in sight and the clip is in it: the whole menu is inside the visible box', () => {
+    const a = loadChat(true, { vv: vvOf(300, 249) }), d = clipDom({ top: 420 })
+    a.fire('click', { target: d.btn, detail: 1 })
+    const top = parseFloat(d.menu.style.top), bottom = top + 140
+    expect(d.menu.hidden).toBe(false)
+    expect(top, 'not above the visible top').toBeGreaterThanOrEqual(300)
+    expect(bottom, 'not under the keyboard').toBeLessThanOrEqual(549)
+  })
+  it('the clip is under the keyboard (Attach at 750 px, the visible box ending at 549): the menu closes', () => {
+    const a = loadChat(true, { vv: vvOf(0, 549) }), d = clipDom({ top: 750 })
+    a.fire('click', { target: d.btn, detail: 1 })
+    expect([d.menu.hidden, d.attrs['aria-expanded']]).toEqual([true, 'false'])
+  })
+})
