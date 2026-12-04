@@ -323,10 +323,24 @@
     var efforts = ['<option value="">Default</option>'].concat(EFFORTS.map(function (e) {
       return '<option value="' + e[0] + '"' + (e[0] === C.effort ? ' selected' : '') + '>' + e[1] + '</option>';
     }));
-    return '<label class="cc-model"><span>Model</span><select class="field" data-cos-model aria-label="Model for Ask">' + opts.join('') + '</select></label>' +
-      '<label class="cc-model"><span>Effort</span><select class="field" data-cos-effort aria-label="Effort for Ask">' + efforts.join('') + '</select></label>';
+    // Anand slides 5 and 6: one line under the box, "Claude Sonnet · Default effort", each half the native picker over
+    // its own words (invisible, so a tap opens the phone's own list), so no sheet opens to choose.
+    var picks = pickWords();
+    return '<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="model" aria-hidden="true">' + esc(picks.model) + '</span>' +
+        '<select class="cc-pick-sel" data-cos-model aria-label="Model for Ask">' + opts.join('') + '</select></span>' +
+      '<span class="cc-pick-dot" aria-hidden="true">·</span>' +
+      '<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="effort" aria-hidden="true">' + esc(picks.effort) + '</span>' +
+        '<select class="cc-pick-sel" data-cos-effort aria-label="Effort for Ask">' + efforts.join('') + '</select></span>' +
+      '<svg class="icon cc-pick-chev" aria-hidden="true"><use href="#i-chev"/></svg>';
+  }
+  // The line's words: the model chosen (or the one Default runs, when the Mac says), then the effort.
+  function pickWords() {
+    var m = C.model ? (C.models || []).filter(function (x) { return x.value === C.model; })[0] : null;
+    var e = C.effort ? EFFORTS.filter(function (x) { return x[0] === C.effort; })[0] : null;
+    return { model: m ? m.label : C.model ? C.model : C.defaultLabel || 'Default model', effort: e ? e[1] + ' effort' : 'Default effort' };
   }
   // 7.0.53 focus mode: what the folded line says. "default" for both unset; else each choice, the unset one as default.
+  // Slide 5: the line under the box's name for a pointer's hover.
   function meLabel() {
     var m = C.model ? (C.models || []).filter(function (x) { return x.value === C.model; })[0] : null;
     var e = C.effort ? EFFORTS.filter(function (x) { return x[0] === C.effort; })[0] : null;
@@ -334,17 +348,11 @@
     return 'Model and effort: ' + (m ? m.label : C.model ? C.model : 'default') + ', ' + (e ? e[1].toLowerCase() : 'default');
   }
   function paintMe() {
-    document.querySelectorAll('[data-cos="menus"]').forEach(function (b) {
-      var t = meLabel(); if (b.textContent !== t) b.textContent = t;
-      var form = b.closest && b.closest('[data-cos-form]'), open = !!(form && form.classList.contains('menus-open'));
-      b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    var picks = pickWords();
+    document.querySelectorAll('[data-cos-model-slot]').forEach(function (slot) { if (slot.setAttribute) slot.setAttribute('title', meLabel()); });
+    document.querySelectorAll('[data-cos-pick]').forEach(function (el) {
+      var t = picks[el.getAttribute('data-cos-pick')] || ''; if (el.textContent !== t) el.textContent = t;
     });
-  }
-  // The folded line opens Model and Effort under the box, and closes them again; the choice itself is unchanged.
-  function toggleMenus(t) {
-    var form = t.closest && t.closest('[data-cos-form]'); if (!form) return;
-    form.classList.toggle('menus-open');
-    paintMe();
   }
   function paintModelMenu() {
     document.querySelectorAll('[data-cos-model-slot]').forEach(function (slot) {
@@ -383,17 +391,15 @@
     return '<form class="cc-composer cmp-shell" data-cos-form="' + esc(k.name) + '" autocomplete="off">' +
       '<div class="cc-chips hidden" data-cos-chips></div>' +
       '<textarea class="field cc-input cmp-field" id="' + esc(k.inputId) + '" rows="1" maxlength="2000" placeholder="' + esc(o.placeholder) + '" aria-label="' + esc(o.label) + '"></textarea>' +
-      // 7.0.118: the Sessions reply box, element for element. One row: the clip
-      // (its iOS sheet offers Photo Library, Take Photo or Video and Choose File, so no separate camera), the words, the
-      // tune icon and one round Ask. Drop is not in the row: Anand slide 4 puts Ask | Drop on the line under the box
-      // (lineHtml); Option-Return still drops from a keyboard. Every drop and ask path is unchanged.
+      // Anand slide 5: only the clip (its menu holds the camera, slide 3) and the one round send stay in the box. Ask |
+      // Drop and Model and Effort are the line under it (lineHtml), so the words keep the row; no tune icon and no sheet.
+      // There is no mic: iOS's own keyboard dictation is the one Miles uses (Dec 2 call), and a page cannot start it.
+      // Option-Return still drops from a keyboard. Every drop and ask path is unchanged.
       '<div class="cc-buttons cmp-row">' +
         clipHtml('data-cos-file', { label: 'Attach photos, videos or files' }) +
-        // 7.0.53 focus mode: Model and Effort fold into this one line (shown only in focus; app.css). A tap opens them.
-        (k === CHAT ? '<button type="button" class="link-btn cc-me cmp-icon cmp-i-tune" data-cos="menus" aria-expanded="false">' + esc(meLabel()) + '</button>' : '') +
         '<button type="button" class="cx-btn primary cc-ask cmp-go" data-cos="ask">Ask</button>' + '</div>' +
-      '<div class="cc-foot"><span class="cc-menus" data-cos-model-slot>' + (C.models ? modelMenuHtml() : '') + '</span>' +
-        (hint ? '<span class="cc-hint">' + esc(hint) + '</span>' : '') + '</div>' +
+      // The keyboard help, shown with the reply expanded (composer.css).
+      '<div class="cc-foot">' + (hint ? '<span class="cc-hint">' + esc(hint) + '</span>' : '') + '</div>' +
       '<p class="cc-note hidden" data-cos-note role="status"></p>' +
       '</form>' + (k === CHAT ? lineHtml(drop) : '');
   }
@@ -406,6 +412,8 @@
       (drop ? '<span class="cc-mode" role="group" aria-label="Send as">' +
         '<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="ask" aria-pressed="' + (as === 'ask') + '">Ask</button>' +
         '<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="drop" aria-pressed="' + (as === 'drop') + '" title="A drop never sends anything to anyone.">Drop</button></span>' : '') +
+      // Slide 5: Model and Effort at the line's end, always there (Default until the Mac's list is read).
+      '<span class="cc-picks" data-cos-model-slot title="' + esc(meLabel()) + '">' + modelMenuHtml() + '</span>' +
       '</div>';
   }
   function setSendAs(as) {
@@ -437,7 +445,8 @@
         (threadOn() && !only ? '<p class="cc-thread" data-cos-thread role="status">' + esc(threadLine()) + '</p>' : '') + '</header>' +
       '<div class="cc-feed' + (historyOn() ? ' cc-history' : '') + '" data-cos-feed aria-live="polite"></div>' +
       '<div class="cc-reply-dock"><div class="cc-latest-row"><button type="button" class="link-btn cc-latest" data-cos="latest">Jump to latest</button></div>' +
-      composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Message COS' : 'Ask COS', label: 'Message to COS' }) + '</div>' +
+      // Slide 5: with the clip and send alone in the row the whole hint fits on one line (201 px of 230 at 382 px).
+      composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Ask COS or drop a thought' : 'Ask COS', label: 'Message to COS' }) + '</div>' +
       '</section>';
   }
   function mount(host, visible) {
@@ -3801,7 +3810,6 @@
     if (what === 'send-as') return setSendAs(t.getAttribute('data-as'));
     if (what === 'all') return W.go('messages', ['all']);
     if (what === 'latest') return latest();
-    if (what === 'menus') return toggleMenus(t);
     if (what === 'read-all') return markAllRead();
     if (what === 'new-thread') return newThread();
     if (what === 'hist-full') return loadFull(t.getAttribute('data-id'));

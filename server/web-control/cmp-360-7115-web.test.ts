@@ -32,7 +32,8 @@ describe('one pill row for every composer (panes/composer.css)', () => {
       ['Messages Ask', CHAT, "'<button type=\"button\" class=\"cx-btn primary cc-ask cmp-go\" data-cos=\"ask\">Ask</button>'"],
       // Anand slide 4: Drop is a word on the line under the box (Ask | Drop), no longer behind the tune icon.
       ['Messages Ask | Drop on the line under the box', CHAT, "class=\"cc-mode-btn\" data-cos=\"send-as\" data-as=\"drop\""],
-      ['Messages Model and Effort behind one icon', CHAT, "class=\"link-btn cc-me cmp-icon cmp-i-tune\" data-cos=\"menus\""],
+      // Anand slide 5: Model and Effort on the line under the box, each its own picker, no tune icon.
+      ['Messages Model and Effort on the line under the box', CHAT, "'<select class=\"cc-pick-sel\" data-cos-model aria-label=\"Model for Ask\">'"],
       ['Answer', CHAT, "f.className = 'rr-answer cmp-shell';"],
       ['Steer', CHAT, "'<form class=\"cc-steer cmp-shell\""],
       ['COS prep', CHAT, "'<form class=\"mt-composer cc-prep-form cmp-shell\""],

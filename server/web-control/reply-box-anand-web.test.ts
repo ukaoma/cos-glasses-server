@@ -5,6 +5,8 @@
  *    (Take a photo, Choose a photo, Choose a file).
  *  - slide 4: Ask | Drop in words, on a line under the box (Drop's tray icon read as download, its word only for screen
  *    readers).
+ *  - slide 5: only the clip and send stay in the box (no mic: Miles uses iOS's own dictation, and the base has none);
+ *    Ask | Drop and the model go on the line under it, so "Ask COS or drop a thought" fits on one line at 382 px.
  * The chat runs for real against a small fake DOM (vm), and the clip's menu runs through its own document listeners.
  * A source test cannot see the rendered page: the menu's place on screen and the row's look need a picture check.
  */
@@ -16,7 +18,32 @@ import vm from 'node:vm'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const read = (f: string) => readFileSync(join(HERE, f), 'utf8')
-const CHAT = read('panes/cos-chat.js'), CMP = read('panes/composer.css'), APP = read('app.js')
+const CHAT = read('panes/cos-chat.js'), CMP = read('panes/composer.css'), APP = read('app.js'), APP_CSS = read('app.css')
+const FONT = readFileSync(join(HERE, 'fonts', 'DMSans.ttf'))
+/** A line's advance width in DM Sans (the field's face) at `px`, from the font's own cmap and hmtx (no kerning). */
+function textWidth(text: string, px: number) {
+  const u16 = (o: number) => FONT.readUInt16BE(o), i16 = (o: number) => FONT.readInt16BE(o), u32 = (o: number) => FONT.readUInt32BE(o)
+  const tables: Record<string, number> = {}
+  for (let i = 0; i < u16(4); i++) tables[FONT.toString('latin1', 12 + 16 * i, 16 + 16 * i)] = u32(12 + 16 * i + 8)
+  const upm = u16(tables.head! + 18), metrics = u16(tables.hhea! + 34), cmap = tables.cmap!
+  let sub = -1
+  for (let i = 0; i < u16(cmap + 2); i++) { const at = cmap + u32(cmap + 4 + 8 * i + 4); if (u16(at) === 4) { sub = at; break } }
+  const seg = u16(sub + 6) / 2, ends = sub + 14, starts = ends + 2 * seg + 2, deltas = starts + 2 * seg, offs = deltas + 2 * seg
+  const glyph = (c: number) => {
+    for (let s = 0; s < seg; s++) {
+      if (u16(ends + 2 * s) < c) continue
+      if (u16(starts + 2 * s) > c) return 0
+      const ro = u16(offs + 2 * s)
+      if (!ro) return (c + i16(deltas + 2 * s)) & 0xffff
+      const g = u16(offs + 2 * s + ro + 2 * (c - u16(starts + 2 * s)))
+      return g ? (g + i16(deltas + 2 * s)) & 0xffff : 0
+    }
+    return 0
+  }
+  let w = 0
+  for (const ch of text) w += u16(tables.hmtx! + 4 * Math.min(glyph(ch.codePointAt(0)!), metrics - 1))
+  return w * px / upm
+}
 
 type Listener = (e: any) => void
 function loadChat(coarse: boolean, o: { dropIt?: boolean; dom?: Record<string, any> } = {}) {
@@ -254,5 +281,65 @@ describe('slide 4: Ask | Drop in words, on a line under the box', () => {
     a.fire('focusin', { target: { closest: () => ({ getAttribute: () => 'chat' }) } })
     expect(a.chat._settle()).toBe(false)
     expect(a.scrolls).toEqual([])
+  })
+})
+
+describe('slide 5: only the clip and send stay in the box; Ask | Drop and the model go on the line under it', () => {
+  for (const coarse of [true, false]) {
+    it('the box: the clip, the words and one round send, nothing else (' + (coarse ? 'a phone' : 'a desk') + ')', () => {
+      const { chat } = loadChat(coarse)
+      const { form, row } = chatParts(chat._chatSkeleton())
+      const menu = row.slice(row.indexOf('<span class="cc-clip-menu"'), row.indexOf('</span></span>') + 14)
+      const controls = [...row.replace(menu, '').matchAll(/<(?:button|label)\b[^>]*>/g)].map(m => m[0])
+      expect(controls).toEqual(['<button type="button" class="cx-btn cc-attach" data-clip-open aria-expanded="false" title="Attach photos, videos or files">',
+        '<button type="button" class="cx-btn primary cc-ask cmp-go" data-cos="ask">'])
+      expect(form, 'no tune icon, no Model or Effort, no mic in the box').not.toMatch(/cmp-i-tune|data-cos="menus"|data-cos-model|data-cos-effort|mic/i)
+    })
+  }
+  it('the line: Ask | Drop at its start, then the model and the effort, each a picker over its own words', () => {
+    const { chat } = loadChat(true)
+    chat._state.models = [{ value: 'sonnet', label: 'Claude Sonnet', available: true }]
+    chat._state.model = 'sonnet'
+    const { line } = chatParts(chat._chatSkeleton())
+    expect(line.indexOf('data-cos="send-as"'), 'the switch first').toBeLessThan(line.indexOf('data-cos-model-slot'))
+    expect(line).toContain('<span class="cc-picks" data-cos-model-slot title="Model and effort: Claude Sonnet, default">')
+    expect(line).toContain('<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="model" aria-hidden="true">Claude Sonnet</span><select class="cc-pick-sel" data-cos-model aria-label="Model for Ask">')
+    expect(line).toContain('<span class="cc-pick-dot" aria-hidden="true">·</span>')
+    expect(line).toContain('<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="effort" aria-hidden="true">Default effort</span><select class="cc-pick-sel" data-cos-effort aria-label="Effort for Ask">')
+    expect(line).toContain('<svg class="icon cc-pick-chev" aria-hidden="true"><use href="#i-chev"/></svg>')
+  })
+  it('Model and Effort are on the line before the Mac\'s list is read (Default), and with no Drop on this Mac', () => {
+    const { chat } = loadChat(true, { dropIt: false })
+    expect(chat._state.models).toBeNull()
+    const { line } = chatParts(chat._chatSkeleton())
+    expect(line).not.toContain('data-cos="send-as"')
+    expect(line).toContain('data-cos-pick="model" aria-hidden="true">Default model</span><select class="cc-pick-sel" data-cos-model aria-label="Model for Ask"><option value="">Default</option></select>')
+    expect(line).toContain('<option value="high">High</option>')
+  })
+  it('the hint: "Ask COS or drop a thought" with Drop on this Mac, "Ask COS" without', () => {
+    const ph = (dropIt: boolean) => /id="cos-input" rows="1" maxlength="2000" placeholder="([^"]*)"/.exec(loadChat(true, { dropIt }).chat._chatSkeleton())![1]
+    expect([ph(true), ph(false)]).toEqual(['Ask COS or drop a thought', 'Ask COS'])
+  })
+  it('the whole hint fits on one line in the field at 382 px: the box\'s own padding, two 44 px icons and their gaps', () => {
+    const gutter = Number(/--gutter: (\d+)px;/.exec(APP_CSS)![1])
+    const shell = /:is\(form, div\)\.cmp-shell \{\n\s*display: flex; flex-wrap: wrap; align-items: flex-end; gap: (\d+)px; flex-direction: row; padding: (\d+)px;[^}]*border: (\d+)px solid/.exec(CMP)!
+    const fieldPad = Number(/\.cmp-field \{\n[^}]*padding: 11px (\d+)px;/.exec(CMP)![1])
+    const { chat } = loadChat(true)
+    const { row } = chatParts(chat._chatSkeleton())
+    const menu = row.slice(row.indexOf('<span class="cc-clip-menu"'), row.indexOf('</span></span>') + 14)
+    const icons = (row.replace(menu, '').match(/<button\b/g) || []).length
+    const [gap, pad, border] = [Number(shell[1]), Number(shell[2]), Number(shell[3])]
+    const field = 382 - 2 * gutter - 2 * (pad + border) - icons * 44 - icons * gap
+    const room = field - 2 * fieldPad, words = textWidth('Ask COS or drop a thought', 16)
+    expect(icons).toBe(2)
+    expect(Math.round(words), 'the hint at 16 px').toBe(201)
+    expect(room, 'room in the field for the hint at 382 px').toBeGreaterThanOrEqual(words)
+    expect(field, 'the field keeps its 160 px floor').toBeGreaterThanOrEqual(160)
+  })
+  it('the keyboard help stays in the box\'s foot, shown with the reply expanded; the line\'s pickers are 44 px and 16 px type', () => {
+    expect(CMP).toContain(":is(form, div).cmp-shell.cc-composer:not([data-chat-size='full']) > .cc-foot { display: none; }")
+    expect(CMP).toContain('.cc-pick { position: relative; display: inline-flex; align-items: center; min-width: 0; min-height: 44px; }')
+    expect(CMP).toMatch(/\.cc-pick-sel \{ position: absolute; inset: 0;[^}]*opacity: 0; font-size: 16px;/)
+    expect(CMP).toContain(':is(form, div).cmp-shell.cc-composer > .cmp-field { min-width: min(160px, calc(100% - 92px));')
   })
 })

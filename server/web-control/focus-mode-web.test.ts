@@ -158,7 +158,7 @@ describe('focus mode: other panes and the fold', () => {
 // ── the chat's side: the folded line and the hold ─────────────────────────────────────────────────────────────────
 function chat(o: { models?: Array<{ value: string; label: string; available: boolean }>; model?: string; effort?: string } = {}) {
   const els: Record<string, any> = {}
-  const document: any = { addEventListener: () => {}, querySelectorAll: (s: string) => (s === '[data-cos="menus"]' ? (els.me ? [els.me] : []) : []), getElementById: () => null, activeElement: null, body: { scrollHeight: 0 }, scrollingElement: {}, createElement: () => ({ setAttribute() {}, classList: { add() {} } }) }
+  const document: any = { addEventListener: () => {}, querySelectorAll: (s: string) => (s === '[data-cos-model-slot]' ? (els.slot ? [els.slot] : []) : s === '[data-cos-pick]' ? (els.picks || []) : []), getElementById: () => null, activeElement: null, body: { scrollHeight: 0 }, scrollingElement: {}, createElement: () => ({ setAttribute() {}, classList: { add() {} } }) }
   const W: Record<string, unknown> = { $: () => null, esc: (s: unknown) => String(s), toast: () => {}, autoGrow: () => {}, md: (s: unknown) => String(s), skeletonRows: () => '',
     toDate: (s: string) => new Date(s), readStore: () => ({}), writeStore: () => {}, parseRoute: () => ({ pane: 'messages', args: ['cos'] }), go: () => {}, api: () => Promise.resolve({}) }
   const window = { COSWeb: W, matchMedia: () => ({ matches: false, addEventListener: () => {} }), scrollTo: () => {}, scrollBy: () => {}, localStorage: { getItem: () => null, setItem: () => {} } }
@@ -167,37 +167,35 @@ function chat(o: { models?: Array<{ value: string; label: string; available: boo
   Object.assign(c._state, { models: o.models ?? null, model: o.model ?? '', effort: o.effort ?? '' })
   return { c, document, els }
 }
-describe('the composer in focus: Model and Effort folded into one line', () => {
-  it('the line is in the chat composer only, after the clip and before Ask, and says what is chosen', () => {
+describe('Model and Effort: one line under the box (Anand slide 5; the 7.0.53 folded line, now at every size)', () => {
+  it('the line is the chat composer\'s only, after the box, and says what is chosen; no tune icon in the row', () => {
     const src = CHAT.slice(CHAT.indexOf('  function composerHtml(k, o) {'), CHAT.indexOf('  function hydrate(k) {'))
-    // 7.0.115: the same control, now the pill row's small tune icon (its words stay its name).
-    expect(src).toContain("(k === CHAT ? '<button type=\"button\" class=\"link-btn cc-me cmp-icon cmp-i-tune\" data-cos=\"menus\" aria-expanded=\"false\">' + esc(meLabel()) + '</button>' : '')")
-    expect(src.indexOf("clipHtml('data-cos-file')")).toBeLessThan(src.indexOf('cc-me'))
-    expect(src.indexOf('cc-me')).toBeLessThan(src.indexOf('cc-ask'))
-    const me = (o: Parameters<typeof chat>[0]) => {
-      const h = chat(o); const b = { textContent: '', attrs: {} as Record<string, string>, setAttribute(k: string, v: string) { this.attrs[k] = v }, closest: () => null }
-      h.els.me = b; h.c._syncMenus(); return b.textContent
+    expect(src, 'no tune icon (slide 5)').not.toContain('cc-me')
+    expect(src).toContain("'</form>' + (k === CHAT ? lineHtml(drop) : '');")
+    expect(src).toContain("'<span class=\"cc-picks\" data-cos-model-slot title=\"' + esc(meLabel()) + '\">' + modelMenuHtml() + '</span>'")
+    const line = (o: Parameters<typeof chat>[0]) => {
+      const h = chat(o)
+      const slot = { attrs: {} as Record<string, string>, setAttribute(k: string, v: string) { this.attrs[k] = v } }
+      const pick = (which: string) => ({ textContent: '', getAttribute: (k: string) => (k === 'data-cos-pick' ? which : null) })
+      const picks = [pick('model'), pick('effort')]
+      h.els.slot = slot; h.els.picks = picks
+      h.c._syncMenus()
+      return [slot.attrs.title, picks.map(p => p.textContent).join(' · ')]
     }
     const models = [{ value: 'opus', label: 'Opus 5.5', available: true }]
-    expect(me({ models })).toBe('Model and effort: default')
-    expect(me({ models, model: 'opus' })).toBe('Model and effort: Opus 5.5, default')
-    expect(me({ models, effort: 'xhigh' })).toBe('Model and effort: default, extra high')
-    expect(me({ models, model: 'opus', effort: 'max' })).toBe('Model and effort: Opus 5.5, max')
+    expect(line({ models })).toEqual(['Model and effort: default', 'Default model · Default effort'])
+    expect(line({ models, model: 'opus' })).toEqual(['Model and effort: Opus 5.5, default', 'Opus 5.5 · Default effort'])
+    expect(line({ models, effort: 'xhigh' })).toEqual(['Model and effort: default, extra high', 'Default model · Extra high effort'])
+    expect(line({ models, model: 'opus', effort: 'max' })).toEqual(['Model and effort: Opus 5.5, max', 'Opus 5.5 · Max effort'])
     // A model the list no longer has still says what is set, never "default".
-    expect(me({ models: [], model: 'gone-model' })).toBe('Model and effort: gone-model, default')
+    expect(line({ models: [], model: 'gone-model' })).toEqual(['Model and effort: gone-model, default', 'gone-model · Default effort'])
   })
-  it('a tap opens Model and Effort under the box and closes them again; the choice itself is unchanged', () => {
+  it('a choice on the line is the choice (no sheet to open first): the select\'s change sets it, as before', () => {
     const h = chat()
-    const form = { cls: new Set<string>(), classList: { toggle(c: string) { if (form.cls.has(c)) form.cls.delete(c); else form.cls.add(c) }, contains(c: string) { return form.cls.has(c) } } }
-    const b = { textContent: '', attrs: {} as Record<string, string>, setAttribute(k: string, v: string) { this.attrs[k] = v }, closest: () => form, getAttribute: (k: string) => (k === 'data-cos' ? 'menus' : null), tagName: 'BUTTON' }
-    h.els.me = b
-    h.c.onClick(b)
-    expect(form.cls.has('menus-open')).toBe(true)
-    expect(b.attrs['aria-expanded']).toBe('true')
-    h.c.onClick(b)
-    expect(form.cls.has('menus-open')).toBe(false)
-    expect(b.attrs['aria-expanded']).toBe('false')
-    expect(h.c._state.model).toBe('')
+    h.c.onChange({ target: { value: 'sonnet', hasAttribute: (a: string) => a === 'data-cos-model' } })
+    h.c.onChange({ target: { value: 'high', hasAttribute: (a: string) => a === 'data-cos-effort' } })
+    expect([h.c._state.model, h.c._state.effort]).toEqual(['sonnet', 'high'])
+    expect(CHAT, 'the tune icon\'s open and close are gone').not.toContain('menus-open')
   })
 })
 

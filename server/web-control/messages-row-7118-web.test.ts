@@ -54,7 +54,7 @@ function parts(html: string) {
 
 describe('7.0.118: the Messages composer is one row, as Sessions', () => {
   for (const coarse of [true, false]) {
-    it('the row is clip, words, tune and Ask, with no camera and no Drop in it (' + (coarse ? 'a phone' : 'a desk') + ')', () => {
+    it('the row is clip, words and Ask, with no camera, no tune and no Drop in it (' + (coarse ? 'a phone' : 'a desk') + ')', () => {
       const { chat } = loadChat(coarse)
       const { form, row } = parts(chat._chatSkeleton())
       expect(form, 'the composer is drawn').toContain('<textarea class="field cc-input cmp-field" id="cos-input"')
@@ -64,12 +64,13 @@ describe('7.0.118: the Messages composer is one row, as Sessions', () => {
       expect(row.match(/class="cx-btn cc-attach"/g) || [], 'one clip').toHaveLength(1)
       expect(row).toContain('aria-label="Attach photos, videos or files"')
       expect(row, 'the clip takes photos and videos from the iOS sheet').toMatch(/accept="image\/\*,[^"]*video\/quicktime,\.mov"/)
-      expect(row).toContain('data-cos="menus"')
+      // Anand slide 5: only the clip and send stay in the box; Model and Effort are on the line under it.
+      expect(row).not.toContain('data-cos="menus"')
       expect(row).toContain('data-cos="ask"')
       expect(row, 'Drop takes no slot in the row').not.toContain('data-cos="drop"')
       // Slide 3: the clip's menu items are labels inside it (three on a phone, two on a desk), not controls in the row.
       const menu = row.slice(row.indexOf('<span class="cc-clip-menu"'), row.indexOf('</span></span>') + 14)
-      expect(row.replace(menu, '').match(/<(?:button|label)\b/g) || [], 'three controls beside the words').toHaveLength(3)
+      expect(row.replace(menu, '').match(/<(?:button|label)\b/g) || [], 'two controls beside the words (slide 5)').toHaveLength(2)
     })
   }
   it('Drop is a word on the line under the box (Anand slide 4), once, and its line says a drop never sends', () => {
@@ -79,8 +80,8 @@ describe('7.0.118: the Messages composer is one row, as Sessions', () => {
     expect(foot).not.toContain('Drop it instead')
     expect(html.match(/data-as="drop"/g) || []).toHaveLength(1)
     expect(html).toContain('data-as="drop" aria-pressed="false" title="A drop never sends anything to anyone.">Drop</button>')
-    // The sheet the tune icon opens is this foot (composer.css hides it until menus-open).
-    expect(CMP).toContain(':is(form, div).cmp-shell.cc-composer:not(.menus-open) > .cc-foot { display: none; }')
+    // Slide 5: no tune icon and no sheet; the foot holds only the keyboard help, shown with the reply expanded.
+    expect(CMP).toContain(":is(form, div).cmp-shell.cc-composer:not([data-chat-size='full']) > .cc-foot { display: none; }")
   })
   it('Drop drops, by its tap and by Option-Return, and Return still asks', async () => {
     const a = loadChat(true)
@@ -100,11 +101,12 @@ describe('7.0.118: the Messages composer is one row, as Sessions', () => {
   it('the placeholder is short enough for one line in the folded row', () => {
     const { chat } = loadChat(true)
     const ph = /id="cos-input" rows="1" maxlength="2000" placeholder="([^"]*)"/.exec(chat._chatSkeleton())![1]
-    expect(ph).toBe('Message COS')
+    // Anand slide 5: with the clip and send alone in the row, the whole hint fits (201 px of 230 at 382 px).
+    expect(ph).toBe('Ask COS or drop a thought')
     expect(ph).not.toMatch(/[—→]/)
   })
-  it('the row cannot wrap: beside three 44 px icons the words give way below 160 px, and one line is the icons\' height', () => {
-    expect(CMP).toContain(':is(form, div).cmp-shell.cc-composer > .cmp-field { min-width: min(160px, calc(100% - 138px)); padding-block: calc((44px - 1.4em) / 2); }')
+  it('the row cannot wrap: beside two 44 px icons (slide 5) the words give way below 160 px, and one line is the icons\' height', () => {
+    expect(CMP).toContain(':is(form, div).cmp-shell.cc-composer > .cmp-field { min-width: min(160px, calc(100% - 92px)); padding-block: calc((44px - 1.4em) / 2); }')
     expect(CMP).toContain(':is(form, div).cmp-shell.cc-composer > .cc-foot { order: 5; padding: 4px 6px 2px; flex-wrap: wrap; }')
   })
 })
