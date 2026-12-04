@@ -2859,7 +2859,7 @@
   }
   // Keep the same plain text for Ask and for older cached briefs. Only the visual
   // reading order changes. Quoted titles, version numbers and clock times stay intact.
-  function storyMarkup(text, when) {
+  function briefSentences(text) {
     var sentences = typeof Intl.Segmenter === 'function'
       ? Array.from(new Intl.Segmenter('en', { granularity: 'sentence' }).segment(text), function (s) { return s.segment; })
       : text.match(/[\s\S]+?(?:[.!?]+[”’"')]*(?=\s|$)|$)/g) || [text];
@@ -2874,6 +2874,9 @@
         parts[parts.length - 1] += ' ' + part;
       } else parts.push(part);
     });
+    return parts;
+  }
+  function storyMarkup(parts, when) {
     function emphasis(line) {
       // Emphasise a time, deadline or counted item in place, escaping every text fragment.
       var facts = /\b(?:\d{1,2}:\d{2}(?:\s?[ap]\.?m)?|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|tomorrow|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2}\b|(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:sessions?|agents?|replies|items?|hours?|minutes?|days?|things?|tests?|meetings?|cards?)\b|\d+(?:\.\d+)?%)/gi;
@@ -2885,23 +2888,25 @@
       });
       return out + esc(line.slice(end));
     }
-    var lead = '<p class="story-lead">' + emphasis(parts.shift() || '') + '</p>';
-    var list = parts.length ? '<ul class="story-points">' + parts.map(function (part) {
+    var lead = '<p class="story-lead">' + emphasis(parts[0] || '') + '</p>';
+    var list = parts.length > 1 ? '<ul class="story-points">' + parts.slice(1).map(function (part) {
       return '<li>' + emphasis(part) + '</li>';
     }).join('') + '</ul>' : '';
-    return lead + list + '<span class="story-when">' + esc(when) + '</span>';
+    return lead + list + (when ? '<span class="story-when">' + esc(when) + '</span>' : '');
   }
   // T1 spec 3: Today repaints on every session move; the same words are not written again (no reflow, no aria-live
   // re-announcement). Only the age line under a summary moves on.
   function storyWrite(el, kind, text, when) {
-    if (BRIEF.shownEl !== el || BRIEF.shownKind !== kind || BRIEF.shownText !== text) {
-      if (kind === 'brief') el.innerHTML = storyMarkup(text, when);
+    var contentKey = kind === 'counts' ? JSON.stringify(text) : text;
+    if (BRIEF.shownEl !== el || BRIEF.shownKind !== kind || BRIEF.shownText !== contentKey) {
+      if (kind === 'brief') el.innerHTML = storyMarkup(briefSentences(text), when);
+      else if (kind === 'counts') el.innerHTML = storyMarkup(text);
       else el.textContent = text;
-      BRIEF.shownEl = el; BRIEF.shownKind = kind; BRIEF.shownText = text;
+      BRIEF.shownEl = el; BRIEF.shownKind = kind; BRIEF.shownText = contentKey;
     } else if (kind === 'brief') {
       var w = typeof document !== 'undefined' && document.querySelector ? document.querySelector('#today-story .story-when') : null;
       if (w) { if (w.textContent !== when) w.textContent = when; }
-      else el.innerHTML = storyMarkup(text, when);
+      else el.innerHTML = storyMarkup(briefSentences(text), when);
     }
     var action = $('today-brief-action');
     if (action) {
@@ -2949,7 +2954,7 @@
     var askBox = typeof paintTodayAsk === 'function' ? paintTodayAsk : function () {};
     // The harnesses that run this block alone have no storyWrite either: a plain write there.
     var write = typeof storyWrite === 'function' ? storyWrite : function (e, kind, text, when) {
-      if (kind === 'brief') e.innerHTML = esc(text) + '<span class="story-when">' + esc(when) + '</span>'; else e.textContent = text;
+      if (kind === 'brief') e.innerHTML = esc(text) + '<span class="story-when">' + esc(when) + '</span>'; else e.textContent = kind === 'counts' ? text.join(' ') : text;
     };
     // 7.0.33 A6 (Anand round 2, slide 20): what the sentence says, Needs you and Running do not say again. TODAY.storySaid
     // is the list of failures this sentence named ('offline' when it says the Mac is not answering); renderNeeds reads it.
@@ -2969,10 +2974,11 @@
     else if (m.now.length > 0) first = countWord(m.now.length) + ' ' + plural(m.now.length, 'thing needs', 'things need') + ' you' + (m.settled ? '' : ' so far');
     else if (m.later.length > 0) first = countWord(m.later.length) + ' ' + plural(m.later.length, 'thing', 'things') + ' can wait until tomorrow' + (m.settled ? '' : ' so far');
     else if (m.settled) first = 'Nothing is waiting on you';
+    var facts = first ? [first + '.'] : [];
     var next = TODAY.welcome && TODAY.welcome.nextEvent, nd = next && toDate(next.time);
     if (nd && next.title && (nd.getTime() - Date.now()) < 18 * 3600000 && nd.getTime() > Date.now() - 600000) {
       var dw = dayWord(nd), words = next.title + ' is at ' + clock(nd) + (dw === 'today' ? '' : ' ' + dw);
-      first = first ? first + ', and ' + words : words.charAt(0).toUpperCase() + words.slice(1);
+      facts.push(words + '.');
     }
     var working = TODAY.working.length, open = TODAY.open.length, second;
     var unread = TODAY.sessionsState === 'failed';
@@ -2981,16 +2987,22 @@
     else if (working > 0) second = countWord(working) + ' ' + plural(working, 'agent is', 'agents are') + ' working' + (open > 0 ? ', with ' + countWord(open, true) + ' more ' + plural(open, 'session', 'sessions') + ' open' : '');
     else if (open > 0) second = countWord(open) + ' ' + plural(open, 'session is', 'sessions are') + ' open and quiet';
     else second = 'No agents are running';
-    if (TODAY.recording) second += (unread || working > 0 || open > 0 ? ', and ' : '. ') + 'COS is recording a meeting';
-    var out = (first ? first + '. ' : '') + second + '.';
-    // 7.0.33 A6: more than two sources unread is the Mac not answering, said once, here (it was Needs you's row).
-    if (m.failed.length > 2) { said(m.failed.slice()); write(el, 'counts', (first ? first + '. ' : '') + 'Your Mac is not answering, so this may not be everything.'); return; }
+    // When most sources failed, report that once instead of presenting incomplete session counts.
+    if (m.failed.length > 2) {
+      facts.push('Your Mac is not answering, so this may not be everything.');
+      said(m.failed.slice()); write(el, 'counts', facts); return;
+    }
+    facts.push(second + '.');
+    if (TODAY.recording) facts.push('COS is recording a meeting.');
     var others = m.failed.filter(function (n) { return n !== 'sessions'; }), named = unread ? ['sessions'] : [];
-    if (!m.settled && !m.now.length && !m.later.length && (unread ? others : m.failed).length) named = named.concat(unread ? others : m.failed);
+    if (!m.settled && !m.now.length && !m.later.length) {
+      var missing = unread ? others : m.failed;
+      named = named.concat(missing);
+      if (missing.length) facts.push('Couldn’t read ' + listWords(missing) + ', so this may not be everything.');
+      else facts.push(unread ? 'This may not be everything that needs you.' : 'Still reading what needs you.');
+    } else if (unread) facts.push('This may not be everything that needs you.');
     said(named);
-    if (!m.settled && !m.now.length && !m.later.length) out += (unread ? others : m.failed).length ? ' Couldn\u2019t read ' + listWords(unread ? others : m.failed) + ', so this may not be everything.' : unread ? ' This may not be everything that needs you.' : ' Still reading what needs you.';
-    else if (unread) out += ' This may not be everything that needs you.';
-    write(el, 'counts', out);
+    write(el, 'counts', facts);
   }
   function listWords(names) { return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]; }
   // The shared row status uses existing observations. Tool labels are deliberately

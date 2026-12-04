@@ -67,7 +67,7 @@ describe('the Today summary on the web', () => {
   it('paints the counts line at once, asks with what Today read, then swaps in the summary with a quiet age line', async () => {
     const s = story({ sessions: [WAITING, WORKING], answer: () => FRESH })
     s.render()
-    expect(s.els['today-story']!.textContent, 'the counts line first, never a blank').toBe('One session is waiting on you. One agent is working, with one more session open.')
+    expect(s.els['today-story']!.innerHTML, 'the observed counts arrive before the brief').toBe('<p class="story-lead"><strong>One session</strong> is waiting on you.</p><ul class="story-points"><li><strong>One agent</strong> is working, with one more session open.</li></ul>')
     expect(s.posts).toHaveLength(1)
     const body = s.posts[0].body
     expect(s.posts[0]).toMatchObject({ path: '/api/today/brief', method: 'POST' })
@@ -98,6 +98,11 @@ describe('the Today summary on the web', () => {
     expect(s.els['today-story']!.innerHTML).toContain('<p class="story-lead">Your calendar is clear.</p>')
     expect(s.els['today-story']!.innerHTML).not.toContain('<ul')
   })
+  it('shows a single observed failure as a lead without an empty list or generated-brief metadata', () => {
+    const s = story({ failed: ['Work', 'voices', 'memories'], settled: false })
+    s.render()
+    expect(s.els['today-story']!.innerHTML).toBe('<p class="story-lead">Your Mac is not answering, so this may not be everything.</p>')
+  })
   it('a stale one says things moved once it is five minutes old, never on a summary from just now', async () => {
     const old = story({ sessions: [WORKING], answer: () => ({ ...FRESH, state: 'stale' }) })
     old.render(); await old.flush()
@@ -127,8 +132,8 @@ describe('the Today summary on the web', () => {
   it('off, failed or empty keeps today’s counts line exactly; off is asked again only after five minutes', async () => {
     const s = story({ sessions: [WORKING] })
     s.render(); await s.flush()
-    expect(s.els['today-story']!.textContent).toBe('Nothing is waiting on you. One agent is working.')
-    expect(s.els['today-story']!.innerHTML).toBe('')
+    const counts = '<p class="story-lead">Nothing is waiting on you.</p><ul class="story-points"><li><strong>One agent</strong> is working.</li></ul>'
+    expect(s.els['today-story']!.innerHTML).toBe(counts)
     s.render(); await s.flush()
     expect(s.posts).toHaveLength(1)
     s.clock.t += 5 * 60000
@@ -137,7 +142,7 @@ describe('the Today summary on the web', () => {
     for (const answer of [() => ({ state: 'failed', text: '', reason: 'paused' }), () => new Error('offline'), () => ({ state: 'fresh', text: '' })]) {
       const f = story({ sessions: [WORKING], answer })
       f.render(); await f.flush()
-      expect(f.els['today-story']!.textContent).toBe('Nothing is waiting on you. One agent is working.')
+      expect(f.els['today-story']!.innerHTML).toBe(counts)
     }
   })
   it('T1 spec 0 (was: never over an unread list): a failed session read keeps today’s summary, and its age line says what could not be read', async () => {

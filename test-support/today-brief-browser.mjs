@@ -21,12 +21,13 @@ const fixtures = {
 const output = process.env.QA_OUTPUT;
 if (output) await mkdir(output, {recursive: true});
 async function run(browser, name, width, height, touch) {
-  const ctx = await browser.newContext({viewport: {width,height}, screen: {width,height}, hasTouch: touch, isMobile: touch, serviceWorkers: 'block'});
+  const ctx = await browser.newContext({viewport: {width,height}, screen: {width,height}, hasTouch: touch, isMobile: touch, serviceWorkers: 'block', timezoneId: 'America/Chicago', locale: 'en-US'});
   try {
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', err => errors.push(err.message));
     let brief = {text: summary, at: new Date(Date.now()-360000).toISOString(), state: 'stale'};
+    const responses = {...fixtures};
     let briefReads = 0;
     let forcedReads = 0;
     const reason = !touch ? 'daily_cap' : width < 600 ? 'maintenance' : '';
@@ -44,7 +45,7 @@ async function run(browser, name, width, height, touch) {
         }
         return route.fulfill({json: brief});
       }
-      if (u.pathname.startsWith('/api/')) return route.fulfill({json: fixtures[u.pathname] || {}});
+      if (u.pathname.startsWith('/api/')) return route.fulfill({json: responses[u.pathname] || {}});
       if (!u.pathname.startsWith('/control/')) return route.fulfill({status: 404});
       const file = path.resolve(assets, u.pathname.slice(9) || 'index.html');
       if (!file.startsWith(assets)) return route.fulfill({status: 404});
@@ -115,10 +116,27 @@ async function run(browser, name, width, height, touch) {
     await page.reload();
     await expect(story.locator('p')).toHaveText(brief.text);
     await expect(story.locator('ul')).toHaveCount(0);
+    // Fixed local quiet hours, two deferred items and a calendar title with literal markup.
+    await page.clock.setFixedTime(new Date('2026-12-04T09:00:00Z'));
     brief = {text:'',state:'off'};
+    responses['/api/voice/held-groups'] = {groups:[{}]};
+    responses['/api/web-bridge/memories'] = {details:{learningToReview:1}};
+    responses['/api/welcome-context'] = {nextEvent:{time:'2026-12-04T12:45:00Z',title:'Dr. Lee v2.4 <review>'}};
+    responses['/api/agent-sessions'] = {sessions:[
+      {session_id:'aaaaaaaa-1111-4111-8111-111111111111',provider:'codex',running:true,running_active:true},
+      {session_id:'bbbbbbbb-2222-4222-8222-222222222222',provider:'codex',running:true,running_active:false}
+    ]};
     await page.reload();
-    await expect(story).toContainText('No agents are running');
-    await expect(story.locator('ul')).toHaveCount(0);
+    await expect(story).toContainText('Two things can wait until tomorrow');
+    await expect(story.locator('.story-lead')).toHaveText('Two things can wait until tomorrow.');
+    await expect(story.getByRole('listitem')).toHaveText([
+      'Dr. Lee v2.4 <review> is at 6:45 AM.',
+      'One agent is working, with one more session open.'
+    ]);
+    await expect(story.locator('review,.story-when')).toHaveCount(0);
+    await expect(page.locator('#today-ask')).toBeHidden();
+    await expect(page.locator('#today-brief-action')).toBeHidden();
+    if (output) await page.screenshot({path:path.join(output,name+'-counts.png')});
     assert(briefReads>=4);
     assert.deepEqual(errors,[]);
     console.log(name,width,height,'pass');
