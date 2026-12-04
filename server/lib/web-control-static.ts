@@ -138,7 +138,13 @@ export function buildWebAssetTable(dir: string, mount = '/control', source?: Rea
       if (!pick(ext)) continue
       const raw = read(f.file)
       if (!raw) continue
-      const body = REWRITTEN.has(ext) ? Buffer.from(rewriteReferences(raw.toString('utf8'), mount, hashes), 'utf8') : raw
+      let body = raw
+      if (REWRITTEN.has(ext)) {
+        let text = raw.toString('utf8')
+        // Settings compares this revision with the loaded page even when only its markup changed.
+        if (f.urlPath === '/index.html') text = text.replace('__COS_DOCUMENT_REVISION__', sha(raw))
+        body = Buffer.from(rewriteReferences(text, mount, hashes), 'utf8')
+      }
       add(f.urlPath, ext, body)
     }
   }
