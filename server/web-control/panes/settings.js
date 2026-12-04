@@ -432,6 +432,48 @@
       if (done) done(true);
     }, function (err) { say((err && err.message) || 'That folder was not saved.', true); if (done) done(false); });
   }
+  // Anand slide 9 (2026-12-04): each AI the server can run says what is wrong and what to do, once, in plain words,
+  // never the server's own status text ("unresolved (not_found)"). From /api/health (lib/health-static-probes.ts):
+  // a version when the command line answered; 'available' when it answered without one; "unresolved (<why>)" when it is
+  // not on this Mac (not_found), a path set for it does not run (env_override_unusable) or the server does not know it
+  // (unknown_provider); 'error' when it did not answer. Cursor adds "<version> (models unresolved)". Ollama sends its
+  // model when it is ready (features.ollama), else why not. An AI is set up in COS Control on the Mac (Your AI apps,
+  // under AI and accounts); this page has no way to do that, so the line names the place and draws no button.
+  var AI_SET_UP = 'Set it up in COS Control on your Mac, under AI and accounts.';
+  var AI_RESTART = 'then restart COS from the COS Control menu.';
+  var AIS = [{ key: 'claude', name: 'Claude Code' }, { key: 'codex', name: 'Codex' }, { key: 'cursor', name: 'Cursor', cli: 'Cursor Agent' }, { key: 'ollama', name: 'Ollama' }];
+  function aiVersion(raw) { var m = /\d+(?:\.\d+)+(?:[-+][0-9A-Za-z.-]+)?/.exec(raw); return m ? m[0] : ''; }
+  /** One AI's row: { value } when it is ready, { line } when something is wrong. Null when the server sent nothing. */
+  function aiStatus(ai, raw, ready) {
+    if (typeof raw !== 'string' || !raw.trim()) return null;
+    var s = raw.trim(), n = ai.cli || ai.name, why = /^unresolved \(([a-z_]+)\)$/.exec(s);
+    if (ai.key === 'ollama') {
+      if (ready === true || (ready == null && /^[\w.-]+:[\w.-]+$/.test(s))) return { value: s === 'available' ? 'Ready' : s.length <= 40 ? s : 'Ready' };
+      if (s === 'unprobed') return { line: 'COS has not checked Ollama yet. Refresh in a minute.' };
+      if (s === 'no models pulled') return { line: 'Ollama is running with no model. Download one in the Ollama app on your Mac.' };
+      if (/^ollama \/api\/tags HTTP \d+$/.test(s)) return { line: 'Ollama answered with an error. Restart the Ollama app on your Mac.' };
+      if (s === 'ollama probe timed out') return { line: 'Ollama did not answer in time. Restart the Ollama app on your Mac.' };
+      if (/^COS_OLLAMA_HOST\b/.test(s)) return { line: 'The Ollama address set for COS on your Mac is not allowed: it has to be this Mac. Fix it, ' + AI_RESTART };
+      return { line: 'Optional. Ollama is not running on this Mac. Open the Ollama app to use it.' };
+    }
+    if (why && why[1] === 'not_found') return { line: n + ' isn’t installed on this Mac. ' + AI_SET_UP };
+    if (why && why[1] === 'env_override_unusable') return { line: 'The ' + n + ' path set for COS on your Mac does not run. Fix or remove it, ' + AI_RESTART };
+    if (why && why[1] === 'unknown_provider') return { line: 'This COS server does not know how to run ' + n + '. Update COS from COS Control on your Mac.' };
+    if (why) return { line: 'COS could not find ' + n + ' on this Mac. ' + AI_SET_UP };
+    if (s === 'error') return { line: ai.key === 'cursor' ? 'COS could not find or start ' + n + ' on this Mac. ' + AI_SET_UP
+      : n + ' is on this Mac but did not answer when COS checked. If this stays, update it in COS Control on your Mac, under AI and accounts.' };
+    if (/\(models unresolved\)$/.test(s)) return { line: n + ' is installed, but COS could not read its models. Sign in to Cursor in COS Control on your Mac, under AI and accounts.' };
+    if (s === 'available') return { value: 'Installed' };
+    var v = aiVersion(s);
+    return v ? { value: v } : { line: 'COS could not read the status of ' + n + '. Refresh, or check it in COS Control on your Mac, under AI and accounts.' };
+  }
+  function aiRows(h) {
+    var f = h && h.features && typeof h.features === 'object' ? h.features : {};
+    return AIS.map(function (ai) {
+      var st = aiStatus(ai, h[ai.key], typeof f[ai.key] === 'boolean' ? f[ai.key] : null);
+      return !st ? '' : st.line ? row(ai.name, st.line, '') : row(ai.name, '', value(st.value));
+    }).join('');
+  }
   function categoryBody(cat) {
     var d = S.data || {};
     var out = '';
@@ -506,8 +548,7 @@
         row('Status', '', value(h.status === 'ok' ? 'Running' : String(h.status || 'Unknown'))) +
         row('Version', '', value(h.server_version || '')) +
         (up ? row('Up for', '', value(up >= 86400 ? Math.floor(up / 86400) + ' d ' + Math.floor((up % 86400) / 3600) + ' h' : Math.floor(up / 3600) + ' h ' + Math.floor((up % 3600) / 60) + ' min')) : '') +
-        (h.claude ? row('Claude Code', '', value(String(h.claude).replace(/\s*\(.*\)$/, ''))) : '') +
-        (h.codex ? row('Codex', '', value(String(h.codex))) : ''));
+        aiRows(h));
     }
     return out + (cat.mac.length ? onMac(cat.mac) : '');
   }
