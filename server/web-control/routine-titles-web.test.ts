@@ -447,3 +447,27 @@ describe('slide 7 review: Run it now waits a bounded time and says each refusal 
     expect(h.calls.filter(c => c.path === BRIEF_RUNS).length, 'read again').toBe(2)
   })
 })
+
+describe('slide 7 review: a run still going after the poll cap gets one more read later', () => {
+  afterEach(() => { vi.useRealTimers() })
+  const tick = async (n = 60) => { for (let i = 0; i < n; i++) await Promise.resolve() }
+  it('30 reads a minute apart, then one more 30 minutes on, then none while it is still running', async () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 4, 9, 0), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const running = briefRun({ globalMsgNum: 7, day: '2026-12-04', firedAt: iso(new Date(2026, 11, 4, 9, 0)), status: 'running' })
+    const h = load({ [HT]: page([msgNote('p', new Date(2026, 11, 4, 9, 0), 7)]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES,
+      [BRIEF_RUNS]: { runs: [running] }, [SKILL_RUNS]: { runs: [] } }, { fake: true })
+    const reads = () => h.calls.filter(c => c.path === BRIEF_RUNS).length
+    h.RT._shown(true)
+    h.chat._loadHistory(); await tick()
+    for (let i = 0; i < 30; i++) { await vi.advanceTimersByTimeAsync(60000); await tick() }
+    expect(reads(), 'the first read and 30 polls').toBe(31)
+    await vi.advanceTimersByTimeAsync(29 * 60000); await tick()
+    expect(reads(), 'nothing for the next 29 minutes').toBe(31)
+    await vi.advanceTimersByTimeAsync(60000); await tick()
+    expect(reads(), 'the one late read').toBe(32)
+    expect(h.rtTimers(), 'and nothing after it').toBe(0)
+    await vi.advanceTimersByTimeAsync(6 * 3600000); await tick()
+    expect(reads()).toBe(32)
+    expect(words(h.feed.innerHTML)).toContain('Morning brief Running now.')
+  })
+})

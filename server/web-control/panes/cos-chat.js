@@ -2516,11 +2516,14 @@
   // the Mac already keeps: the routines' own run records (GET /api/routines and their runs: status, times, the start of
   // the answer), matched to a message by its era and number. No model is called and no stored row is rewritten, so old
   // rows read the same way. A server without these routes, or a message no run names, is drawn as before.
-  var RT = { state: 'idle', at: 0, names: {}, enabled: {}, until: {}, nextRuns: [], runs: [], byKey: {}, running: {}, polls: 0, timer: null, timerAt: 0, sawAt: 0, shown: false, owed: false };
+  var RT = { state: 'idle', at: 0, names: {}, enabled: {}, until: {}, nextRuns: [], runs: [], byKey: {}, running: {}, polls: 0, late: false, timer: null, timerAt: 0, sawAt: 0, shown: false, owed: false };
   var RT_RUNS = 30, RT_LINE_MAX = 120, RT_NAME_MAX = 60, RT_PREVIEW_CHARS = 120, RT_POLL_MS = 60000, RT_POLLS = 30;
   // A read older than RT_STALE_MS is made again when the thread is shown or the page is visible again; a routine's
   // scheduled run is read RT_AFTER_RUN_MS after its time (a brief takes minutes); a new note is read RT_SAW_MS on.
   var RT_STALE_MS = 10 * 60000, RT_AFTER_RUN_MS = 5 * 60000, RT_SAW_MS = 30000;
+  // A run still going after RT_POLLS reads a minute apart (a provider run can take 21 minutes and more waiting to start)
+  // gets one more read RT_LATE_MS after the last, then none until the thread is shown or the page visible again.
+  var RT_LATE_MS = 30 * 60000;
   var RT_FAILED = { failed: 1, interrupted: 1, submit_failed: 1 };
   var RT_ENDED = { completed: 1, failed: 1, interrupted: 1, canceled: 1, submit_failed: 1, unknown: 1 };
   var RT_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
@@ -2690,15 +2693,16 @@
         });
       });
       RT.names = names; RT.enabled = enabled; RT.until = until; RT.nextRuns = nextRuns; RT.runs = runs; RT.byKey = byKey; RT.state = 'ready';
-      if (!RT.runs.some(rtGoing)) RT.polls = 0;
+      if (!RT.runs.some(rtGoing)) { RT.polls = 0; RT.late = false; }
       rtNext();
       if (timelineOn() && C.hist.state === 'ready') paintFeed(false);
     });
   }
   // ── the one timer (review fix, 2026-12-04) ──
   // Every later read of the runs goes through ONE timer, RT.timer, set for the earliest of: a minute on while a run is
-  // still going (at most RT_POLLS such reads in a row), the earliest next run a routine reports (nextRunAt from GET
-  // /api/routines) plus RT_AFTER_RUN_MS, and RT_SAW_MS after a new message note no run names. So a brief that fails at
+  // still going (at most RT_POLLS such reads in a row, then one more RT_LATE_MS on, then none for that run until a
+  // read finds no run going), the earliest next run a routine reports (nextRunAt from GET /api/routines) plus
+  // RT_AFTER_RUN_MS, and RT_SAW_MS after a new message note no run names. So a brief that fails at
   // 07:00 while the page has been open since 06:30 gets its row at about 07:05 with no reload.
   // How it stops: setting a timer first clears the one alive, so there is never more than one. It is cleared when the
   // thread leaves the screen (mount(host, false), or a route away from Messages) and set again only once it is shown
@@ -2721,14 +2725,15 @@
     RT.timer = null; RT.timerAt = 0; RT.sawAt = 0;
     if (!RT.shown || !timelineOn()) return;
     if (document.hidden) { RT.owed = true; return; }
-    if (going) RT.polls++;
+    if (going && RT.polls >= RT_POLLS) RT.late = true;   // this is the one late read
+    else if (going) RT.polls++;
     loadRoutines(true);
   }
   /** After a read: the next time to read, if any. */
   function rtNext() {
     if (RT.state !== 'ready') return;
     var now = Date.now(), at = Infinity;
-    if (RT.polls < RT_POLLS && RT.runs.some(rtGoing)) at = now + RT_POLL_MS;
+    if (RT.runs.some(rtGoing)) at = RT.polls < RT_POLLS ? now + RT_POLL_MS : RT.late ? Infinity : now + RT_LATE_MS;
     RT.nextRuns.forEach(function (t) { if (t + RT_AFTER_RUN_MS > now) at = Math.min(at, t + RT_AFTER_RUN_MS); });
     if (RT.sawAt) at = Math.min(at, RT.sawAt);
     rtSet(at);
@@ -2790,7 +2795,7 @@
     if (!id || RT.running[id]) return;
     RT.running[id] = true; paintFeed(false);
     api('/api/routines/' + encodeURIComponent(id) + '/run', { method: 'POST', body: {}, timeoutMs: RT_RUN_WAIT_MS }).then(function () {
-      RT.running[id] = false; RT.polls = 0; RT.owed = false;
+      RT.running[id] = false; RT.polls = 0; RT.late = false; RT.owed = false;
       W.toast(routineName(id, '') + ' started. It shows here when it is done.');
       loadRoutines(true);
     }, function (err) {
