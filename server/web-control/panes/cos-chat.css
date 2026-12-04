@@ -760,17 +760,19 @@ html.focus .cc-composer.chat-divider-dock[data-chat-size='full'] .cc-me { displa
    its name stays its accessible name. A file that is not an image keeps its compact card with its name. */
 /* 7.0.114 (Codex, blocker): the x's 44 px target is centred on the tile's corner and reaches outward, so the tile's centre
    (and three quarters of it) always previews; the box keeps room for the part outside the tile. */
-:is(#session-files, #ta-files) { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; padding-top: 14px; padding-right: 14px; }
-:is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) { position: relative; display: block; flex: none; width: 56px; height: 56px; min-width: 0; padding: 0; border: 0; background: transparent; overflow: visible; }
+:is(#session-files, #ta-files, [data-cos-chips]:not(.hidden)) { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; padding-top: 14px; padding-right: 14px; }
+:is(#session-files, #ta-files, [data-cos-chips]:not(.hidden)) .cc-chip:not(.failed):has(.cc-image-trigger img) { position: relative; display: block; flex: none; width: 56px; height: 56px; min-width: 0; padding: 0; border: 0; background: transparent; overflow: visible; }
+/* Keep the reply and conversation accessible when more pictures wrap to another row. */
+.cc-entry > [data-cos-chips]:not(.hidden) { max-height: 76px; overflow-y: auto; overscroll-behavior-y: contain; }
 /* A row of tiles is shown whole, the x's reach included, with the keyboard up too (the files box was capped at 52 px). */
 html.sx-frame .sx-dock #session-files:not(.hidden):has(.cc-image-trigger img), html.sx-frame.kb-up .sx-docked #session-form.has-turn-files #session-files:has(.cc-image-trigger img) { max-height: 76px; }
-:is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-image-trigger { display: block; flex: none; width: 56px; height: 56px; min-height: 0; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--panel); }
-:is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-thumb { display: block; width: 56px; height: 56px; margin: 0; border-radius: 12px; }
-:is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 12px; }
-:is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-:is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-x { position: absolute; top: -22px; right: -22px; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; display: grid; place-items: center; }
-:is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-x > span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--page); font-size: 15px; line-height: 1; }
-:is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-bar { position: absolute; left: 4px; right: auto; bottom: 4px; height: 3px; border-radius: 2px; }
+:is(#session-files, #ta-files, [data-cos-chips]:not(.hidden)) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-image-trigger { display: block; flex: none; width: 56px; height: 56px; min-height: 0; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--panel); }
+:is(#session-files, #ta-files, [data-cos-chips]:not(.hidden)) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-thumb { display: block; width: 56px; height: 56px; margin: 0; border-radius: 12px; }
+:is(#session-files, #ta-files, [data-cos-chips]:not(.hidden)) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 12px; }
+:is(#session-files, #ta-files, [data-cos-chips]:not(.hidden)) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+:is(#session-files, #ta-files, [data-cos-chips]:not(.hidden)) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-x { position: absolute; top: -22px; right: -22px; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; display: grid; place-items: center; }
+:is(#session-files, #ta-files, [data-cos-chips]:not(.hidden)) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-x > span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--page); font-size: 15px; line-height: 1; }
+:is(#session-files, #ta-files, [data-cos-chips]:not(.hidden)) .cc-chip:not(.failed):has(.cc-image-trigger img) .cc-chip-bar { position: absolute; left: 4px; right: auto; bottom: 4px; height: 3px; border-radius: 2px; }
 /* The viewer's thumbnail strip (cos-chat.js stripPaint): the image showing is outlined. */
 .ai-strip { display: flex; gap: 6px; justify-content: center; overflow-x: auto; padding: 8px 2px 2px; }
 .ai-strip[hidden] { display: none; }

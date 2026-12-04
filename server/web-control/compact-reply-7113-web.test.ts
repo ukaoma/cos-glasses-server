@@ -168,13 +168,13 @@ describe('7.0.114 (Codex, blocker): the thumbnail previews from its centre; only
     // The tile never clips the x's reach, and the files box keeps room for it.
     expect(CHAT_CSS).toContain('min-width: 0; padding: 0; border: 0; background: transparent; overflow: visible; }')
     expect(CHAT_CSS).toContain('#session-files:has(.cc-image-trigger img) { max-height: 76px; }')
-    expect(CHAT_CSS).toContain(':is(#session-files, #ta-files) { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; padding-top: 14px; padding-right: 14px; }')
+    expect(CHAT_CSS).toContain(':is(#session-files, #ta-files, [data-cos-chips]:not(.hidden)) { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; padding-top: 14px; padding-right: 14px; }')
   })
 })
 
 describe('draft photos: thumbnails above the field, the viewer steps through them, Back closes it', () => {
   it('a draft photo is a 56 px thumbnail with its x; a file that is not an image keeps its card (CSS); the chip draws the image', () => {
-    expect(CHAT_CSS).toContain(':is(#session-files, #ta-files) .cc-chip:not(.failed):has(.cc-image-trigger img) { position: relative; display: block; flex: none; width: 56px; height: 56px;')
+    expect(CHAT_CSS).toContain(':is(#session-files, #ta-files, [data-cos-chips]:not(.hidden)) .cc-chip:not(.failed):has(.cc-image-trigger img) { position: relative; display: block; flex: none; width: 56px; height: 56px;')
     expect(CHAT_CSS).toContain('.cc-chip-x { position: absolute; top: -22px; right: -22px; width: 44px; height: 44px;')
     expect(CHAT).toContain("variant=draft-image")
     expect(CHAT).toContain("var icon = thumb ? '<img src=\"' + esc(thumb) + '\" alt=\"\">'")
