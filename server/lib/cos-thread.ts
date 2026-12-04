@@ -32,6 +32,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { durableAtomicWriteFileSync } from './atomic-fs.js'
+import { MAX_ATTACHMENTS_PER_PROMPT } from '../../shared/media-attachment.js'
 import { fileReceiptName } from './turn-file-receipt.js'
 import { localDay } from './local-day.js'
 import { TimelineStore, type CrumbEntry, type CrumbKind } from './cos-thread-timeline.js'
@@ -166,7 +167,7 @@ export type CosThreadChatStatus = 'running' | 'completed' | 'failed' | 'interrup
 /** What the job runtime hands the thread at a job's start and end (lib/query-job-runtime.ts). */
 type SentMedia = { mediaId: string; name: string; kind: 'photo' | 'video' }
 export function chatSentMedia(refs: readonly { id: string; kind: string; label?: string }[] | undefined): SentMedia[] {
-  return (refs ?? []).slice(0, 5).flatMap((ref): SentMedia[] => {
+  return (refs ?? []).slice(0, MAX_ATTACHMENTS_PER_PROMPT).flatMap((ref): SentMedia[] => {
     if (!/^m_[a-f0-9]{24}$/.test(ref.id) || (ref.kind !== 'user_photo' && ref.kind !== 'user_video')) return []
     const kind = ref.kind === 'user_video' ? 'video' : 'photo'
     return [{ mediaId: ref.id, kind, name: fileReceiptName(ref.label || (kind === 'video' ? 'Video' : 'Image')) }]

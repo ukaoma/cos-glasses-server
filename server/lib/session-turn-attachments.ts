@@ -74,8 +74,8 @@ export function defaultTurnAttachmentStore(): TurnAttachmentStore {
 export type TurnAttachmentIds = { ok: true; ids: string[] } | { ok: false }
 
 /**
- * The body's `attachmentIds`. Absent (or null) is no files. Anything else must be an array of at most five valid,
- * distinct media ids; a sixth, a bad id or a duplicate refuses the whole turn rather than dropping a file in silence
+ * The body's `attachmentIds`. Absent (or null) is no files. Anything else must be an array of within the shared limit of valid,
+ * distinct media ids; an extra id, a bad id or a duplicate refuses the whole turn rather than dropping a file in silence
  * (query-attachments.ts holds the same rule for Asks).
  */
 export function parseTurnAttachmentIds(raw: unknown): TurnAttachmentIds {

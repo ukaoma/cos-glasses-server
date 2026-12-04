@@ -109,18 +109,18 @@ describe('resolveQueryAttachments', () => {
       .rejects.toMatchObject({ status: 410, code: 'media_expired' })
   })
 
-  it('rejects combined image count over 5 instead of silently truncating', async () => {
+  it('rejects combined image count over 10 instead of silently truncating', async () => {
     if (!ffmpegAvailable) return
     const refs = await Promise.all(Array.from({ length: 3 }, () => store.ingestImage({ bytes: jpeg, kind: 'user_photo' })))
     await expect(resolveQueryAttachments({
       attachmentIds: refs.map(r => r.id),
-      images: Array.from({ length: 4 }, () => jpeg.toString('base64')),
+      images: Array.from({ length: 8 }, () => jpeg.toString('base64')),
     })).rejects.toMatchObject({ status: 400, code: 'too_many_images' })
   })
 
   it('rejects six durable ids before the shared id parser can cap them', async () => {
     if (!ffmpegAvailable) return
-    const refs = await Promise.all(Array.from({ length: 6 }, () => store.ingestImage({ bytes: jpeg, kind: 'user_photo' })))
+    const refs = await Promise.all(Array.from({ length: 11 }, () => store.ingestImage({ bytes: jpeg, kind: 'user_photo' })))
     await expect(resolveQueryAttachments({ attachmentIds: refs.map(r => r.id) }))
       .rejects.toMatchObject({ status: 400, code: 'too_many_images' })
   })

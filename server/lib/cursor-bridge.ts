@@ -60,7 +60,7 @@ import {
 import {
   attachmentHistoryPrefix,
   defaultAttachmentRequest,
-  MAX_ATTACHMENTS_PER_PROMPT,
+  MAX_OUTPUT_IMAGES,
   type MediaAttachmentRef,
 } from '../../shared/media-attachment.js'
 import { terminalProviderAuthFailure } from './provider-terminal-error.js'
@@ -291,7 +291,7 @@ export async function callCursorStreaming(
   // frames and other agent visuals can attach to the assistant message.
   const imageInputs: ModelImageInput[] = images ?? []
   const imagePaths: string[] = imageInputs.map(i => i.path)
-  const outputImageBudget = Math.max(0, MAX_ATTACHMENTS_PER_PROMPT - imageInputs.length)
+  const outputImageBudget = Math.max(0, MAX_OUTPUT_IMAGES - imageInputs.length)
   const startTime = Date.now()
   const run = startCursorRun({
     turnId: options?.turnId,

@@ -60,10 +60,10 @@ describe('7.0.118: the Messages composer is one row, as Sessions', () => {
       expect(form, 'the composer is drawn').toContain('<textarea class="field cc-input cmp-field" id="cos-input"')
       expect(form, 'no camera in the Messages composer').not.toContain('cc-camera')
       // Anand slide 3: the camera is the clip menu's Take a photo, on a phone or tablet only.
-      expect((form.match(/capture=/g) || []).length).toBe(coarse ? 1 : 0)
+      expect((form.match(/capture=/g) || []).length).toBe(0)
       expect(row.match(/class="cx-btn cc-attach"/g) || [], 'one clip').toHaveLength(1)
       expect(row).toContain('aria-label="Attach photos, videos or files"')
-      expect(row, 'the clip takes photos and videos from the iOS sheet').toMatch(/accept="image\/\*,[^"]*video\/quicktime,\.mov"/)
+      expect(row, 'the clip takes photos and videos from the iOS sheet').toMatch(/accept="image\/\*,[^"]*video\/quicktime,\.mov/)
       // Anand slide 5: only the clip and send stay in the box; Model and Effort are on the line under it.
       expect(row).not.toContain('data-cos="menus"')
       expect(row).toContain('data-cos="ask"')

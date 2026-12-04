@@ -331,13 +331,13 @@ describe('the attach kit: one copy of the chat’s clip, limits and upload, for 
     expect(xhr()).toMatchObject({ method: 'POST', url: '/api/media/file', headers: { 'X-COS-Web': '1', 'Content-Type': 'application/pdf', 'X-COS-Filename': 'notes.pdf' } })
   })
 
-  it('five at most: the sixth is refused by name and never uploaded', async () => {
+  it('ten at most: the eleventh is refused by name and never uploaded', async () => {
     const { kit } = loadChat()
     const box = kit.box()
-    expect(kit.add(box, [1, 2, 3, 4, 5, 6].map(i => file('f' + i + '.csv', 'text/csv')))).toEqual(['Up to 5 attachments per message. f6.csv was not added.'])
-    expect(box.atts).toHaveLength(5)
-    expect(FakeXHR.sent).toHaveLength(5)
-    expect(kit.add(box, [CSV()])).toEqual(['Up to 5 attachments per message. pacing.csv was not added.'])
+    expect(kit.add(box, Array.from({ length: 11 }, (_, n) => n + 1).map(i => file('f' + i + '.csv', 'text/csv')))).toEqual(['Up to 10 attachments per message. f11.csv was not added.'])
+    expect(box.atts).toHaveLength(10)
+    expect(FakeXHR.sent).toHaveLength(10)
+    expect(kit.add(box, [CSV()])).toEqual(['Up to 10 attachments per message. pacing.csv was not added.'])
   })
 
   it('pending until the Mac keeps it; ids only for kept files; a failure is failed until retried', async () => {
@@ -692,11 +692,11 @@ describe('Ask COS from Today with files: the chat’s clip in the Ask sheet', ()
     expect(s.row.disabled).toBe(false)
   })
 
-  it('refusals are said in the sheet, and the sixth file is not added', () => {
+  it('refusals are said in the sheet, and the eleventh file is not added', () => {
     const s = sheet()
-    s.addAskFiles([1, 2, 3, 4, 5, 6].map(i => file('f' + i + '.csv', 'text/csv')))
-    expect(s.$('ask-status').textContent).toBe('Up to 5 attachments per message. f6.csv was not added.')
-    expect(s.box().atts).toHaveLength(5)
+    s.addAskFiles(Array.from({ length: 11 }, (_, n) => n + 1).map(i => file('f' + i + '.csv', 'text/csv')))
+    expect(s.$('ask-status').textContent).toBe('Up to 10 attachments per message. f11.csv was not added.')
+    expect(s.box().atts).toHaveLength(10)
   })
 })
 
@@ -733,12 +733,12 @@ describe('the Ask carries the files into the query job (askCos, then the chat’
     expect(todayPlain.calls[0]!.extra).toEqual({ context: 'Today, Saturday. Needs you: nothing.' })
   })
 
-  it('askFromSheet puts the ids on POST /api/query-jobs, at most five, beside the Today reference', async () => {
+  it('askFromSheet puts the ids on POST /api/query-jobs, with six files, beside the Today reference', async () => {
     const c = loadChat({ threadTurnAttachments: 5, features: { durableQueryJobs: true } }, { 'POST /api/query-jobs': { job: { jobId: 'j1', status: 'queued' } } })
     const six = ['a', 'b', 'c', 'd', 'e', 'f'].map(mediaId)
     await c.chat.askFromSheet('What is this?', { attachmentIds: six, atts: [], context: 'Today: nothing.' })
     const job = c.posts.find(p => p.path === '/api/query-jobs')!
-    expect(job.body).toMatchObject({ query: 'What is this?', source: 'web', attachmentIds: six.slice(0, 5), reference: { query: 'What Today in COS Control shows right now', response: 'Today: nothing.' } })
+    expect(job.body).toMatchObject({ query: 'What is this?', source: 'web', attachmentIds: six, reference: { query: 'What Today in COS Control shows right now', response: 'Today: nothing.' } })
     const c2 = loadChat({ threadTurnAttachments: 5, features: { durableQueryJobs: true } }, { 'POST /api/query-jobs': { job: { jobId: 'j2', status: 'queued' } } })
     await c2.chat.askFromSheet('Words only', { context: 'x' })
     expect('attachmentIds' in c2.posts.find(p => p.path === '/api/query-jobs')!.body).toBe(false)
@@ -779,7 +779,7 @@ describe('6.99.27: a session box takes any file, as it is, and says the limits i
       'walk.mov is 101 MB. A session takes a video up to 100 MB.',
       'blank.txt is empty.',
     ])
-    expect(kit.limitLine(box)).toBe('Up to 5 files, 64 MB each (videos up to 100 MB). The session gets where each one is on your Mac.')
+    expect(kit.limitLine(box)).toBe('Up to 10 files, 64 MB each (videos up to 100 MB). The session gets where each one is on your Mac.')
   })
 
   it('a photo shows its own thumbnail, and Remove lets it go', () => {
@@ -810,21 +810,11 @@ describe('6.99.27: a session box takes any file, as it is, and says the limits i
     const any = kit.clipHtml('data-sx-file', { any: 64 * MB })
     // Anand slide 3: the clip is a menu; its Choose a file takes any file, its Choose a photo keeps the photo list.
     expect(any).toContain('class="cc-file" multiple data-sx-file aria-label="Choose a file"')
-    expect(any.match(/accept="[^"]*"/g)).toEqual(['accept="image/*,.heic,.heif,video/mp4,.mp4,video/quicktime,.mov"'])
-    expect(any).toContain('aria-label="Attach photos or files, up to 5, 64 MB each"')
+    expect(any).not.toContain('accept=')
+    expect(any).toContain('aria-label="Attach photos or files, up to 10, 64 MB each"')
     expect(any).not.toMatch(/capture/)
     const narrow = kit.clipHtml('data-ask-file')
     expect(narrow).toMatch(/accept="image\/\*,/)
-  })
-
-  it('Take a photo: on a phone, the camera itself (image/*, capture environment) inside the clip; on a desktop, not drawn', () => {
-    // Anand slide 3: the camera lives inside the clip at every width, so cameraHtml draws nothing beside it.
-    const phone = loadChat(H27, {}, { coarse: true }).kit
-    expect(phone.clipHtml('data-sx-file')).toContain('<input type="file" class="cc-file" accept="image/*" capture="environment" data-sx-file aria-label="Take a photo">')
-    expect(phone.clipHtml('data-sx-file')).toContain('#i-camera')
-    expect(phone.cameraHtml('data-sx-file')).toBe('')
-    expect(loadChat(H27).kit.clipHtml('data-sx-file')).not.toContain('capture=')
-    expect(loadChat(H27).kit.cameraHtml('data-sx-file')).toBe('')
   })
 
   it('7.0.118: the chat’s own composer has the clip alone; slide 3: every other box too, the camera in the clip’s menu', () => {
@@ -832,7 +822,7 @@ describe('6.99.27: a session box takes any file, as it is, and says the limits i
     expect(CHAT).not.toContain("cameraHtml('data-cos-file')")
     expect(CHAT).toContain("clipHtml('data-cos-file', { label: 'Attach photos, videos or files' })")
     expect(c.kit.cameraHtml('data-sx-file')).toBe('')
-    expect(c.kit.clipHtml('data-sx-file')).toContain('capture="environment"')
+    expect(c.kit.clipHtml('data-sx-file')).not.toContain('capture=')
   })
 })
 
@@ -940,7 +930,7 @@ describe('6.99.27: Today’s reply box takes any file and says the limits', () =
     expect(h.els['ta-clip']!.innerHTML).toContain('class="cc-file" multiple data-ta-file aria-label="Choose a file"')
     ;(h.document.appended.listeners.change as Array<(e: unknown) => void>)[0]!({ target: { hasAttribute: (a: string) => a === 'data-ta-file', files: [file('trace.zip', 'application/zip')], value: '' } })
     expect(xhr().headers['X-COS-Purpose']).toBe('session-turn')
-    expect(h.els['ta-files']!.innerHTML).toContain('Up to 5 files, 64 MB each')
+    expect(h.els['ta-files']!.innerHTML).toContain('Up to 10 files, 64 MB each')
     xhr().respond(200, { attachment: { id: mediaId('d'), kind: 'session_file' } }); await flush()
     h.els['ta-input']!.value = 'The trace is attached'
     h.tap('send'); await flush()
@@ -986,15 +976,15 @@ describe('6.99.27: the Sessions reader’s box (Fork and Send) takes photos and 
   it('draws Take photo and the clip (any file); a file waits on Send and Fork, then one turn carries it', async () => {
     const t = readerPage()
     t.page.paint()
-    expect(t.els['session-clip']!.innerHTML).toContain('capture="environment"')
+    expect(t.els['session-clip']!.innerHTML).not.toContain('capture=')
     expect(t.els['session-clip']!.innerHTML).toContain('data-sx-file')
     // Anand slide 3: the camera's image/* and the photo picker's list; Choose a file has none (any file).
-    expect(t.els['session-clip']!.innerHTML.match(/accept=/g)).toEqual(['accept=', 'accept='])
+    expect(t.els['session-clip']!.innerHTML).not.toContain('accept=')
     expect(t.els['session-clip']!.innerHTML).toContain('class="cc-file" multiple data-sx-file aria-label="Choose a file"')
     t.page.add([file('build-log.txt.gz', 'application/gzip')])
     expect(t.els['session-files']!.innerHTML).toContain('build-log.txt.gz')
     expect(t.els['session-files']!.innerHTML).toContain('data-action="att-remove"')
-    expect(t.els['session-files']!.innerHTML).toContain('Up to 5 files, 64 MB each')
+    expect(t.els['session-files']!.innerHTML).toContain('Up to 10 files, 64 MB each')
     expect(t.els['session-send']!.disabled).toBe(true)
     expect(t.els['session-send']!.textContent).toBe('Uploading')
     t.els['session-input']!.value = 'Why did the build fail?'
@@ -1145,7 +1135,7 @@ describe('6.99.27: the Sessions reader’s box (Fork and Send) takes photos and 
     expect(t.status()).toBe('Not sent. Your message is back in the box. The file it carried was kept for 4 hours and has gone. Attach it again.')
   })
 
-  it('five at most when they come back: what does not fit is said, never dropped quietly', async () => {
+  it('ten at most when they come back: what does not fit is said, never dropped quietly', async () => {
     const t = readerPage({ routes: HELD_ROUTES({ status: 202, body: { outcome: 'queued' } }) })
     t.page.paint()
     t.page.add([file('a.zip', 'application/zip'), file('b.zip', 'application/zip')])
@@ -1153,11 +1143,11 @@ describe('6.99.27: the Sessions reader’s box (Fork and Send) takes photos and 
     t.els['session-input']!.value = 'Both after this'
     t.page.send(false); await flush()
     expect(t.page.box().atts).toEqual([])
-    t.page.add([CSV(), CSV(), CSV(), CSV()])
-    for (const [i, c] of ['1', '2', '3', '4'].entries()) xhr(i - 4).respond(200, { attachment: { id: mediaId(c), kind: 'user_document' } })
+    t.page.add(Array.from({ length: 9 }, CSV))
+    for (const [i, c] of [...'123456789'].entries()) xhr(i - 9).respond(200, { attachment: { id: mediaId(c), kind: 'user_document' } })
     await flush()
     t.page.dropHeld(); await flush()
-    expect(t.page.box().atts.map((a: { mediaId: string }) => a.mediaId)).toEqual([mediaId('1'), mediaId('2'), mediaId('3'), mediaId('4'), mediaId('a')])
+    expect(t.page.box().atts.map((a: { mediaId: string }) => a.mediaId)).toEqual([...'123456789a'].map(mediaId))
     expect(t.status()).toContain('1 of its files is attached again. A file it carried did not come back. Attach it again.')
   })
 

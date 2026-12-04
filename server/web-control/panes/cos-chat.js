@@ -11,7 +11,7 @@
      Steer and Cancel are the existing query-job routes. The Model and Effort menus come from /api/models (6.99.12).
    - Drop (outlined, Drop it on only): POST /api/drops, then the receipt with Undo and Move. A drop the server reads as a
      question runs the Ask the same way and is linked back (POST /api/drops/:id/ask), as COS Control does.
-     6.99.13: Drop takes the composer's files too (up to capabilities.dropIt.attachments, 5), as attachmentIds. The
+     6.99.13: Drop takes the composer's files too (up to capabilities.dropIt.attachments), as attachmentIds. The
      server keeps them with the drop; the receipt lists each one with Open, and Undo removes them. A drop read as a
      question sends its files with the Ask. An older server without that field keeps the words-only note.
    - The clip (6.99.12) attaches photos, PDF, TXT, MD, CSV, JSON, XLSX, MP4 and MOV, as the Even app does: photos are
@@ -438,14 +438,11 @@
   // to out of it counts. route() runs again on the same route (a reconnect), and at #/messages on the desk and the open
   // Duo the chat is on screen beside the list, so that is in the thread too.
   function inThread(r) { return !!(r && r.pane === 'messages' && r.args && (r.args.length === 0 || r.args[0] === 'cos')); }
-  var ROUTE_SEEN = { inThread: true, key: null };
+  var wasInThread = true;
   if (W.onRoute) W.onRoute(function (r) {
-    var now = inThread(r), was = ROUTE_SEEN.inThread, key = r ? r.pane + '/' + (r.args || []).join('/') : '';
-    ROUTE_SEEN.inThread = now;
+    var now = inThread(r), was = wasInThread;
+    wasInThread = now;
     if (was && !now && C.sendAs !== 'ask') setSendAs('ask');
-    // Round two 2: a shortcut or a link that changes the route closes an open clip menu, so it never goes stale.
-    if (ROUTE_SEEN.key !== null && key !== ROUTE_SEEN.key && CLIP.open) clipClose(false);
-    ROUTE_SEEN.key = key;
   });
   // The round button and Return: the chat sends as the line says; every other box asks (a reply has no Drop).
   function sendNow(k) { return k === CHAT && sendAsDrop() ? doDrop() : doAsk(k); }
@@ -1632,7 +1629,7 @@
       ask.disabled = !!k.busy || (!text && !withFiles) || (withFiles && (waiting || failed));
       ask.textContent = k.busy === 'drop' ? 'Dropping…' : withFiles && waiting ? 'Uploading…' : 'Drop';
     } else if (ask) { ask.disabled = !text || !!k.busy || !jobs || waiting || failed; ask.textContent = k.busy === 'ask' ? 'Asking…' : waiting ? 'Uploading…' : (k.name === 'chat' ? 'Ask' : 'Reply'); }
-    // Slide 3: the clip is a button over three inputs (clipHtml); all of them, and the clip with them, close together.
+    // Keep the visible button and the native chooser in sync.
     var attach = form.querySelector('.cc-attach'), shut = k.atts.length >= MAX_ATTS || !!k.busy;
     if (attach) { attach.classList.toggle('full', k.atts.length >= MAX_ATTS); attach.disabled = shut; }
     Array.prototype.forEach.call(form.querySelectorAll('[data-cos-file]'), function (picker) { picker.disabled = shut; });
@@ -1649,7 +1646,7 @@
   }
 
   // ── attachments (6.99.12, the Even app's composer) ────
-  var MAX_ATTS = 5;                       // MAX_ATTACHMENTS_PER_PROMPT
+  var MAX_ATTS = 10;                       // MAX_ATTACHMENTS_PER_PROMPT
   var MEDIA_ID = /^m_[a-f0-9]{24}$/;      // shared/media-attachment.ts MEDIA_ID_RE
   var MAX_PHOTO = 2 * 1024 * 1024;        // MAX_IMAGE_BYTES, after the resize
   var MAX_DOC = 64 * 1024 * 1024;         // MAX_OTHER_MEDIA_BYTES
@@ -1698,124 +1695,24 @@
   // (paintProgress, by the chip's id). Nothing here sends: each caller sends the ready ids its own way, and only once
   // pending() and failed() are both false.
   // opts.any (a session turn): no accept list, so any file, and the label says the limits.
-  // Anand slide 3 (Miles on the Dec 2 call: "take a photo, choose a photo, choose a file"): the camera lives inside the
-  // clip at every width. The clip is a button; a tap opens a small menu right above it (clipToggle, below) with the three
-  // ways in. Each item is a label over its own file input, which keeps the caller's attribute, so every composer's change,
-  // disable and full paths read all three as they read the clip and the camera before.
-  var PHOTO_ACCEPT = 'image/*,.heic,.heif,video/mp4,.mp4,video/quicktime,.mov', CLIP_SEQ = 0;
-  function clipItem(icon, words, attrs, fileAttr) {
-    return '<label class="cc-clip-item"><svg class="icon" aria-hidden="true"><use href="#i-' + icon + '"/></svg><span>' + esc(words) + '</span>' +
-      '<input type="file" class="cc-file" ' + attrs + ' ' + fileAttr + ' aria-label="' + esc(words) + '"></label>';
-  }
+  // Keep the chooser in the tap's synchronous handler so mobile browsers retain user activation.
   function clipHtml(fileAttr, opts) {
     var any = !!(opts && opts.any);
-    var label = any ? 'Attach photos or files, up to 5, ' + mb(opts.any) + ' each' : (opts && opts.label) || 'Attach photos or files';
-    var id = 'cc-clip-menu-' + (++CLIP_SEQ);   // QA review 3: the clip names the menu it opens
-    return '<span class="cc-clip"><button type="button" class="cx-btn cc-attach" data-clip-open aria-haspopup="true" aria-controls="' + id + '" aria-expanded="false" title="' + esc(label) + '">' +
-      '<svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg><span class="sr-only">' + esc(label) + '</span></button>' +
-      '<span class="cc-clip-menu" id="' + id + '" data-clip-menu role="group" aria-label="' + esc(label) + '" hidden>' +
-        // 6.99.27: Take a photo only where `capture` opens a camera (a phone or tablet): a desktop browser ignores it and
-        // would open a second file picker under that name.
-        (cameraOn() ? clipItem('camera', 'Take a photo', 'accept="image/*" capture="environment"', fileAttr) : '') +
-        clipItem('photo', 'Choose a photo', 'multiple accept="' + PHOTO_ACCEPT + '"', fileAttr) +
-        clipItem('doc', 'Choose a file', 'multiple' + (any ? '' : ' accept="' + ACCEPT + '"'), fileAttr) +
-      '</span></span>';
+    var label = any ? 'Attach photos or files, up to ' + MAX_ATTS + ', ' + mb(opts.any) + ' each' : (opts && opts.label) || 'Attach photos or files';
+    return '<span class="cc-clip"><button type="button" class="cx-btn cc-attach" data-clip-open aria-label="' + esc(label) + '" title="' + esc(label) + '">' +
+      '<svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg></button>' +
+      '<input hidden type="file" class="cc-file" multiple' + (any ? '' : ' accept="' + ACCEPT + '"') + ' ' + fileAttr + ' aria-label="Choose a file"></span>';
   }
-  function cameraOn() { return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); }
-  // Slide 3: no camera beside the clip at any width; it is the clip menu's Take a photo. Kept for its callers.
   function cameraHtml() { return ''; }
-  // The clip's menu: one open at a time, fixed to the screen so a scrolling reply box cannot clip it, right above its
-  // clip (below it when there is no room above). A tap outside, Escape, or a choice closes it; the picker a choice
-  // opens is the browser's own. A clip whose inputs are all disabled (full, or sending) opens nothing.
-  var CLIP = { open: null };
-  function clipClose(focusBack) {
-    var o = CLIP.open; if (!o) return;
-    CLIP.open = null;
-    if (o.vv) { o.vv.removeEventListener('resize', clipPlace); o.vv.removeEventListener('scroll', clipPlace); }
-    o.menu.hidden = true; o.btn.setAttribute('aria-expanded', 'false');
-    if (focusBack && o.btn.focus) o.btn.focus();
-  }
-  function clipPlace() {
-    var o = CLIP.open; if (!o) return;
-    if (!o.btn.isConnected || !o.btn.getClientRects().length) { clipClose(false); return 2; }
-    // The visible box is the visual viewport where there is one (Codex, WebKit: with the keyboard up it ended at 549 px
-    // while the window said 760, and the menu was placed under the keyboard), else the window.
-    var vv = window.visualViewport, r = o.btn.getBoundingClientRect(), m = o.menu;
-    var vt = vv && vv.height > 0 ? vv.offsetTop || 0 : 0, vl = vv && vv.width > 0 ? vv.offsetLeft || 0 : 0;
-    var vh = vv && vv.height > 0 ? vv.height : window.innerHeight || 0, vw = vv && vv.width > 0 ? vv.width : window.innerWidth || 0;
-    // The clip wholly out of sight (under the keyboard, panned away): the menu closes rather than float without it.
-    if (r.bottom <= vt || r.top >= vt + vh || r.right <= vl || r.left >= vl + vw) { clipClose(false); return 3; }
-    m.style.left = '0px'; m.style.top = '0px';
-    // Where 0,0 lands (a transformed sheet moves a fixed box), then the box's own size. The whole menu stays in sight:
-    // above the clip, else below it, else as low as the visible box allows.
-    var at = m.getBoundingClientRect(), w = at.width, h = at.height;
-    var top = r.top - h - 6 >= vt + 8 ? r.top - h - 6 : Math.max(vt + 8, Math.min(r.bottom + 6, vt + vh - h - 8));
-    var left = Math.max(vl + 8, Math.min(r.left, vl + vw - w - 8));
-    m.style.left = Math.round(left - at.left) + 'px'; m.style.top = Math.round(top - at.top) + 'px';
-  }
-  function clipToggle(btn) {
-    var wrap = btn.closest('.cc-clip'), menu = wrap && wrap.querySelector('[data-clip-menu]');
-    var same = !!(CLIP.open && CLIP.open.menu === menu);
-    clipClose(false);
-    if (!menu) { crumbOnce('clip-menu-fail', { why: 1 }); return false; }
-    if (same) return false;
-    var live = Array.prototype.some.call(menu.querySelectorAll('input[type="file"]'), function (i) { return !i.disabled; });
-    if (!live) return false;
-    menu.hidden = false; btn.setAttribute('aria-expanded', 'true');
-    CLIP.open = { btn: btn, menu: menu, vv: null };
-    // QA review 5: on iOS the tap on the clip blurs the field, so the keyboard goes down after the menu is placed and only
-    // the visual viewport moves (no window resize): the menu follows it while open, and lets go when it closes.
-    var vv = window.visualViewport;
-    if (vv && vv.addEventListener) { vv.addEventListener('resize', clipPlace); vv.addEventListener('scroll', clipPlace); CLIP.open.vv = vv; }
-    // The tap should have opened it: a clip with no box, or out of sight, is a failure worth one report.
-    var lost = clipPlace();
-    if (lost) {
-      var b = btn.getBoundingClientRect ? btn.getBoundingClientRect() : {};
-      crumbOnce('clip-menu-fail', { why: lost, bw: b.width || 0, bh: b.height || 0, bt: b.top || 0 });
-      return false;
-    }
-    return true;
-  }
-  document.addEventListener('click', function (e) {
-    var t = e.target, btn = t && t.closest ? t.closest('[data-clip-open]') : null;
-    if (btn) {
-      // From a key (detail 0), the first choice takes focus, so the arrow and Tab keys read the menu.
-      if (clipToggle(btn) && e.detail === 0) { var first = CLIP.open.menu.querySelector('input:not([disabled])'); if (first) first.focus(); }
-      return;
-    }
-    // QA review 13: the picker is the default action of this tap on the input, and iOS can lose it if the item is hidden
-    // first, so the menu stays rendered until the input says how it went (change, or cancel). Then it closes and focus
-    // is back on the clip (QA review 3), never on an input in a hidden menu. A tap outside and Escape still close at once.
-    if (CLIP.open && t && t.closest && t.closest('[data-clip-menu]') === CLIP.open.menu && t.addEventListener && t.type === 'file') {
-      var o = CLIP.open;
-      var done = function () { t.removeEventListener('change', done); t.removeEventListener('cancel', done); if (CLIP.open === o) clipClose(true); };
-      t.addEventListener('change', done); t.addEventListener('cancel', done);
-    }
+  document.addEventListener('click', function (event) {
+    var btn = event.target && event.target.closest && event.target.closest('[data-clip-open]');
+    if (!btn || btn.disabled) return;
+    var picker = btn.parentNode.querySelector('input[type="file"]');
+    if (picker && !picker.disabled) picker.click();
   }, true);
-  document.addEventListener('pointerdown', function (e) {
-    var o = CLIP.open, t = e.target; if (!o) return;
-    if (t && t.closest && (t.closest('[data-clip-menu]') === o.menu || t.closest('[data-clip-open]') === o.btn)) return;
-    clipClose(false);
-  }, true);
-  // QA review 6: Escape closes the menu and nothing under it. The Ask sheet (app.js) and Today's sheet (today-actions.js)
-  // also close on Escape, Today's on this same document in the capture phase, registered after this one: so it stops here.
-  document.addEventListener('keydown', function (e) {
-    if (!CLIP.open || e.key !== 'Escape') return;
-    // Round two 2: only a menu that is open and in the page takes the key; a stale one lets it go on.
-    if (CLIP.open.menu.hidden || CLIP.open.menu.isConnected === false) { CLIP.open = null; return; }
-    e.preventDefault(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); else if (e.stopPropagation) e.stopPropagation();
-    clipClose(true);
-  }, true);
-  // Tab past the last choice leaves the menu: it closes behind the keyboard, as a tap outside does.
-  document.addEventListener('focusin', function (e) {
-    var o = CLIP.open, t = e.target; if (!o || !t || !t.closest) return;
-    if (t.closest('[data-clip-menu]') !== o.menu && t.closest('[data-clip-open]') !== o.btn) clipClose(false);
-  }, true);
-  document.addEventListener('scroll', function () { if (CLIP.open) clipPlace(); }, { capture: true, passive: true });
-  if (window.addEventListener) window.addEventListener('resize', function () { if (CLIP.open) clipPlace(); });
   // The limits in plain words, under the chips of a session turn.
   function limitLine(box) {
-    return box && box.anyBytes ? 'Up to 5 files, ' + mb(box.anyBytes) + ' each (videos up to ' + mb(MAX_VIDEO) + '). The session gets where each one is on your Mac.' : 'Up to 5 photos or files.';
+    return box && box.anyBytes ? 'Up to ' + MAX_ATTS + ' files, ' + mb(box.anyBytes) + ' each (videos up to ' + mb(MAX_VIDEO) + '). The session gets where each one is on your Mac.' : 'Up to ' + MAX_ATTS + ' photos or files.';
   }
   // A composer here has no ui of its own (it is made before COMPOSER_UI below exists): it is the chat's.
   function uiOf(box) { return box.ui || COMPOSER_UI; }
@@ -1848,7 +1745,7 @@
     var list = Array.prototype.slice.call(files || []);
     var refusals = [];
     list.forEach(function (file) {
-      if (box.atts.length >= MAX_ATTS) { refusals.push('Up to 5 attachments per message. ' + file.name + ' was not added.'); return; }
+      if (box.atts.length >= MAX_ATTS) { refusals.push('Up to ' + MAX_ATTS + ' attachments per message. ' + file.name + ' was not added.'); return; }
       var c = box.anyBytes ? classifyForSession(file, box.anyBytes) : classify(file);
       if (c.refuse) { refusals.push(c.refuse); return; }
       var t = { id: uuid(), file: file, name: file.name || (c.kind === 'photo' ? 'Photo' : 'File'), size: file.size, kind: c.kind, mime: c.mime || '', state: 'reading', progress: 0, mediaId: '', thumb: '', error: '' };
@@ -2118,11 +2015,20 @@
         var s = Math.min(1, PHOTO_EDGE / Math.max(w0, h0, 1));
         var w = Math.max(1, Math.round(w0 * s)), h = Math.max(1, Math.round(h0 * s));
         var canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
-        var g = canvas.getContext('2d');
-        g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);   // a transparent PNG gets white, not black, as a JPEG
-        g.drawImage(img, 0, 0, w, h);
-        URL.revokeObjectURL(url);
-        resolve(canvas.toDataURL('image/jpeg', PHOTO_QUALITY));
+        try {
+          var g = canvas.getContext('2d');
+          if (!g) throw new Error('Could not resize this photo. Retry it.');
+          g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+          g.drawImage(img, 0, 0, w, h);
+          var data = canvas.toDataURL('image/jpeg', PHOTO_QUALITY);
+          if (data.indexOf('data:image/jpeg;base64,') !== 0) throw new Error('Could not resize this photo. Retry it.');
+          resolve(data);
+        } catch (err) {
+          reject(err);
+        } finally {
+          canvas.width = canvas.height = 0;
+          URL.revokeObjectURL(url);
+        }
       };
       img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('This browser could not open that photo.')); };
       img.src = url;
@@ -2190,7 +2096,7 @@
     });
   }
   var UPLOAD_COPY = {
-    batch_too_large: 'Too large for one upload.', too_many_images: 'Up to 5 attachments per message.',
+    batch_too_large: 'Too large for one upload.', too_many_images: 'Up to ' + MAX_ATTS + ' attachments per message.',
     media_processing_unavailable: 'The Mac cannot read photos right now.', unsupported_kind: 'COS cannot read this kind of file.',
     unsupported_media_type: 'COS cannot read this kind of file.', file_too_large: 'Too large for COS.', attachment_too_large: 'Too large for COS.',
     server_maintenance: 'The Mac is updating. Retry in a minute.', network: 'The Mac did not answer. Retry when it is awake.',
@@ -2216,10 +2122,14 @@
    * kind, mime }); it gets `xhr` while sending (Remove aborts it) and `thumb` for a photo. hooks.uploading() runs once the
    * bytes start, hooks.progress(0..1) as they go. 6.99.14: the live meeting view's Add file uses this too.
    */
+  // Serialise full-resolution photo decodes to bound mobile WebKit's canvas memory.
+  var photoResizeQueue = Promise.resolve();
   function uploadMedia(t, hooks) {
     var at = new Date(t.file.lastModified || Date.now()).toISOString();
     if (t.kind === 'photo' && !t.raw) {
-      return resizePhoto(t.file).then(function (dataUrl) {
+      var resized = photoResizeQueue.then(function () { return resizePhoto(t.file); });
+      photoResizeQueue = resized.then(function () {}, function () {});
+      return resized.then(function (dataUrl) {
         var data = dataUrl.slice(dataUrl.indexOf(',') + 1);
         var bytes = Math.floor(data.length * 3 / 4);
         if (bytes > MAX_PHOTO) { var big = new Error('Over 2 MB even after resizing.'); big.code = 'photo_too_large'; throw big; }
@@ -3211,7 +3121,7 @@
     k = k || CHAT;
     var input = inputOf(k); var text = input ? input.value.trim() : '';
     if (!text || k.busy || uploadsPending(k) || uploadsFailed(k)) return;
-    // What is shown as sent is exactly what is sent: never more than the server's five per prompt.
+    // What is shown as sent is exactly what is sent: never more than the server's per-prompt limit.
     var ready = readyAtts(k).slice(0, MAX_ATTS);
     k.busy = 'ask'; setNote(k, ''); paintButtons(k);
     var opts = { attachmentIds: ready.map(function (t) { return t.mediaId; }), atts: ready.map(function (t) { return sentAttachment(t); }) };

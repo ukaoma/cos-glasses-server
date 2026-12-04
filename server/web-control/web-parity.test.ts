@@ -138,13 +138,13 @@ describe('the composer: uploads', () => {
     expect(FakeXHR.all[1]!.body).toBe(FakeXHR.all[0]!.body)
   })
 
-  it('five attachments at most; a sixth, a too-big file and a zip are refused before any upload', () => {
+  it('ten attachments at most; an eleventh, a too-big file and a zip are refused before any upload', () => {
     const h = loadChat()
     const k = h.k('chat')
-    h.chat._addFiles(k, [1, 2, 3, 4, 5, 6].map(n => file(`n${n}.txt`, 10, 'text/plain')))
-    expect(k.atts).toHaveLength(5)
-    expect(FakeXHR.all).toHaveLength(5)
-    expect(k.note).toBe('Up to 5 attachments per message. n6.txt was not added.')
+    h.chat._addFiles(k, Array.from({ length: 11 }, (_, i) => i + 1).map(n => file(`n${n}.txt`, 10, 'text/plain')))
+    expect(k.atts).toHaveLength(10)
+    expect(FakeXHR.all).toHaveLength(10)
+    expect(k.note).toBe('Up to 10 attachments per message. n11.txt was not added.')
     const h2 = loadChat()
     h2.chat._addFiles(h2.k('chat'), [file('huge.pdf', 65 * 1048576, 'application/pdf'), file('a.zip', 10, 'application/zip')])
     expect(h2.k('chat').atts).toHaveLength(0)
@@ -156,25 +156,25 @@ describe('the composer: uploads', () => {
 describe('the composer: Ask, Reply and Drop', () => {
   const admitted = (sessionId: string, no: number) => ({ '/api/query-jobs': { job: { jobId: 'j-' + no, sessionId, globalMsgNum: no, status: 'queued' } } })
 
-  it('Ask carries the ready attachment ids (never more than five), the model and the effort', async () => {
+  it('Ask carries the ready attachment ids (never more than ten), the model and the effort', async () => {
     const h = loadChat({ answers: admitted('s-new', 412) })
     h.chat._state.caps = { dropIt: false, jobs: true, steer: false }
     h.chat._state.model = 'codex-frontier'
     h.chat._state.effort = 'max'
     const k = h.k('chat')
-    k.atts = [1, 2, 3, 4, 5, 6].map(n => ({ id: 'a' + n, name: 'p' + n + '.jpg', kind: 'photo', state: 'ready', mediaId: 'm' + n, thumb: '' }))
+    k.atts = Array.from({ length: 11 }, (_, i) => i + 1).map(n => ({ id: 'a' + n, name: 'p' + n + '.jpg', kind: 'photo', state: 'ready', mediaId: 'm' + n, thumb: '' }))
     h.input('cos-input').value = 'What is on these shelves?'
     h.tap('ask')
     await flush()
     const sent = h.posts.find(p => p.path === '/api/query-jobs')!.body
     expect(sent).toMatchObject({ generation: 1, query: 'What is on these shelves?', source: 'web', model: 'codex-frontier', effort: 'max' })
-    expect(sent.attachmentIds).toEqual(['m1', 'm2', 'm3', 'm4', 'm5'])
+    expect(sent.attachmentIds).toEqual(Array.from({ length: 10 }, (_, i) => 'm' + (i + 1)))
     expect(sent).not.toHaveProperty('sessionId')
     await flush()
     // Sent: the box and the chips are cleared, and the chat now continues that conversation.
     expect(k.atts).toEqual([])
     expect(h.chat._state.session).toMatchObject({ id: 's-new' })
-    expect(h.chat._state.asks[0]).toMatchObject({ no: 412, atts: [{ name: 'p1.jpg' }, { name: 'p2.jpg' }, { name: 'p3.jpg' }, { name: 'p4.jpg' }, { name: 'p5.jpg' }] })
+    expect(h.chat._state.asks[0]).toMatchObject({ no: 412, atts: Array.from({ length: 10 }, (_, i) => ({ name: 'p' + (i + 1) + '.jpg' })) })
   })
 
   it('Ask waits while a file is still uploading', async () => {

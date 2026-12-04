@@ -1077,19 +1077,14 @@
       }
     }
   }
-  // QA review 12: an Attach (the rail's, the bar's) on a reply box folded to its smallest found the clip hidden, so its
-  // menu opened and closed at once, and nothing happened. Now the box unfolds first through its own path (`unfold`
-  // returns true when it did), and the clip's menu opens once the clip has a box: reading it lays the page out, so this
-  // all runs inside his tap. If the menu still cannot be placed, Choose a file (the menu's last) opens directly.
+  // A toolbar tap may first need to reveal a collapsed composer. Open its native picker in that same gesture.
   function attachOpen(clip, unfold) {
     if (!clip || clip.disabled) return false;
-    var shown = function () { return !!(clip.getClientRects && clip.getClientRects().length); };
-    if (!shown()) unfold(clip);
-    if (shown() && clip.click) { clip.click(); if (clip.getAttribute && clip.getAttribute('aria-expanded') === 'true') return true; }
-    var wrap = clip.closest && clip.closest('.cc-clip'), files = wrap && wrap.querySelectorAll ? wrap.querySelectorAll('input[type="file"]') : [];
-    var pick = files.length ? files[files.length - 1] : null;
-    if (pick && !pick.disabled && pick.click) { pick.click(); return true; }
-    return false;
+    if (!clip.getClientRects().length) unfold(clip);
+    var wrap = clip.closest('.cc-clip'), picker = wrap && wrap.querySelector('input[type="file"]');
+    if (!picker || picker.disabled) return false;
+    picker.click();
+    return true;
   }
   function chatUnfold(clip) {
     var dock = clip && clip.closest ? clip.closest('.chat-divider-dock') : null;
@@ -7555,7 +7550,7 @@
   // ── files with a message to a session (6.99.27, Miles: "We still don't have the ability to take picture, or add photo
   // or files from the web") ──
   // The COS chat's attach kit (panes/cos-chat.js, W.cosChat.attach), as on Today's reply box: Take photo and the clip,
-  // any file the Mac takes on a turn (threadTurnFileBytes, 64 MB; a video 100 MB), up to 5, sent as it is. The ids go
+  // any file the Mac takes on a turn (threadTurnFileBytes, 64 MB; a video 100 MB), up to the advertised limit, sent as it is. The ids go
   // with the words; the server writes where each file is on the Mac under them. One box per session, kept in this tab.
   var READER_FILES = {};
   function readerKit() { var c = window.COSWeb && window.COSWeb.cosChat; return c && c.attach ? c.attach : null; }
@@ -11293,7 +11288,7 @@
   }
   // ── files with Ask COS (11/07, Miles: "Sometimes I need to pass context via a screenshot, photo or file") ──
   // The COS chat's own clip, chips, limits and upload (panes/cos-chat.js, W.cosChat.attach): photos, PDF, TXT, MD, CSV,
-  // JSON, XLSX, MP4 and MOV, up to 5, pasted, dropped or picked. They go with Ask COS only; the sheet's other rows take
+  // JSON, XLSX, MP4 and MOV, within the per-message limit, pasted, dropped or picked. They go with Ask COS only; the sheet's other rows take
   // words. Ask COS waits for every upload, and a file that failed has to be retried or removed first. Closing the sheet
   // keeps them for the next Ask in this tab.
   var ASK_FILES = null, ASK_SENDING = false;

@@ -94,7 +94,7 @@
   }
   function numOf(t) { return t.no != null ? t.no : t.globalMsgNum; }
   function keyOf(t, i) { var n = numOf(t); return n != null ? String(n) : 'i' + i; }
-  function atts(t) { return Array.isArray(t.attachments) ? t.attachments.slice(0, 5) : []; }
+  function atts(t) { return Array.isArray(t.attachments) ? t.attachments.slice(0, 10) : []; }
   function attKind(a) {
     var m = String(a.mime || '');
     if (/^image\//.test(m)) return 'image';

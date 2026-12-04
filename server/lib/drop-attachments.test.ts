@@ -4,7 +4,7 @@
  *
  * A drop with a photo and a PDF keeps both, the receipt lists each with an id the chat opens, the files outlive the
  * upload store's expiry (and a restart), and Undo removes them. Refusals say what to do: an expired or unknown upload,
- * a sixth file, files with no words, a file already sent with an Ask.
+ * an eleventh file, files with no words, a file already sent with an Ask.
  */
 import express from 'express'
 import type { Server } from 'node:http'
@@ -253,16 +253,16 @@ describe('refusals say what happened and what to do, and save nothing', () => {
     expect(h.media.getRecord(good.id)?.lifecycle).toBe('staged')
   })
 
-  it('six files are refused before anything is pinned; five are taken', async () => {
+  it('eleven files are refused before anything is pinned; ten are taken', async () => {
     const h = await setup()
-    const six = await Promise.all([1, 2, 3, 4, 5, 6].map(n => h.text(`n${n}.txt`)))
-    const out = await h.call('POST', '/drops', { dropId: randomUUID(), text: CARD_WORDS, source: 'web', attachmentIds: six.map(r => r.id) })
+    const eleven = await Promise.all(Array.from({ length: 11 }, (_, i) => i + 1).map(n => h.text(`n${n}.txt`)))
+    const out = await h.call('POST', '/drops', { dropId: randomUUID(), text: CARD_WORDS, source: 'web', attachmentIds: eleven.map(r => r.id) })
     expect(out.status).toBe(400)
-    expect(out.body.error).toEqual({ code: 'too_many_attachments', message: 'Up to 5 files per drop. Remove one, then Drop.' })
-    expect(six.every(r => h.media.getRecord(r.id)?.lifecycle === 'staged')).toBe(true)
-    const five = await h.call('POST', '/drops', { dropId: randomUUID(), text: CARD_WORDS, source: 'web', attachmentIds: six.slice(0, 5).map(r => r.id) })
-    expect(five.status).toBe(200)
-    expect(five.body.drop.attachments).toHaveLength(5)
+    expect(out.body.error).toEqual({ code: 'too_many_attachments', message: 'Up to 10 files per drop. Remove one, then Drop.' })
+    expect(eleven.every(r => h.media.getRecord(r.id)?.lifecycle === 'staged')).toBe(true)
+    const ten = await h.call('POST', '/drops', { dropId: randomUUID(), text: CARD_WORDS, source: 'web', attachmentIds: eleven.slice(0, 10).map(r => r.id) })
+    expect(ten.status).toBe(200)
+    expect(ten.body.drop.attachments).toHaveLength(10)
   })
 
   it('files with no words are refused: a drop is filed by its words', async () => {
@@ -304,11 +304,11 @@ describe('refusals say what happened and what to do, and save nothing', () => {
 
 describe('the contract', () => {
   it('advertises dropIt.attachments, equal to the Ask\'s own cap and the store\'s limit', async () => {
-    expect(dropItCapability({}).attachments).toBe(5)
+    expect(dropItCapability({}).attachments).toBe(10)
     expect(DROP_ATTACHMENTS_MAX).toBe(MAX_ATTACHMENTS_PER_PROMPT)
     expect(DROP_LIMITS.attachments).toBe(MAX_ATTACHMENTS_PER_PROMPT)
     const h = await setup()
-    expect((await h.call('GET', '/drops/settings')).body.attachments).toBe(5)
+    expect((await h.call('GET', '/drops/settings')).body.attachments).toBe(10)
   })
 
   it('a stored drop keeps its file refs, and a bad ref sets the row aside instead of trusting it', () => {
@@ -319,6 +319,6 @@ describe('the contract', () => {
     for (const bad of [{ ...ok, id: '../x' }, { ...ok, name: 'a\nb' }, { ...ok, mime: 'nope' }, { ...ok, size: -1 }]) {
       expect(() => parseDropRecord({ ...base, attachments: [bad] })).toThrow()
     }
-    expect(() => parseDropRecord({ ...base, attachments: Array(6).fill(ok) })).toThrow()
+    expect(() => parseDropRecord({ ...base, attachments: Array(11).fill(ok) })).toThrow()
   })
 })

@@ -43,7 +43,9 @@ export interface MediaAttachmentRef {
 
 /** Hard cap on attachments per prompt — mirrored by upload validation,
  *  query resolution, and the phone composer. */
-export const MAX_ATTACHMENTS_PER_PROMPT = 5
+export const MAX_ATTACHMENTS_PER_PROMPT = 10
+/** Generated output uses its own publisher budget. */
+export const MAX_OUTPUT_IMAGES = 5
 
 /**
  * Sanity bounds for the PARSER, not policy.

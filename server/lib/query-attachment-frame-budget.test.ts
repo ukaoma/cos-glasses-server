@@ -71,7 +71,7 @@ describe('one video always fits the model image budget', () => {
     // Documents the consequence rather than asserting it is desirable: attaching 3+
     // videos is a 400. If that ever needs to become an even per-video clamp, this
     // test is where the decision gets revisited.
-    expect(MAX_ATTACHMENTS_PER_PROMPT).toBe(5)
+    expect(MAX_ATTACHMENTS_PER_PROMPT).toBe(10)
   })
 
   it('the video branch still has no clamp, which is why the ceiling must fit', () => {

@@ -82,9 +82,9 @@ describe('parseTurnAttachmentIds', () => {
     const five = ['a', 'b', 'c', 'd', 'e'].map(c => 'm_' + c.repeat(24))
     expect(parseTurnAttachmentIds(five)).toEqual({ ok: true, ids: five })
   })
-  it('refuses the whole list rather than dropping a file: a sixth, a bad id, a duplicate, a non-array', () => {
-    const six = ['a', 'b', 'c', 'd', 'e', 'f'].map(c => 'm_' + c.repeat(24))
-    expect(parseTurnAttachmentIds(six)).toEqual({ ok: false })
+  it('refuses the whole list rather than dropping a file: an eleventh, a bad id, a duplicate, a non-array', () => {
+    const eleven = '123456789ab'.split('').map(c => 'm_' + c.repeat(24))
+    expect(parseTurnAttachmentIds(eleven)).toEqual({ ok: false })
     expect(parseTurnAttachmentIds([M1, '../etc/passwd'])).toEqual({ ok: false })
     expect(parseTurnAttachmentIds([M1, M1])).toEqual({ ok: false })
     expect(parseTurnAttachmentIds(M1)).toEqual({ ok: false })
@@ -271,7 +271,7 @@ describe('POST .../bindings/:id/turns with attachmentIds', () => {
     const delivered: string[] = []
     const { store, calls } = fakeStore()
     await startBindings(store, delivered)
-    const six = ['a', 'b', 'c', 'd', 'e', 'f'].map(c => 'm_' + c.repeat(24))
+    const eleven = '123456789ab'.split('').map(c => 'm_' + c.repeat(24))
     for (const [i, bad] of [six, [M1, 'nope'], [M1, M1], M1, { a: M1 }].entries()) {
       const t = await bindTurn(`ct-bad-000${i}`, { attachmentIds: bad })
       expect(t.status, JSON.stringify(bad)).toBe(400)

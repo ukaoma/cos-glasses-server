@@ -168,7 +168,7 @@ describe('media API (real middleware order)', () => {
       [{ images: [{ data: '!!not-base64!!' }] }, 400, 'invalid_base64'],
       [{ images: [{ data: Buffer.from('<svg/>').toString('base64') }] }, 400, 'unsupported_format'],
       [{ images: [{ data: Buffer.from('%PDF-1.4 junk').toString('base64') }] }, 400, 'unsupported_format'],
-      [{ images: Array.from({ length: 6 }, () => ({ data: jpegB64 })) }, 400, 'too_many_images'],
+      [{ images: Array.from({ length: 11 }, () => ({ data: jpegB64 })) }, 400, 'too_many_images'],
       [{ images: [] }, 400, 'no_images'],
       [{ images: [{ data: jpegB64 }], kind: 'generated_visual' }, 400, 'unsupported_kind'],
     ]

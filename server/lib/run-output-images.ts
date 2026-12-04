@@ -29,7 +29,7 @@ import {
 } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import {
-  MAX_ATTACHMENTS_PER_PROMPT,
+  MAX_OUTPUT_IMAGES,
   type MediaAttachmentRef,
 } from '../../shared/media-attachment.js'
 import { MAX_OUTPUT_ARTIFACT_BYTES } from './image-safety.js'
@@ -360,8 +360,8 @@ export function createRunOutputImagePublisher(
 ): RunOutputImagePublisher {
   const target = safeTarget(options)
   const maxImages = typeof options.maxImages === 'number' && Number.isFinite(options.maxImages)
-    ? Math.max(0, Math.min(MAX_ATTACHMENTS_PER_PROMPT, Math.floor(options.maxImages)))
-    : MAX_ATTACHMENTS_PER_PROMPT
+    ? Math.max(0, Math.min(MAX_OUTPUT_IMAGES, Math.floor(options.maxImages)))
+    : MAX_OUTPUT_IMAGES
   const tempRoot = assertTempRoot(options.tempRoot ?? '/tmp')
   cleanupStaleRunOutputImageDirs({ tempRoot })
 

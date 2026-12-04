@@ -99,138 +99,23 @@ function chatParts(html: string) {
   return { form, line, row }
 }
 
-/** A clip, its menu and three inputs, as clipHtml draws them, with the boxes clipPlace reads. */
-function clipDom(o: { top?: number; offset?: [number, number]; disabled?: boolean } = {}) {
-  const attrs: Record<string, string> = { 'aria-expanded': 'false' }
-  let focused = ''
-  const menu: any = { hidden: true, isConnected: true, style: {} as Record<string, string> }
-  const wrap: any = { querySelector: (s: string) => (s === '[data-clip-menu]' ? menu : null) }
-  const btn: any = {
-    isConnected: true, getClientRects: () => [1], focus: () => { focused = 'clip' },
-    getBoundingClientRect: () => ({ top: o.top ?? 600, bottom: (o.top ?? 600) + 44, left: 20, right: 64 }),
-    setAttribute: (k: string, v: string) => { attrs[k] = v }, getAttribute: (k: string) => attrs[k] ?? null,
-    closest: (s: string) => (s === '[data-clip-open]' ? btn : s === '.cc-clip' ? wrap : null),
-  }
-  const inputs = ['Take a photo', 'Choose a photo', 'Choose a file'].map(name => {
-    const on: Record<string, Array<() => void>> = {}
-    return {
-      name, type: 'file', disabled: !!o.disabled, focus: () => { focused = name },
-      closest: (s: string) => (s === '[data-clip-menu]' ? menu : null),
-      addEventListener: (t: string, fn: () => void) => { (on[t] ??= []).push(fn) },
-      removeEventListener: (t: string, fn: () => void) => { on[t] = (on[t] || []).filter(x => x !== fn) },
-      emit: (t: string) => [...(on[t] || [])].forEach(fn => fn()), on,
-    }
-  })
-  const [ox, oy] = o.offset ?? [0, 0]
-  menu.querySelectorAll = (s: string) => (s === 'input[type="file"]' ? inputs : [])
-  menu.querySelector = (s: string) => (s === 'input:not([disabled])' ? inputs.find(i => !i.disabled) ?? null : null)
-  // A transformed sheet moves a fixed box: 0,0 lands at ox,oy.
-  menu.getBoundingClientRect = () => ({ left: ox + (parseFloat(menu.style.left) || 0), top: oy + (parseFloat(menu.style.top) || 0), width: 184, height: 140 })
-  const outside = { closest: () => null }
-  return { btn, menu, inputs, outside, attrs, focused: () => focused }
-}
-
-describe('slide 3: the camera lives inside the clip, at every width', () => {
-  it('on a phone or the Duo the clip holds Take a photo, Choose a photo and Choose a file, in that order', () => {
-    const { kit } = loadChat(true)
+describe('paperclip opens the native chooser', () => {
+  it.each([true, false])('has one multi-file input and opens it once in the tap, coarse=%s', coarse => {
+    const { kit, fire } = loadChat(coarse)
     const html = kit.clipHtml('data-x-file')
-    expect(html.match(/data-clip-open/g) || [], 'one clip button').toHaveLength(1)
-    // QA review 3: the clip says it opens a menu, and which one.
-    const open = /<button type="button" class="cx-btn cc-attach" data-clip-open aria-haspopup="true" aria-controls="(cc-clip-menu-\d+)" aria-expanded="false"/.exec(html)
-    expect(open, 'the clip button').not.toBeNull()
-    expect(html, 'the menu starts closed, under the id the clip names').toContain('class="cc-clip-menu" id="' + open![1] + '" data-clip-menu role="group" aria-label="Attach photos or files" hidden>')
-    expect(kit.clipHtml('data-x-file'), 'each clip its own menu id').not.toContain('aria-controls="' + open![1] + '"')
-    const items = [...html.matchAll(/<label class="cc-clip-item">.*?<span>([^<]+)<\/span><input ([^>]*)><\/label>/g)].map(m => [m[1], m[2]])
-    expect(items.map(i => i[0])).toEqual(['Take a photo', 'Choose a photo', 'Choose a file'])
-    expect(items[0]![1]).toBe('type="file" class="cc-file" accept="image/*" capture="environment" data-x-file aria-label="Take a photo"')
-    expect(items[1]![1]).toBe('type="file" class="cc-file" multiple accept="image/*,.heic,.heif,video/mp4,.mp4,video/quicktime,.mov" data-x-file aria-label="Choose a photo"')
-    expect(items[2]![1]).toBe('type="file" class="cc-file" multiple accept="' + kit.accept + '" data-x-file aria-label="Choose a file"')
-    expect(html, 'the icons are in the sprite').toContain('#i-camera')
-    expect(html).toContain('#i-photo')
-    expect(html).toContain('#i-doc')
-  })
-  it('a desk with a mouse has no Take a photo (a desktop browser would open a second file picker under that name)', () => {
-    const { kit } = loadChat(false)
-    const html = kit.clipHtml('data-x-file')
-    expect(html).not.toContain('capture=')
-    expect([...html.matchAll(/<span>([^<]+)<\/span><input /g)].map(m => m[1])).toEqual(['Choose a photo', 'Choose a file'])
-  })
-  it('a session turn takes any file: Choose a file has no accept list, the photo picker keeps its own', () => {
-    const { kit } = loadChat(true)
-    const html = kit.clipHtml('data-sx-file', { any: 64 * 1048576 })
-    expect(html).toContain('aria-label="Attach photos or files, up to 5, 64 MB each"')
-    expect(html).toContain('class="cc-file" multiple data-sx-file aria-label="Choose a file"')
-  })
-  it('no camera beside the clip, at any width: cameraHtml draws nothing for its callers', () => {
-    for (const coarse of [true, false]) expect(loadChat(coarse).kit.cameraHtml('data-ask-file')).toBe('')
-    const { chat } = loadChat(true)
-    const form = chat._chatSkeleton()
-    expect(form).not.toContain('cc-camera')
-    expect(form.match(/data-clip-open/g) || []).toHaveLength(1)
-    expect(CMP, 'no width rule hides a camera any more').not.toContain('.cc-camera { display: none; }')
-  })
-  it('a tap opens the menu right above the clip, a second tap closes it', () => {
-    const { fire } = loadChat(true), d = clipDom()
-    fire('click', { target: d.btn, detail: 1 })
-    expect(d.menu.hidden).toBe(false)
-    expect(d.attrs['aria-expanded']).toBe('true')
-    expect([d.menu.style.left, d.menu.style.top], 'left on the clip, 6 px above it').toEqual(['20px', 600 - 140 - 6 + 'px'])
-    expect(d.focused(), 'a tap leaves focus where it was').toBe('')
-    fire('click', { target: d.btn, detail: 1 })
-    expect(d.menu.hidden).toBe(true)
-    expect(d.attrs['aria-expanded']).toBe('false')
-  })
-  it('with no room above, it opens below the clip; inside a moved sheet it still lands on the clip', () => {
-    const a = loadChat(true), low = clipDom({ top: 60 })
-    a.fire('click', { target: low.btn, detail: 1 })
-    expect(low.menu.style.top).toBe(60 + 44 + 6 + 'px')
-    const b = loadChat(true), moved = clipDom({ offset: [10, 50] })
-    b.fire('click', { target: moved.btn, detail: 1 })
-    expect([moved.menu.style.left, moved.menu.style.top]).toEqual([20 - 10 + 'px', 600 - 140 - 6 - 50 + 'px'])
-  })
-  it('a tap outside or Escape closes it (Escape hands focus back to the clip); a tap inside keeps it until the choice', async () => {
-    const { fire } = loadChat(true), d = clipDom()
-    fire('click', { target: d.btn, detail: 1 })
-    fire('pointerdown', { target: d.inputs[1] })
-    expect(d.menu.hidden, 'a press on a choice keeps it').toBe(false)
-    fire('click', { target: d.inputs[1], detail: 1 })
-    await new Promise(r => setTimeout(r, 0))
-    expect(d.menu.hidden, 'QA review 13: still rendered while the picker opens').toBe(false)
-    d.inputs[1]!.emit('change')
-    expect(d.menu.hidden, 'the choice is in; the menu goes').toBe(true)
-    expect(d.focused(), 'QA review 3: focus back on the clip, not on an input in a hidden menu').toBe('clip')
-    fire('click', { target: d.btn, detail: 1 })
-    fire('pointerdown', { target: d.outside })
-    expect(d.menu.hidden).toBe(true)
-    fire('click', { target: d.btn, detail: 1 })
-    let prevented = false
-    fire('keydown', { key: 'Escape', preventDefault: () => { prevented = true } })
-    expect([d.menu.hidden, prevented, d.focused()]).toEqual([true, true, 'clip'])
-    fire('click', { target: d.btn, detail: 1 })
-    fire('focusin', { target: d.inputs[2] })
-    expect(d.menu.hidden, 'focus on a choice keeps it').toBe(false)
-    fire('focusin', { target: d.outside })
-    expect(d.menu.hidden, 'Tab past the last choice closes it').toBe(true)
-  })
-  it('from a key, the first choice takes focus; a full clip opens nothing', () => {
-    const a = loadChat(true), d = clipDom()
-    a.fire('click', { target: d.btn, detail: 0 })
-    expect(d.focused()).toBe('Take a photo')
-    const b = loadChat(true), full = clipDom({ disabled: true })
-    b.fire('click', { target: full.btn, detail: 1 })
-    expect([full.menu.hidden, full.attrs['aria-expanded']]).toEqual([true, 'false'])
-  })
-  it('the menu is fixed to the screen, so a scrolling reply box cannot clip it, and its closed state is hidden', () => {
-    expect(CMP).toContain('.cc-clip { display: contents; }')
-    expect(CMP).toContain('.cc-clip-menu { position: fixed; z-index: 40; display: grid;')
-    expect(CMP).toContain('.cc-clip-menu[hidden] { display: none; }')
-    expect(CMP, 'each choice is a 44 px row').toMatch(/\.cc-clip-item \{ position: relative; display: flex; align-items: center; gap: 10px; min-height: 44px;/)
-  })
-  it('the rail\'s Attach opens the same menu, in Messages and in a Sessions reader', () => {
-    // Merge of slide 3 with slide 11: the entry opens the clip's menu AND is bar-only on the folded Duo (rail: false).
-    expect(APP).toContain("{ label: 'Attach a file', icon: 'clip', go: '#pane-messages .cc-composer [data-clip-open]', bar: true, rail: false }")
-    expect(APP).toContain("attachOpen(document.querySelector('#session-clip [data-clip-open]'), function () {")
-    expect(APP).not.toContain('label:not(.cc-camera) [data-cos-file]')
+    expect(html.match(/type="file"/g)).toHaveLength(1)
+    expect(html).toContain('multiple accept="image/*,')
+    expect(html).not.toContain('data-clip-menu')
+    expect(kit.clipHtml('data-x-file', { any: 64 * 1048576 })).not.toContain('accept=')
+    let opened = 0
+    const picker = { disabled: false, click: () => opened++ }
+    const btn = { disabled: false, parentNode: { querySelector: () => picker } }
+    const tap = () => fire('click', { target: { closest: (s: string) => s === '[data-clip-open]' ? btn : null } })
+    tap()
+    expect(opened).toBe(1)
+    picker.disabled = true
+    tap()
+    expect(opened).toBe(1)
   })
 })
 
@@ -349,7 +234,7 @@ describe('slide 5: only the clip and send stay in the box; Ask | Drop and the mo
       const { form, row } = chatParts(chat._chatSkeleton())
       const menu = row.slice(row.indexOf('<span class="cc-clip-menu"'), row.indexOf('</span></span>') + 14)
       const controls = [...row.replace(menu, '').matchAll(/<(?:button|label)\b[^>]*>/g)].map(m => m[0])
-      expect(controls.map(c => c.replace(/ aria-controls="cc-clip-menu-\d+"/, ''))).toEqual(['<button type="button" class="cx-btn cc-attach" data-clip-open aria-haspopup="true" aria-expanded="false" title="Attach photos, videos or files">',
+      expect(controls.map(c => c.replace(/ aria-controls="cc-clip-menu-\d+"/, ''))).toEqual(['<button type="button" class="cx-btn cc-attach" data-clip-open aria-label="Attach photos, videos or files" title="Attach photos, videos or files">',
         '<button type="button" class="cx-btn primary cc-ask cmp-go" data-cos="ask">'])
       expect(form, 'no tune icon, no Model or Effort, no mic in the box').not.toMatch(/cmp-i-tune|data-cos="menus"|data-cos-model|data-cos-effort|mic/i)
     })
@@ -449,7 +334,6 @@ describe('slide 23: the Today Ask box is 44 px with an 8 px corner', () => {
     expect(APP_CSS).toMatch(/--radius: 8px;/)
     for (const d of all.slice(1)) expect(d).not.toMatch(/height|border-radius/)
     expect(APP_CSS.match(/\.ask-bar[^{]*\{[^}]*(?:min-height: (?:46|52)px|border-radius: 14px)/g), 'the old 52, 46 and 14 are gone').toBeNull()
-    expect(CMP, 'the clip menu takes the same token').toMatch(/\.cc-clip-menu \{[^}]*border-radius: var\(--radius\);/)
   })
 })
 
@@ -755,51 +639,6 @@ describe('QA review 4: leaving the COS thread puts the line back on Ask, also wh
   })
 })
 
-describe('QA review 5: the clip menu follows the visual viewport while open', () => {
-  it('a keyboard going down (visual viewport resize, no window resize) moves the menu with the clip; closed, it stops listening', () => {
-    const vvl: Record<string, Array<() => void>> = {}
-    const vv = { addEventListener: (t: string, fn: () => void) => { (vvl[t] ??= []).push(fn) }, removeEventListener: (t: string, fn: () => void) => { vvl[t] = (vvl[t] || []).filter(x => x !== fn) } }
-    const a = loadChat(true, { vv }), d = clipDom({ top: 300 })
-    a.fire('click', { target: d.btn, detail: 1 })
-    expect(d.menu.style.top).toBe(300 - 140 - 6 + 'px')
-    expect([(vvl.resize || []).length, (vvl.scroll || []).length]).toEqual([1, 1])
-    // The keyboard goes down: the clip drops to the screen's foot.
-    d.btn.getBoundingClientRect = () => ({ top: 600, bottom: 644, left: 20, right: 64 })
-    vvl.resize!.forEach(fn => fn())
-    expect(d.menu.style.top, 'placed again above the clip').toBe(600 - 140 - 6 + 'px')
-    d.btn.getBoundingClientRect = () => ({ top: 560, bottom: 604, left: 20, right: 64 })
-    vvl.scroll!.forEach(fn => fn())
-    expect(d.menu.style.top).toBe(560 - 140 - 6 + 'px')
-    a.fire('pointerdown', { target: d.outside })
-    expect(d.menu.hidden).toBe(true)
-    expect([(vvl.resize || []).length, (vvl.scroll || []).length], 'listeners gone once closed').toEqual([0, 0])
-  })
-})
-
-describe('QA review 6: Escape in the clip menu closes only the menu', () => {
-  /** A document's keydown as the browser runs it: capture listeners in the order they were added, then bubble ones,
-   *  stopping where a listener stops it. The chat's listener is first: cos-chat.js loads at boot, today-actions.js later. */
-  function dispatch(listeners: Array<(e: any) => void>, key: string) {
-    let stopped = false, prevented = false
-    const e = { key, preventDefault: () => { prevented = true }, stopImmediatePropagation: () => { stopped = true }, stopPropagation: () => { stopped = true } }
-    for (const fn of listeners) { if (stopped) break; fn(e) }
-    return { stopped, prevented }
-  }
-  it('with the menu open in the Ask sheet, Escape closes the menu, hands focus to the clip, and the sheet stays open', () => {
-    const a = loadChat(true), d = clipDom()
-    let sheetOpen = true
-    const ask = (e: any) => { if (e.key === 'Escape' && sheetOpen) { e.preventDefault(); sheetOpen = false } }   // app.js closeAsk, today-actions close
-    a.fire('click', { target: d.btn, detail: 1 })
-    expect(d.menu.hidden).toBe(false)
-    const chatKeydown = (e: any) => a.fire('keydown', e)
-    const r = dispatch([chatKeydown, ask], 'Escape')
-    expect([d.menu.hidden, d.focused(), r.stopped, sheetOpen]).toEqual([true, 'clip', true, true])
-    // With the menu closed, the next Escape is the sheet's.
-    dispatch([chatKeydown, ask], 'Escape')
-    expect(sheetOpen).toBe(false)
-  })
-})
-
 describe('QA review 8: no dead wiring', () => {
   it('the chevron is inside the effort\'s picker (its select covers it), so a tap on the chevron opens the effort list', () => {
     const { chat } = loadChat(true)
@@ -823,23 +662,6 @@ describe('QA review 8: no dead wiring', () => {
   })
 })
 
-describe('QA review 5, Codex\'s WebKit check: the menu is placed inside the visual viewport, not the window', () => {
-  const vvOf = (offsetTop: number, height: number) => ({ offsetTop, offsetLeft: 0, height, width: 390, addEventListener() {}, removeEventListener() {} })
-  it('the keyboard leaves 300 to 549 px in sight and the clip is in it: the whole menu is inside the visible box', () => {
-    const a = loadChat(true, { vv: vvOf(300, 249) }), d = clipDom({ top: 420 })
-    a.fire('click', { target: d.btn, detail: 1 })
-    const top = parseFloat(d.menu.style.top), bottom = top + 140
-    expect(d.menu.hidden).toBe(false)
-    expect(top, 'not above the visible top').toBeGreaterThanOrEqual(300)
-    expect(bottom, 'not under the keyboard').toBeLessThanOrEqual(549)
-  })
-  it('the clip is under the keyboard (Attach at 750 px, the visible box ending at 549): the menu closes', () => {
-    const a = loadChat(true, { vv: vvOf(0, 549) }), d = clipDom({ top: 750 })
-    a.fire('click', { target: d.btn, detail: 1 })
-    expect([d.menu.hidden, d.attrs['aria-expanded']]).toEqual([true, 'false'])
-  })
-})
-
 describe('QA review 9: each Ask | Drop word takes at least 44 by 44 px of tap, and the two never overlap', () => {
   it('Ask\'s layer grows to its left, Drop\'s to its right, from the rule between them', () => {
     expect(CMP).toContain(".cc-mode-btn::before { content: ''; position: absolute; left: 0; top: 50%; width: max(44px, 100%); height: 44px; transform: translateY(-50%); }")
@@ -856,27 +678,6 @@ describe('QA review 9: each Ask | Drop word takes at least 44 by 44 px of tap, a
 })
 
 describe('QA review 11: a failure that leaves nothing on screen reports once, numbers only', () => {
-  const vvOf = (offsetTop: number, height: number) => ({ offsetTop, offsetLeft: 0, height, width: 390, addEventListener() {}, removeEventListener() {} })
-  it('a clip tap that should open the menu and cannot (out of sight, no box, no menu): one clip-menu-fail a page load', () => {
-    const a = loadChat(true, { vv: vvOf(0, 549) }), crumbs: Array<[string, Record<string, unknown>]> = []
-    ;(a.W as any).layoutCrumb = (what: string, nums: Record<string, unknown>) => { crumbs.push([what, nums]); return true }
-    const d = clipDom({ top: 750 })
-    a.fire('click', { target: d.btn, detail: 1 })
-    a.fire('click', { target: d.btn, detail: 1 })
-    expect(crumbs).toEqual([['clip-menu-fail', { why: 3, bw: 0, bh: 0, bt: 750 }]])
-    for (const v of Object.values(crumbs[0]![1])) expect(typeof v, 'numbers only').toBe('number')
-    // A full clip opening nothing is on purpose (dimmed), not a failure.
-    const b = loadChat(true), more: string[] = []
-    ;(b.W as any).layoutCrumb = (what: string) => { more.push(what); return true }
-    b.fire('click', { target: clipDom({ disabled: true }).btn, detail: 1 })
-    expect(more).toEqual([])
-    // No menu under the clip at all.
-    const c = loadChat(true), none: Array<[string, unknown]> = []
-    ;(c.W as any).layoutCrumb = (what: string, nums: unknown) => { none.push([what, nums]); return true }
-    const bare: any = { closest: (s: string) => (s === '[data-clip-open]' ? bare : s === '.cc-clip' ? { querySelector: () => null } : null), setAttribute() {} }
-    c.fire('click', { target: bare, detail: 1 }); c.fire('click', { target: bare, detail: 1 })
-    expect(none).toEqual([['clip-menu-fail', { why: 1 }]])
-  })
   it('the hint cannot be measured on a shown field: one hint-fit-fail a page load; a hidden pane is not a failure', () => {
     const style = { paddingLeft: '8px', paddingRight: '8px', fontSize: '16px' }
     const a = loadChat(true, { style }), crumbs: Array<[string, Record<string, unknown>]> = []
@@ -893,82 +694,20 @@ describe('QA review 11: a failure that leaves nothing on screen reports once, nu
   })
 })
 
-describe('QA review 12: Attach on a folded reply box unfolds it, then opens the clip menu, or the file picker', () => {
+describe('toolbar file picker', () => {
   const fn = (name: string) => { const a = APP.indexOf('  function ' + name + '('); let i = APP.indexOf('{', a), d = 0; for (; i < APP.length; i++) { if (APP[i] === '{') d++; else if (APP[i] === '}' && --d === 0) break } return APP.slice(a, i + 1) }
-  const TABLE = APP.slice(APP.indexOf('  var RAIL_TABLE = {'), APP.indexOf('  function railPaneKey('))
-  /** A clip the fold hides until it unfolds, whose click opens its menu only while it has a box (cos-chat.js clipToggle). */
-  function clip(o: { foldedSize?: 'focus' | 'middle'; placeable?: boolean } = {}) {
-    const log: string[] = []
-    const dock: any = { size: o.foldedSize ?? 'focus', getAttribute: (k: string) => (k === 'data-chat-size' ? dock.size : null), __chatDivider: { reveal: () => { log.push('reveal'); dock.size = 'middle' } } }
-    const files = ['Take a photo', 'Choose a photo', 'Choose a file'].map(n => ({ disabled: false, click: () => log.push('input ' + n) }))
-    let expanded = 'false'
-    const el: any = {
-      disabled: false, getClientRects: () => (dock.size === 'focus' || (o as any).sxFolded?.() ? [] : [1]),
-      getAttribute: (k: string) => (k === 'aria-expanded' ? expanded : null),
-      click: () => { log.push('clip'); expanded = el.getClientRects().length && o.placeable !== false ? 'true' : 'false' },
-      closest: (s: string) => (s === '.chat-divider-dock' ? dock : s === '.cc-clip' ? { querySelectorAll: () => files } : null),
-    }
-    return { el, log, dock }
-  }
-  it('Messages, the box folded by the grip: the bar\'s Attach reveals the box and opens the clip menu', () => {
-    const c = clip()
-    const document = { querySelectorAll: () => [c.el], querySelector: () => c.el }
-    // eslint-disable-next-line no-new-func
-    const go = new Function('document', TABLE + fn('railPaneTarget') + fn('attachOpen') + fn('chatUnfold') + fn('railPaneGo') + '\nreturn railPaneGo;')(document)
-    expect(go('messages:0')).toBe(true)
-    expect(c.log).toEqual(['reveal', 'clip'])
-  })
-  it('Messages, the box shown but the menu cannot be placed: Choose a file opens directly; open already, the clip alone', () => {
-    const c = clip({ foldedSize: 'middle', placeable: false })
-    const document = { querySelectorAll: () => [c.el], querySelector: () => c.el }
-    // eslint-disable-next-line no-new-func
-    const go = new Function('document', TABLE + fn('railPaneTarget') + fn('attachOpen') + fn('chatUnfold') + fn('railPaneGo') + '\nreturn railPaneGo;')(document)
-    expect(go('messages:0')).toBe(true)
-    expect(c.log).toEqual(['clip', 'input Choose a file'])
-    const d = clip({ foldedSize: 'middle' })
-    // eslint-disable-next-line no-new-func
-    const go2 = new Function('document', TABLE + fn('railPaneTarget') + fn('attachOpen') + fn('chatUnfold') + fn('railPaneGo') + '\nreturn railPaneGo;')({ querySelectorAll: () => [d.el], querySelector: () => d.el })
-    go2('messages:0')
-    expect(d.log).toEqual(['clip'])
-  })
-  it('a Sessions reader folded to its smallest: the rail\'s Attach unfolds the dock to middle, then opens the clip menu', () => {
-    let size = 'focus'
-    const log: string[] = []
-    const files = [{ disabled: false, click: () => log.push('input Choose a file') }]
-    let expanded = 'false'
-    const el: any = { disabled: false, getClientRects: () => (size === 'focus' ? [] : [1]), getAttribute: () => expanded,
-      click: () => { log.push('clip'); expanded = size === 'focus' ? 'false' : 'true' }, closest: (s: string) => (s === '.cc-clip' ? { querySelectorAll: () => files } : null) }
-    const run = (h: string) => {
-      size = h; log.length = 0; expanded = 'false'
-      // eslint-disable-next-line no-new-func
-      new Function('document', 'sxDockHeight', 'sxDockSet', 'openSessionStart', 'sxToNewest', fn('attachOpen') + fn('railAct') + '\nrailAct("attach");')(
-        { querySelector: (s: string) => (s === '#session-clip [data-clip-open]' ? el : null) }, () => size, (v: string) => { log.push('dock ' + v); size = v }, null, null)
-      return log.slice()
-    }
-    expect(run('focus')).toEqual(['dock middle', 'clip'])
-    expect(run('middle')).toEqual(['clip'])
-  })
-})
-
-describe('QA review 13: a choice keeps its input rendered until the picker answers', () => {
-  it('during the tap and after it the menu stays shown; change or cancel closes it with focus on the clip; outside and Escape stay immediate', async () => {
-    const a = loadChat(true), d = clipDom()
-    a.fire('click', { target: d.btn, detail: 1 })
-    // The tap on Take a photo: the browser opens the camera as this click's default action.
-    a.fire('click', { target: d.inputs[0], detail: 1 })
-    expect(d.menu.hidden, 'rendered in the click\'s dispatch').toBe(false)
-    await new Promise(r => setTimeout(r, 0)); await new Promise(r => setTimeout(r, 0))
-    expect(d.menu.hidden, 'and on the next ticks').toBe(false)
-    d.inputs[0]!.emit('cancel')
-    expect([d.menu.hidden, d.focused()], 'the camera cancelled').toEqual([true, 'clip'])
-    expect((d.inputs[0]!.on.change || []).length + (d.inputs[0]!.on.cancel || []).length, 'its listeners are gone').toBe(0)
-    a.fire('click', { target: d.btn, detail: 1 })
-    a.fire('click', { target: d.inputs[2], detail: 1 })
-    d.inputs[2]!.emit('change')
-    expect(d.menu.hidden).toBe(true)
-    a.fire('click', { target: d.btn, detail: 1 })
-    a.fire('pointerdown', { target: d.outside })
-    expect(d.menu.hidden, 'a tap outside closes at once').toBe(true)
+  it('reveals a folded composer and opens its enabled file input once in the same tap', () => {
+    const open = new Function(fn('attachOpen') + '\nreturn attachOpen')()
+    let shown = false
+    const events: string[] = []
+    const picker = { disabled: false, click: () => events.push('pick') }
+    const clip = { disabled: false, getClientRects: () => shown ? [1] : [], closest: () => ({ querySelector: () => picker }) }
+    const unfold = () => { shown = true; events.push('unfold') }
+    expect(open(clip, unfold)).toBe(true)
+    expect(open(clip, unfold)).toBe(true)
+    picker.disabled = true
+    expect(open(clip, unfold)).toBe(false)
+    expect(events).toEqual(['unfold', 'pick', 'pick'])
   })
 })
 
@@ -1012,36 +751,6 @@ describe('round two 1: Drop resets only when the route leaves the thread, not wh
     a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
     a.route('today', [])
     expect(a.chat._state.sendAs, 'outside to outside is not a leaving').toBe('drop')
-  })
-})
-
-describe('round two 2: a route change closes the clip menu, and a stale menu never swallows Escape', () => {
-  function dispatch(listeners: Array<(e: any) => void>, key: string) {
-    let stopped = false
-    const e = { key, preventDefault() {}, stopImmediatePropagation: () => { stopped = true }, stopPropagation: () => { stopped = true } }
-    for (const fn of listeners) { if (stopped) break; fn(e) }
-    return stopped
-  }
-  it('open the menu, change the route, press Escape: the menu is closed and a later listener gets the key', () => {
-    const a = loadChat(true), d = clipDom()
-    a.route('messages', ['cos'])
-    a.fire('click', { target: d.btn, detail: 1 })
-    expect(d.menu.hidden).toBe(false)
-    a.route('messages', ['cos'])
-    expect(d.menu.hidden, 'the same route again leaves it open').toBe(false)
-    a.route('today', [])
-    expect([d.menu.hidden, d.attrs['aria-expanded']]).toEqual([true, 'false'])
-    let later = 0
-    const stopped = dispatch([(e: any) => a.fire('keydown', e), (e: any) => { if (e.key === 'Escape') later++ }], 'Escape')
-    expect([stopped, later]).toEqual([false, 1])
-  })
-  it('a menu drawn away (the composer drawn again) with no route change: Escape still goes on', () => {
-    const a = loadChat(true), d = clipDom()
-    a.fire('click', { target: d.btn, detail: 1 })
-    d.menu.isConnected = false
-    let later = 0
-    const stopped = dispatch([(e: any) => a.fire('keydown', e), (e: any) => { if (e.key === 'Escape') later++ }], 'Escape')
-    expect([stopped, later]).toEqual([false, 1])
   })
 })
 

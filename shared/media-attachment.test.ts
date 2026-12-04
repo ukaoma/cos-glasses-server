@@ -124,7 +124,7 @@ describe('parseMediaAttachmentRefs / parseMediaIdList', () => {
   })
 
   it('caps at the per-prompt maximum', () => {
-    const many = Array.from({ length: 10 }, (_, i) =>
+    const many = Array.from({ length: MAX_ATTACHMENTS_PER_PROMPT + 1 }, (_, i) =>
       goodRef({ id: `m_${String(i).repeat(24).slice(0, 24)}`.replace(/[^m_0-9a-f]/g, '0') }))
     // ensure ids are valid + unique
     const withIds = many.map((r, i) => ({ ...r, id: `m_${i.toString(16).padStart(24, '0')}` }))
@@ -146,7 +146,7 @@ describe('parseMediaAttachmentRefs / parseMediaIdList', () => {
   })
 
   it('keeps legacy/non-array sources harmless and caps the merged result', () => {
-    const many = Array.from({ length: 8 }, (_, i) => goodRef({
+    const many = Array.from({ length: MAX_ATTACHMENTS_PER_PROMPT + 1 }, (_, i) => goodRef({
       id: `m_${i.toString(16).padStart(24, '0')}`,
     }))
     expect(mergeMediaAttachmentRefs(undefined, 'legacy', many.slice(0, 3), many.slice(3)))

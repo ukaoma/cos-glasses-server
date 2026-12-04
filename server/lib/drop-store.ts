@@ -11,6 +11,7 @@
  * writes, and a bad row set aside on its own instead of taking the store down. Nothing here logs words: the only
  * console line is a count of quarantined rows.
  */
+import { MAX_ATTACHMENTS_PER_PROMPT } from '../../shared/media-attachment.js'
 import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { durableAtomicWriteFileSync } from './atomic-fs.js'
@@ -142,7 +143,7 @@ export const DROP_LIMITS = {
   /** 7.0.53: the Reply ready excerpt (code points), the earlier excerpts kept on the newest item, and the largest count. */
   excerpt: 400, earlier: 5, count: 1_000_000,
   /** Files on one drop: the Ask's own cap (shared/media-attachment.ts MAX_ATTACHMENTS_PER_PROMPT). */
-  attachments: 5, attachmentName: 255,
+  attachments: MAX_ATTACHMENTS_PER_PROMPT, attachmentName: 255,
   /** Retention (plan section 6): drop records and links a year; undone drops and chat receipts 30 days. */
   keepDropDays: 365, keepUndoneDays: 30, keepReceiptDays: 30,
   undoMs: 24 * 60 * 60_000,

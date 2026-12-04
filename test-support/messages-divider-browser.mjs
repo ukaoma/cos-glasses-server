@@ -711,10 +711,8 @@ async function run(engine, size, touch) {
       const clip = form.locator('input[type="file"]');
       assert.ok((await clip.count()) > 0, 'Attachment input must remain available');
       const attach = form.locator('.cc-attach').first();
-      await press(attach);
-      await expect(attach).toHaveAttribute('aria-expanded', 'true');
-      const chooseFile = form.locator('.cc-clip-item').filter({hasText: 'Choose a file'});
-      const [picked] = await Promise.all([page.waitForEvent('filechooser'), press(chooseFile)]);
+      const [picked] = await Promise.all([page.waitForEvent('filechooser'), press(attach)]);
+      assert.ok(picked.isMultiple(), 'The native chooser must allow multiple attachments');
       await picked.setFiles([]);
       await expect(input).toHaveValue(draft);
       await expect(ask).toBeVisible();

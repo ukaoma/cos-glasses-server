@@ -82,7 +82,7 @@ import {
 import {
   attachmentHistoryPrefix,
   defaultAttachmentRequest,
-  MAX_ATTACHMENTS_PER_PROMPT,
+  MAX_OUTPUT_IMAGES,
   mediaCategoryOf,
   type MediaAttachmentRef,
 } from '../../shared/media-attachment.js'
@@ -476,7 +476,7 @@ export async function callCodexStreaming(
     : null
   const imageInputs: ModelImageInput[] = images ?? []
   const imagePaths = imageInputs.map(input => input.path)
-  const outputImageBudget = Math.max(0, MAX_ATTACHMENTS_PER_PROMPT - imageInputs.length)
+  const outputImageBudget = Math.max(0, MAX_OUTPUT_IMAGES - imageInputs.length)
   const startTime = Date.now()
   const run = startCodexRun({
     cosSessionId: sid,
