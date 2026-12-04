@@ -1104,7 +1104,8 @@
     r = r || parseRoute();
     if (typeof railPanePaint === 'function') railPanePaint(r);
     var reader = r.pane === 'sessions' && r.args.length === 2 && !isTabRoute(r.args);
-    var list = r.pane === 'sessions' && r.args.length === 0 && (typeof SX !== 'object' || SX.view === 'sessions');
+    var list = r.pane === 'sessions' && (isTabRoute(r.args) ? r.args[1] === 'sessions' :
+      r.args.length === 0 && (typeof SX !== 'object' || SX.view === 'sessions'));
     var files = reader && typeof readerFilesOn === 'function' && readerFilesOn();
     railShow('rail-start', list); railShow('rail-latest', reader); railShow('rail-attach', files);
     railShow('rail-counts', r.pane === 'today');

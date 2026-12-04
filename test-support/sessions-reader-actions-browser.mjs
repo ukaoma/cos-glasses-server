@@ -51,6 +51,9 @@ for (const engine of [webkit, chromium]) {
       const page = await context.newPage();
       page.setDefaultTimeout(5000);
       const launchers = page.locator('[data-sx="start-session"]:visible, #rail-start:visible');
+      await page.goto(route + '/t/sessions');
+      await launchers.first().waitFor();
+      assert.equal(await launchers.count(), 1, 'One New session action on the list opened by a notification');
       await page.goto(route);
       await launchers.first().waitFor();
       assert.equal(await launchers.count(), 1, 'One active New session action on the index');
@@ -137,6 +140,42 @@ for (const engine of [webkit, chromium]) {
       assert.equal(await field.inputValue(), 'Keep the current draft');
       await page.getByRole('link', { name: 'Open session' }).click();
       await page.getByRole('heading', { name: 'New fixture session' }).waitFor();
+      // Start directly from the bare list too. The Open session receipt must only take one row in the frame.
+      await page.goto(route);
+      await page.reload();
+      await launchers.first().click();
+      await dialog.locator('#session-start-prompt').fill('Create from bare list');
+      await dialog.locator('#session-start-submit').click();
+      await dialog.waitFor({ state: 'hidden' });
+      const receipt = page.locator('#session-start-receipt');
+      const link = receipt.getByRole('link', { name: 'Open session' });
+      await link.waitFor();
+      const receiptRow = async () => {
+        const box = await receipt.boundingBox(), linkBox = await link.boundingBox();
+        const splitBox = await page.locator('#sessions-split').boundingBox();
+        assert.ok(box.height <= 45 && linkBox.height >= 44 && box.y + box.height <= splitBox.y + 1,
+          JSON.stringify({ box, linkBox, splitBox }));
+      };
+      await receiptRow();
+      assert.equal(submits.length, 2);
+      assert.equal(submits[1].query, 'Create from bare list');
+      await link.click();
+      await page.getByRole('heading', { name: 'New fixture session' }).waitFor();
+      await receiptRow();
+      if (width === 548 || width === 1119) {
+        await field.fill('Reply after opening the receipt');
+        await page.evaluate(() => {
+          Object.defineProperties(visualViewport, {
+            height: { value: 380, configurable: true }, offsetTop: { value: 407, configurable: true },
+          });
+          visualViewport.dispatchEvent(new Event('resize'));
+        });
+        await page.locator('html.kb-up').waitFor();
+        await receiptRow();
+        const body = await page.locator('#session-body').boundingBox(), composer = await field.boundingBox();
+        assert.ok(body.y >= 407 && body.height >= 44 && body.y + body.height <= composer.y + 1 && composer.y + composer.height <= 788,
+          JSON.stringify({ body, composer }));
+      }
       console.log(engine.name(), width, height, 'PASS');
       await context.close();
     }
