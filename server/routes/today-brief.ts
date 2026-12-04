@@ -31,7 +31,7 @@ import { readClaudeSubagents, summarize, type SessionSubagents } from '../lib/se
 import { readCodexSubagentDetails } from '../lib/codex-subagent-activity.js'
 import { readRecentActivity, type RecentActivity } from '../lib/agent-session-recent.js'
 import { acquireMaintenanceWork, maintenanceAdmissionsOpen } from '../lib/maintenance-lifecycle.js'
-import { isRecordingLive } from '../lib/stt-runtime.js'
+import type { TranscriptionSessionLiveness } from './transcribe-stream.js'
 import {
   TODAY_BRIEF_BODY_MAX_BYTES, TODAY_BRIEF_EFFORT, TODAY_BRIEF_SETTINGS_FILE, TODAY_BRIEF_STATE_FILE, TODAY_BRIEF_TIMEOUT_MS,
   TodayBriefInputError, createTodayBrief, normalizeTodayBriefInputs, sessionContextLookups, todayBriefFingerprint, withCalendar, withRecentActivity, withSubagents, type BriefWork, type CalendarReading, type SubagentReading, type TodayBrief,
@@ -109,7 +109,7 @@ export async function readSessionContext(keys: string[], into: SessionContext = 
 }
 
 /** The server's own brief: the data folder, Sonnet (7.0.1) through the isolated text runner, one audit row per start. */
-export function defaultTodayBrief(): TodayBrief {
+export function defaultTodayBrief(recordings: () => TranscriptionSessionLiveness): TodayBrief {
   return createTodayBrief({
     stateFile: dataPath(TODAY_BRIEF_STATE_FILE),
     settingsFile: dataPath(TODAY_BRIEF_SETTINGS_FILE),
@@ -121,7 +121,7 @@ export function defaultTodayBrief(): TodayBrief {
       durationMs: row.durationMs, caller: row.outcome === 'ok' ? 'today_brief' : `today_brief_${row.guard ?? row.error ?? row.outcome}`,
     }),
     // No call while a meeting records (it keeps the Mac's CPU and the CLI for the meeting) or while the server drains.
-    blocked: () => (!maintenanceAdmissionsOpen() ? 'maintenance' : isRecordingLive() ? 'recording' : null),
+    blocked: () => (!maintenanceAdmissionsOpen() ? 'maintenance' : recordings().live > 0 ? 'recording' : null),
     // The call holds api_mutation, as the generic mutation lease would have; this route is lifecycle-owned in index.ts.
     lease: () => acquireMaintenanceWork('api_mutation'),
   })

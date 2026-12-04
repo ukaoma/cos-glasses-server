@@ -52,6 +52,19 @@ async function seedSession(sessionId: string, lastActivityAt: number, chunks = 3
 }
 
 describe('recording session liveness', () => {
+  it('lets Today generate a brief with a stranded journal, but holds it during fresh audio', async () => {
+    const now = Date.now()
+    const mod = await seedSession('stranded-mac', now - 3 * 60_000, 0)
+    const { defaultTodayBrief } = await import('./today-brief.js')
+    const brief = defaultTodayBrief(mod.getTranscriptionSessionLiveness)
+    brief.setEnabled(true)
+    expect(mod.getActiveTranscriptionSessionCount()).toBe(1)
+    expect(brief.gate()).toBeNull()
+    await seedSession('live-g2', now, 0)
+    expect(brief.gate()).toBe('recording')
+    expect(mod.getActiveTranscriptionSessionCount()).toBe(2)
+  })
+
   it('exposes a stale threshold well under the 4h chunk-retention window', async () => {
     const { RECORDING_SESSION_STALE_MS } = await import('./transcribe-stream.js')
     const fourHours = 4 * 60 * 60 * 1000

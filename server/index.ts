@@ -1124,7 +1124,7 @@ app.use('/api', createWorkHandoffRequestsRouter({ store: workHandoffRequestStore
 // The Today summary for COS Control Web (6.99.26 candidate): Haiku, off unless switched on, with its own caps and breaker.
 // 2026-11-09: the brief reads the DATED board (when each card last moved), through its own bounded, shared reader.
 const datedWorkBoardReader = createWorkBoardReader(() => listBoardWithDates())
-app.use('/api', createTodayBriefRouter({ brief: defaultTodayBrief(), board: () => datedWorkBoardReader.read(60_000, 3_000).catch(() => null), context: (keys, into) => readSessionContext(keys, into), calendar: () => calendarToday() }))
+app.use('/api', createTodayBriefRouter({ brief: defaultTodayBrief(getTranscriptionSessionLiveness), board: () => datedWorkBoardReader.read(60_000, 3_000).catch(() => null), context: (keys, into) => readSessionContext(keys, into), calendar: () => calendarToday() }))
 // Work intake (6.57.0): meeting-derived suggestions, asks and review items. Optional: a bad journal never blocks boot.
 const workIntakeStore = createOptionalWorkIntakeStore(() => new WorkIntakeStore(dataPath('work-intake')))
 app.use('/api', createWorkIntakeRouter({ store: workIntakeStore }))
