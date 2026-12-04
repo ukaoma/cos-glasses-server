@@ -141,7 +141,7 @@ async function verifyPhotoTray(page, form, size, count, writes) {
   await page.locator('#attachment-image-dialog[open]').waitFor({state:'hidden'});
   const last = tray.locator('.ready').last();
   await last.locator('.cc-chip-x').tap();
-  check(await tray.locator('.ready').count() === count - 1, tag + ': remove affects one photo');
+  check(await tray.locator('.ready').count() === count - 1 && await form.locator('[data-cos-file-count]').textContent() === (count - 1) + ' photos', tag + ': remove updates the visible count');
   await choose([files[count - 1]]);
   await waitReady();
   for (const open of [false, true]) {
@@ -163,12 +163,15 @@ async function verifyPhotoTray(page, form, size, count, writes) {
         return r.top >= v.offsetTop - 1 && r.bottom <= v.offsetTop + v.height + 1 &&
           node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
       };
-      return {height:box.offsetHeight, scroll:box.scrollHeight - box.clientHeight, count:chips.length,
+      const label = f.querySelector('[data-cos-file-count]');
+      return {label:label?.textContent || '', labelVisible:Boolean(label && !label.hidden && reachable('[data-cos-file-count]')),
+        height:box.offsetHeight, scroll:box.scrollHeight - box.clientHeight, count:chips.length,
         rows:new Set(chips.map(c => c.top)).size, tile:chips[0].width, tileHeight:chips[0].height,
         usableThread:readable, controls:['[data-chat-divider]','textarea','[data-cos="ask"]','[data-as="ask"]','[data-as="drop"]',
           '[data-cos-model]','[data-cos-effort]'].map(reachable)};
     });
     console.log(JSON.stringify({tag, keyboard:open, ...geometry}));
+    check(geometry.labelVisible && geometry.label === count + ' photos', tag + ': the count is readable without scrolling');
     check(geometry.height <= 76 && geometry.tile === 56 && geometry.tileHeight === 56, tag + ': scrolling photo tiles fit one row');
     check(geometry.rows < count, tag + ': multiple photos share a row');
     if (geometry.rows > 1) check(geometry.scroll > 0 && await tray.evaluate(el => {
@@ -182,7 +185,7 @@ async function verifyPhotoTray(page, form, size, count, writes) {
   await page.waitForFunction(() => document.querySelector('[data-cos-form="chat"] textarea')?.value === '');
   const ids = writes.filter(w => w.path === '/api/query-jobs').map(w => w.body.attachmentIds);
   assert.deepEqual(ids, [files.map(f => f.name)], tag + ': the one request carries all six or ten distinct images');
-  check(await tray.locator('[data-chip]').count() === 0, tag + ': sent photos clear');
+  check(await tray.locator('[data-chip]').count() === 0 && await form.locator('[data-cos-file-count]').isHidden(), tag + ': sent photos and their count clear');
 }
 
 async function run(size, height, keyboard) {

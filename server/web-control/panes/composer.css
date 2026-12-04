@@ -102,7 +102,12 @@ html.kb-up form.cc-composer.cc-kb[data-chat-size='full'] .cc-entry > .cmp-field 
 html.kb-up form.cc-composer.cc-kb:not([data-chat-size='focus']):has([data-cos-chips]:not(.hidden)) > [data-chat-divider] {
   align-self: flex-end; width: 44px; height: 44px; margin-block-end: -44px; z-index: 1; background: transparent;
 }
-html.kb-up form.cc-composer.cc-kb .cc-entry > [data-cos-chips]:not(.hidden) { margin-inline-end: 44px; }
+html.kb-up form.cc-composer.cc-kb .cc-entry > [data-cos-chips]:not(.hidden) { margin-inline-end: 56px; }
+.cc-entry > [data-cos-chips]:has(+ .cc-file-count:not([hidden])) { margin-inline-end: 56px; }
+.cc-entry > .cc-file-count:not([hidden]) {
+  grid-area: files; align-self: end; justify-self: end; width: 56px; margin-block-end: 4px;
+  text-align: center; white-space: nowrap; color: var(--sub); font: 500 12px/1.25 var(--body);
+}
 form.cc-composer.cmp-shell > .cc-foot:empty { display: none; }
 @media (min-width: 860px) and (pointer: coarse) {
   html.focus .msg-right .cc-reply-dock { padding-inline-end: var(--safe-right); }
