@@ -61,6 +61,7 @@
     markingAllRead: false,
     asks: [],               // web Asks from this page: { cid, jobId, query, at, status, partial, response, no, sessionId, error, dropId, steering, atts, replyKey }
     moving: '',             // the feed item whose Move list is open
+    sendAs: 'ask',          // Anand slide 4: what the chat's round button does, Ask or Drop (the line under the box)
     models: null,           // [{ value, label, available }]
     host: null,
     onChange: null,         // messages.js: re-render when Drop it or Ask turns on or off
@@ -378,26 +379,42 @@
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx,video/mp4,.mp4,video/quicktime,.mov';
   function composerHtml(k, o) {
     var drop = !!o.drop;
-    var hint = keyboardFirst() ? (drop ? 'Return asks. Option-Return drops. Shift-Return starts a new line.' : 'Return asks. Shift-Return starts a new line.') : '';
+    var hint = keyboardFirst() ? (drop ? 'Return sends. Option-Return drops. Shift-Return starts a new line.' : 'Return asks. Shift-Return starts a new line.') : '';
     return '<form class="cc-composer cmp-shell" data-cos-form="' + esc(k.name) + '" autocomplete="off">' +
       '<div class="cc-chips hidden" data-cos-chips></div>' +
       '<textarea class="field cc-input cmp-field" id="' + esc(k.inputId) + '" rows="1" maxlength="2000" placeholder="' + esc(o.placeholder) + '" aria-label="' + esc(o.label) + '"></textarea>' +
       // 7.0.118: the Sessions reply box, element for element. One row: the clip
       // (its iOS sheet offers Photo Library, Take Photo or Video and Choose File, so no separate camera), the words, the
-      // tune icon and one round Ask. Drop is not in the row: it sits behind the tune icon with Model and Effort (cc-foot),
-      // its line under it; Option-Return still drops from a keyboard. Every drop and ask path is unchanged.
+      // tune icon and one round Ask. Drop is not in the row: Anand slide 4 puts Ask | Drop on the line under the box
+      // (lineHtml); Option-Return still drops from a keyboard. Every drop and ask path is unchanged.
       '<div class="cc-buttons cmp-row">' +
         clipHtml('data-cos-file', { label: 'Attach photos, videos or files' }) +
         // 7.0.53 focus mode: Model and Effort fold into this one line (shown only in focus; app.css). A tap opens them.
         (k === CHAT ? '<button type="button" class="link-btn cc-me cmp-icon cmp-i-tune" data-cos="menus" aria-expanded="false">' + esc(meLabel()) + '</button>' : '') +
         '<button type="button" class="cx-btn primary cc-ask cmp-go" data-cos="ask">Ask</button>' + '</div>' +
       '<div class="cc-foot"><span class="cc-menus" data-cos-model-slot>' + (C.models ? modelMenuHtml() : '') + '</span>' +
-        (drop ? '<span class="cc-drop-row"><button type="button" class="cx-btn cc-drop" data-cos="drop">Drop it instead</button>' +
-          '<span class="cc-drop-note">A drop never sends anything to anyone.</span></span>' : '') +
         (hint ? '<span class="cc-hint">' + esc(hint) + '</span>' : '') + '</div>' +
       '<p class="cc-note hidden" data-cos-note role="status"></p>' +
-      '</form>';
+      '</form>' + (k === CHAT ? lineHtml(drop) : '');
   }
+  // Anand slide 4 (Miles on the Dec 2 call: Ask versus Drop in words, liked): the chat's line under the box, outside it,
+  // so the field keeps the row. Ask | Drop picks what the one round button and Return do; Option-Return still drops.
+  function sendAsDrop() { return dropOn() && C.sendAs === 'drop'; }
+  function lineHtml(drop) {
+    var as = sendAsDrop() ? 'drop' : 'ask';
+    return '<div class="cc-line" data-cos-line>' +
+      (drop ? '<span class="cc-mode" role="group" aria-label="Send as">' +
+        '<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="ask" aria-pressed="' + (as === 'ask') + '">Ask</button>' +
+        '<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="drop" aria-pressed="' + (as === 'drop') + '" title="A drop never sends anything to anyone.">Drop</button></span>' : '') +
+      '</div>';
+  }
+  function setSendAs(as) {
+    C.sendAs = as === 'drop' ? 'drop' : 'ask';
+    document.querySelectorAll('[data-cos="send-as"]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-as') === C.sendAs)); });
+    paintButtons(CHAT);
+  }
+  // The round button and Return: the chat sends as the line says; every other box asks (a reply has no Drop).
+  function sendNow(k) { return k === CHAT && sendAsDrop() ? doDrop() : doAsk(k); }
   // After the HTML is in the page: the words, the chips and the buttons as the composer holds them.
   function hydrate(k) {
     var input = inputOf(k);
@@ -1507,17 +1524,16 @@
     k = k || CHAT;
     var form = formOf(k); if (!form) return;
     var input = inputOf(k); var text = input ? input.value.trim() : '';
-    var ask = form.querySelector('[data-cos="ask"]'), drop = form.querySelector('[data-cos="drop"]');
+    var ask = form.querySelector('[data-cos="ask"]'), drop = k === CHAT && dropOn();
     var jobs = !C.caps || C.caps.jobs;
     var waiting = uploadsPending(k), failed = uploadsFailed(k);
-    if (ask) { ask.disabled = !text || !!k.busy || !jobs || waiting || failed; ask.textContent = k.busy === 'ask' ? 'Asking…' : waiting ? 'Uploading…' : (k.name === 'chat' ? 'Ask' : 'Reply'); }
-    if (drop) {
-      // 6.99.13: with files on a server that takes them, Drop waits for the uploads as Ask does. Files with no words keep
-      // Drop tappable so the tap can say what is missing.
+    if (ask && k === CHAT && sendAsDrop()) {
+      // Slide 4: Drop chosen on the line, the round button drops. 6.99.13: with files on a server that takes them, it
+      // waits for the uploads as Ask does. Files with no words keep it tappable so the tap can say what is missing.
       var withFiles = k.atts.length > 0 && dropFiles();
-      drop.disabled = !!k.busy || (!text && !withFiles) || (withFiles && (waiting || failed));
-      drop.textContent = k.busy === 'drop' ? 'Dropping…' : withFiles && waiting ? 'Uploading…' : 'Drop it instead';
-    }
+      ask.disabled = !!k.busy || (!text && !withFiles) || (withFiles && (waiting || failed));
+      ask.textContent = k.busy === 'drop' ? 'Dropping…' : withFiles && waiting ? 'Uploading…' : 'Drop';
+    } else if (ask) { ask.disabled = !text || !!k.busy || !jobs || waiting || failed; ask.textContent = k.busy === 'ask' ? 'Asking…' : waiting ? 'Uploading…' : (k.name === 'chat' ? 'Ask' : 'Reply'); }
     // Slide 3: the clip is a button over three inputs (clipHtml); all of them, and the clip with them, close together.
     var attach = form.querySelector('.cc-attach'), shut = k.atts.length >= MAX_ATTS || !!k.busy;
     if (attach) { attach.classList.toggle('full', k.atts.length >= MAX_ATTS); attach.disabled = shut; }
@@ -3780,8 +3796,9 @@
   function onClick(t) {
     var what = t.getAttribute('data-cos');
     if (/^prep-/.test(what || '')) return onPrepClick(t, what);
-    if (what === 'ask') return doAsk(kOf(t));
+    if (what === 'ask') return sendNow(kOf(t));
     if (what === 'drop') return doDrop();
+    if (what === 'send-as') return setSendAs(t.getAttribute('data-as'));
     if (what === 'all') return W.go('messages', ['all']);
     if (what === 'latest') return latest();
     if (what === 'menus') return toggleMenus(t);
@@ -3847,7 +3864,7 @@
     e.preventDefault();
     var k = kOf(e.target);
     if (e.altKey) { if (k === CHAT && dropOn()) doDrop(); return; }
-    doAsk(k);
+    sendNow(k);
   }
   function onInput(e) {
     if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-cos-prep-steer')) return onPrepInput(e.target);
@@ -3922,8 +3939,9 @@
     if (!se) return false;
     var max = Math.max(0, Math.round((se.scrollHeight || 0) - (window.innerHeight || 0))), y = Math.round(window.scrollY || 0);
     if (y > max) { window.scrollTo(0, max); return true; }
-    var form = formOf(CHAT);
-    if (LAST.composer && form && form.getBoundingClientRect && (window.innerHeight || 0) - form.getBoundingClientRect().bottom > 1) { window.scrollTo(0, max); return true; }
+    // Slide 4: the line under the box is the dock's foot now, so the dock's bottom is the one that meets the screen's.
+    var form = formOf(CHAT), dock = form && form.closest && form.closest('.cc-reply-dock') || form;
+    if (LAST.composer && dock && dock.getBoundingClientRect && (window.innerHeight || 0) - dock.getBoundingClientRect().bottom > 1) { window.scrollTo(0, max); return true; }
     return false;
   }
   // 7.0.2 (A4): two columns (860 px and up, the unfolded Duo) with the keyboard up for a field in the chat column.

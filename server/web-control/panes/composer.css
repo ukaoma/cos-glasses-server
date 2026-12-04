@@ -71,15 +71,24 @@
 :is(form, div).cmp-shell.cc-composer .cc-me { display: inline-grid; }
 :is(form, div).cmp-shell.cc-composer:not(.menus-open) > .cc-foot { display: none; }
 :is(form, div).cmp-shell.cc-composer > .cc-foot { order: 5; padding: 4px 6px 2px; flex-wrap: wrap; }
-/* 7.0.118: the Messages row is the Sessions reply box, four items: clip, words, tune, Send. Drop is behind
-   the tune icon, a worded button with its line (cos-chat.js composerHtml). The row never wraps: beside three 44 px icons
+/* 7.0.118: the Messages row is the Sessions reply box, four items: clip, words, tune, Send. Drop is on the line under
+   the box (Anand slide 4, cos-chat.js lineHtml). The row never wraps: beside three 44 px icons
    and their gaps the words give way below 160 px rather than push a button onto a line of its own (382 px, no zoom). */
 /* One line of words is the icons' 44 px at any field size (16 px, or 18.8 px under his 0.85 Safari zoom), so the four
    share one top; more lines grow the field upward with the icons at its foot. */
 :is(form, div).cmp-shell.cc-composer > .cmp-field { min-width: min(160px, calc(100% - 138px)); padding-block: calc((44px - 1.4em) / 2); }
-:is(form, div).cmp-shell.cc-composer .cc-drop-row { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
-:is(form, div).cmp-shell.cc-composer .cc-drop { flex: none; min-height: 44px; padding: 0 16px; border-radius: 22px; font-size: 15px; }
-:is(form, div).cmp-shell.cc-composer .cc-drop-note { flex: 1 1 12rem; min-width: 0; font-size: 12px; color: var(--sub); }
+/* Anand slide 4: Ask | Drop in words on the line under the Messages box (cos-chat.js lineHtml), outside the box. The
+   switch stays a pill; each word takes 44 px of tap height (an invisible layer, centred), and the line holds it. The line
+   goes with the box when the grip folds the reply away, and when an Answer box has the keyboard (as cos-chat.css does). */
+.cc-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; min-height: 44px; padding: 0 6px; }
+.cc-line:empty, .chat-divider-dock[data-chat-size='focus'] + .cc-line { display: none; }
+.cc-mode { display: inline-flex; flex: none; padding: 1px; border: 1px solid var(--btn-border); border-radius: 999px; }
+.cc-mode-btn { position: relative; min-height: 28px; margin: 0; padding: 0 12px; border: 0; border-radius: 999px; background: transparent;
+  color: var(--ink); font: 600 13px/1 var(--body); }
+.cc-mode-btn[aria-pressed='true'] { background: var(--ink); color: var(--page); }
+.cc-mode-btn::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
+.cc-mode-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (min-width: 860px) { html.kb-rr .msg-right .cc-composer[data-cos-form="chat"] + .cc-line { display: none; } }
 /* A close as an x in a sheet's corner (the Ask sheet's Cancel, Start a session's Cancel): a 44 px icon, its word its name. */
 .cmp-close { position: relative; display: inline-grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: transparent; font-size: 0; line-height: 0; flex: none; }
 .cmp-close::before { content: ''; width: 20px; height: 20px; background: var(--ink); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat; }

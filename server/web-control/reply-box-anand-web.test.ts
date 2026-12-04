@@ -3,6 +3,8 @@
  * thread and Ask, and the Today Ask box:
  *  - slide 3: the camera lives inside the clip at every width; a tap on the clip opens a small menu right above it
  *    (Take a photo, Choose a photo, Choose a file).
+ *  - slide 4: Ask | Drop in words, on a line under the box (Drop's tray icon read as download, its word only for screen
+ *    readers).
  * The chat runs for real against a small fake DOM (vm), and the clip's menu runs through its own document listeners.
  * A source test cannot see the rendered page: the menu's place on screen and the row's look need a picture check.
  */
@@ -17,26 +19,45 @@ const read = (f: string) => readFileSync(join(HERE, f), 'utf8')
 const CHAT = read('panes/cos-chat.js'), CMP = read('panes/composer.css'), APP = read('app.js')
 
 type Listener = (e: any) => void
-function loadChat(coarse: boolean) {
+function loadChat(coarse: boolean, o: { dropIt?: boolean; dom?: Record<string, any> } = {}) {
   const listeners: Record<string, Listener[]> = {}
+  const posts: Array<{ path: string; body: any }> = []
+  const inputs: Record<string, { value: string; focus: () => void }> = {}
+  const scrolls: number[] = []
   const W: Record<string, unknown> = {
     $: () => null, esc: (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'),
     toast: () => {}, autoGrow: () => {}, md: (s: unknown) => String(s), skeletonRows: () => '',
     toDate: (s: string) => new Date(s), readStore: () => ({}), writeStore: () => {},
-    parseRoute: () => ({ pane: 'messages', args: ['cos'] }), go: () => {}, showAuth: () => {}, api: () => Promise.resolve({}),
+    parseRoute: () => ({ pane: 'messages', args: ['cos'] }), go: () => {}, showAuth: () => {},
+    // An Ask is admitted and then waits (its answer is not what these tests read).
+    api: (path: string, opts?: { method?: string; body?: unknown }) => { if (opts?.method === 'POST') posts.push({ path, body: opts.body }); return path === '/api/query-jobs' ? new Promise(() => {}) : Promise.resolve({}) },
   }
+  const dom = o.dom || {}
   const media = (q: string) => ({ matches: coarse && /pointer: coarse/.test(q), addEventListener: () => {} })
   const document = {
     addEventListener: (t: string, fn: Listener) => { (listeners[t] ??= []).push(fn) },
-    querySelectorAll: () => [], querySelector: () => null, getElementById: () => null,
-    activeElement: null as unknown, hidden: false, body: { scrollHeight: 0 }, scrollingElement: {}, createElement: () => ({ setAttribute() {}, classList: { add() {} } }),
+    querySelectorAll: (s: string) => dom['all ' + s] || [], querySelector: (s: string) => dom[s] || null,
+    getElementById: (id: string) => (inputs[id] ??= { value: '', focus() {} }),
+    activeElement: null as unknown, hidden: false, body: { scrollHeight: 0 }, scrollingElement: { scrollHeight: 2000 }, createElement: () => ({ setAttribute() {}, classList: { add() {} } }),
   }
-  const window = { COSWeb: W, matchMedia: media, scrollTo: () => {}, innerWidth: 390, innerHeight: 760, localStorage: { getItem: () => null, setItem: () => {} }, navigator: { userAgent: 'test', maxTouchPoints: coarse ? 5 : 0 } }
+  const window = { COSWeb: W, matchMedia: media, scrollTo: (_x: number, y: number) => { scrolls.push(y) }, scrollY: 1240, innerWidth: 390, innerHeight: 760, localStorage: { getItem: () => null, setItem: () => {} }, navigator: { userAgent: 'test', maxTouchPoints: coarse ? 5 : 0 } }
   const ctx = vm.createContext({ window, document, navigator: window.navigator, setTimeout, clearTimeout, console, Date, JSON, Math, Promise, localStorage: window.localStorage, crypto: globalThis.crypto })
   vm.runInContext(CHAT, ctx)
   const chat = W.cosChat as any
+  chat._state.caps = { dropIt: o.dropIt ?? true, jobs: true, steer: false }
   const fire = (type: string, e: any) => (listeners[type] || []).forEach(fn => fn(e))
-  return { chat, kit: chat.attach, fire, document }
+  return { chat, kit: chat.attach, fire, document, posts, inputs, scrolls }
+}
+const flush = () => new Promise(r => setTimeout(r, 0))
+/** A tap on an element the chat reads by its attributes (messages.js hands each [data-cos] tap to onClick). */
+const tapOn = (attrs: Record<string, string>) => ({ getAttribute: (n: string) => attrs[n] ?? null, closest: () => null, tagName: 'BUTTON' })
+/** The Messages composer's form, the line after it, and what is in the row. */
+function chatParts(html: string) {
+  const form = html.slice(html.indexOf('<form class="cc-composer cmp-shell" data-cos-form="chat"'), html.indexOf('</form>') + 7)
+  const after = html.slice(html.indexOf('</form>') + 7)
+  const line = after.slice(0, after.indexOf('</section>'))
+  const row = form.slice(form.indexOf('<div class="cc-buttons cmp-row">'), form.indexOf('<div class="cc-foot">'))
+  return { form, line, row }
 }
 
 /** A clip, its menu and three inputs, as clipHtml draws them, with the boxes clipPlace reads. */
@@ -158,5 +179,80 @@ describe('slide 3: the camera lives inside the clip, at every width', () => {
     expect(APP).toContain("{ label: 'Attach a file', icon: 'clip', go: '#pane-messages .cc-composer [data-clip-open]', bar: true },")
     expect(APP).toContain("var clip = document.querySelector('#session-clip [data-clip-open]');")
     expect(APP).not.toContain('label:not(.cc-camera) [data-cos-file]')
+  })
+})
+
+describe('slide 4: Ask | Drop in words, on a line under the box', () => {
+  it('the line follows the box, outside it: Ask and Drop as words, Ask chosen, Drop says it never sends', () => {
+    const { chat } = loadChat(true)
+    const { form, line } = chatParts(chat._chatSkeleton())
+    expect(line.startsWith('<div class="cc-line" data-cos-line><span class="cc-mode" role="group" aria-label="Send as">'), line).toBe(true)
+    expect(line).toContain('<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="ask" aria-pressed="true">Ask</button>')
+    expect(line).toContain('<button type="button" class="cc-mode-btn" data-cos="send-as" data-as="drop" aria-pressed="false" title="A drop never sends anything to anyone.">Drop</button>')
+    expect(form, 'no Drop inside the box, by word or by icon').not.toMatch(/data-cos="drop"|cmp-i-drop|Drop it instead/)
+    expect(line, 'the words are on screen, not only for screen readers').not.toContain('sr-only')
+  })
+  it('no Drop on this Mac (Ask only), no switch; a message reader\'s Reply box has no line at all', () => {
+    const { chat } = loadChat(true, { dropIt: false })
+    expect(chatParts(chat._chatSkeleton()).line).not.toContain('data-cos="send-as"')
+    expect(CHAT.slice(CHAT.indexOf('  function replyHtml(key, turn) {'), CHAT.indexOf('  function replyFeedHtml(key) {'))).toContain("composerHtml(k, { drop: false")
+    expect(CHAT).toContain("'</form>' + (k === CHAT ? lineHtml(drop) : '');")
+  })
+  it('Drop chosen: the round button and Return drop; Option-Return always drops; Ask chosen again, Return asks', async () => {
+    const pressed: Record<string, string> = {}
+    const mode = (as: string) => ({ getAttribute: (n: string) => (n === 'data-as' ? as : null), setAttribute: (_k: string, v: string) => { pressed[as] = v } })
+    const a = loadChat(true, { dom: { 'all [data-cos="send-as"]': [mode('ask'), mode('drop')] } })
+    a.chat._chatSkeleton()
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    expect(pressed).toEqual({ ask: 'false', drop: 'true' })
+    a.inputs['cos-input'] = { value: 'Call the framer on Friday', focus() {} }
+    a.chat.onClick(tapOn({ 'data-cos': 'ask' }))
+    await flush()
+    expect(a.posts.map(p => p.path)).toEqual(['/api/drops'])
+    expect(a.posts[0]!.body).toMatchObject({ text: 'Call the framer on Friday', source: 'web' })
+    const b = loadChat(true)
+    const field = { classList: { contains: (c: string) => c === 'cc-input' }, closest: () => ({ getAttribute: () => 'chat' }), getAttribute: () => null }
+    b.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    b.inputs['cos-input'] = { value: 'Return drops this', focus() {} }
+    b.chat.onKey({ target: field, key: 'Enter', preventDefault() {} })
+    await flush()
+    expect(b.posts.map(p => p.path)).toEqual(['/api/drops'])
+    const c = loadChat(true)
+    c.inputs['cos-input'] = { value: 'Option-Return drops this', focus() {} }
+    c.chat.onKey({ target: field, key: 'Enter', altKey: true, preventDefault() {} })
+    await flush()
+    expect(c.posts.map(p => p.path)).toEqual(['/api/drops'])
+    c.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'ask' }))
+    c.inputs['cos-input'] = { value: 'What is on today?', focus() {} }
+    c.chat.onKey({ target: field, key: 'Enter', preventDefault() {} })
+    await flush()
+    expect(c.posts.map(p => p.path), 'Return asks').toEqual(['/api/drops', '/api/query-jobs'])
+  })
+  it('the round button says what it does: Drop with Drop chosen (waiting for words), Ask otherwise', () => {
+    const send = { disabled: false, textContent: '' }
+    const form = { querySelector: (s: string) => (s === '[data-cos="ask"]' ? send : null), querySelectorAll: () => [] }
+    const a = loadChat(true, { dom: { '[data-cos-form="chat"]': form } })
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    expect([send.textContent, send.disabled]).toEqual(['Drop', true])
+    a.inputs['cos-input'] = { value: 'A thought', focus() {} }
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    expect([send.textContent, send.disabled]).toEqual(['Drop', false])
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'ask' }))
+    expect([send.textContent, send.disabled]).toEqual(['Ask', false])
+  })
+  it('the line: a pill switch whose words take 44 px of tap, hidden with the box when the grip folds it or an Answer has the keyboard', () => {
+    expect(CMP).toContain('.cc-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; min-height: 44px;')
+    expect(CMP).toContain(".cc-line:empty, .chat-divider-dock[data-chat-size='focus'] + .cc-line { display: none; }")
+    expect(CMP).toContain('@media (min-width: 860px) { html.kb-rr .msg-right .cc-composer[data-cos-form="chat"] + .cc-line { display: none; } }')
+    expect(CMP).toContain(".cc-mode-btn::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }")
+    expect(CMP).toContain(".cc-mode-btn[aria-pressed='true'] { background: var(--ink); color: var(--page); }")
+  })
+  it('after the keyboard, the dock (box and line) is what meets the bottom of the screen, so a reader up the page stays put', () => {
+    const dock = { getBoundingClientRect: () => ({ bottom: 760 }) }
+    const form = { getBoundingClientRect: () => ({ bottom: 716 }), closest: (s: string) => (s === '.cc-reply-dock' ? dock : null) }
+    const a = loadChat(true, { dom: { '[data-cos-form="chat"]': form } })
+    a.fire('focusin', { target: { closest: () => ({ getAttribute: () => 'chat' }) } })
+    expect(a.chat._settle()).toBe(false)
+    expect(a.scrolls).toEqual([])
   })
 })
