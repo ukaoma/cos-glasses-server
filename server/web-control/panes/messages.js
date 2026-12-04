@@ -74,7 +74,10 @@
     var s = String((t && t.sessionName) || '').replace(/\s+/g, ' ').trim();
     return s && !ID_LIKE.test(s) ? s : '';
   }
-  function rowTitle(t) { return sessionNameOf(t) || headline(t.query); }
+  // Anand slide 7 (2026-12-04): a routine's row is the routine's name ("Morning brief") with what the run found as the
+  // line under it, not its whole request and the date the row already shows (W.routineTitles, panes/cos-chat.js).
+  function routineOf(t) { return t && t.origin === 'routine' && W.routineTitles ? W.routineTitles.view(t) : null; }
+  function rowTitle(t) { var rt = routineOf(t); return rt ? rt.title : sessionNameOf(t) || headline(t.query); }
   function modelOf(t) { var m = String(t.modelPreference || ''); return /^[A-Za-z0-9._:-]{1,64}$/.test(m) ? m : ''; }
   // 6.99.15: the row says "Opus", not "opus"; a model id it does not know stays as the server wrote it.
   var MODEL_NAMES = { opus: 'Opus', sonnet: 'Sonnet', fable: 'Fable', haiku: 'Haiku' };
@@ -129,7 +132,7 @@
   function matches(t, q) {
     var n = q.toLowerCase();
     return String(t.query || '').toLowerCase().indexOf(n) >= 0 || String(t.text || '').toLowerCase().indexOf(n) >= 0 ||
-      sessionNameOf(t).toLowerCase().indexOf(n) >= 0;
+      sessionNameOf(t).toLowerCase().indexOf(n) >= 0 || (routineOf(t) || { title: '' }).title.toLowerCase().indexOf(n) >= 0;
   }
   // Highlight a search term in text already in the DOM (after Markdown), never in the HTML string.
   function highlightIn(el, q) {
@@ -354,7 +357,7 @@
     if (tag) facts.push('<span class="cx-tag" title="' + esc(originTitle(t)) + '">' + tag + '</span>');
     if (model) facts.push('<span class="cx-model">' + esc(modelName(model)) + '</span>');
     if (a.length) facts.push('<span class="cx-att" title="' + esc(attTitle(a)) + '"><svg class="icon"><use href="#i-' + attIcon(kinds) + '"/></svg>' + esc(attTitle(a)) + '</span>');
-    var sub = previewText(t.text);
+    var rt = routineOf(t), sub = rt ? rt.line : previewText(t.text);
     return '<button type="button" class="cx-row cx-msgrow" data-msg="open" data-key="' + esc(keyOf(t, i)) + '">' +
       '<span class="cx-row-body">' +
         '<span class="cx-msg-top"><span class="cx-row-title">' + esc(rowTitle(t)) + '</span>' +

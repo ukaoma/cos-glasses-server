@@ -1,0 +1,250 @@
+/**
+ * Anand slide 7 (2026-12-04, Miles on the Dec 2 call: "I like this, it's more streamlined"): a routine's message is not
+ * titled with its whole request. The COS thread drew "Asked in Messages: “Morning brief for Anand. Friday, November 27,
+ * 2026, 07:00 A…” #7", three lines repeating the date the day line above it shows; Messages' Recent row used the same
+ * request as its title. Now both show the routine's name and what the run found, and a failed run says so.
+ * Display only, from what the Mac already keeps (the routines' run records, matched by era and number); nothing stored
+ * is rewritten. Runs the real panes/cos-chat.js in a vm, and panes/messages.js's own row code sliced out of the file.
+ */
+import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const CHAT = readFileSync(join(HERE, 'panes', 'cos-chat.js'), 'utf8')
+const MSG = readFileSync(join(HERE, 'panes', 'messages.js'), 'utf8')
+const flush = async (n = 16) => { for (let i = 0; i < n; i++) await new Promise(r => setTimeout(r, 0)) }
+const HT = '/api/cos-thread/history?limit=40&timeline=1'
+const BRIEF_RUNS = '/api/routines/morning-brief/runs?limit=30'
+const SKILL_RUNS = '/api/routines/runs?limit=30'
+const ROUTINES = { protocolVersion: 1, routines: [{ id: 'morning-brief', kind: 'morning-brief', name: 'Morning brief', enabled: true }, { id: 'routine-0123456789', kind: 'skill', name: 'Weekly planner', enabled: true }] }
+
+type Call = { path: string; opts?: { method?: string; body?: unknown } }
+function load(answers: Record<string, unknown | ((p: string) => unknown)>) {
+  const calls: Call[] = [], toasts: string[] = []
+  const W: Record<string, unknown> = {
+    $: () => null, esc: (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), toast: (m: string) => { toasts.push(m) }, autoGrow: () => {},
+    md: (s: unknown) => '<p>' + String(s) + '</p>', structureLensAnswer: (s: string) => s, skeletonRows: () => '<sk>',
+    toDate: (s: string) => { const d = new Date(s); return isNaN(d.getTime()) ? null : d }, readStore: () => ({}), writeStore: () => {},
+    parseRoute: () => ({ pane: 'messages', args: ['cos'] }), go: () => {}, clock: (d: Date) => d.toISOString(),
+    api: (path: string, opts?: Call['opts']) => {
+      calls.push({ path, opts })
+      const a = answers[path]
+      const v = typeof a === 'function' ? (a as (p: string) => unknown)(path) : a
+      return v instanceof Error ? Promise.reject(v) : Promise.resolve(v ?? {})
+    },
+  }
+  const feed: any = { innerHTML: '', scrollTop: 0, clientHeight: 500, scrollHeight: 0, hasAttribute: (a: string) => a === 'data-cos-feed',
+    getBoundingClientRect() { return { top: 0, bottom: 0 } }, contains: () => false, querySelectorAll: () => [], querySelector: () => null }
+  const chatEl = { offsetParent: {}, getAttribute: () => 'drop-thread-only' }
+  const host: any = { querySelector: (sel: string) => (sel === '[data-cos-feed]' ? feed : sel === '[data-cos-chat]' ? chatEl : null), innerHTML: '' }
+  const window: any = { COSWeb: W, matchMedia: () => ({ matches: false, addEventListener: () => {} }), scrollTo: () => {}, scrollBy: () => {}, addEventListener: () => {},
+    localStorage: { getItem: () => null, setItem: () => {} } }
+  const document: any = { addEventListener: () => {}, querySelectorAll: () => [], querySelector: () => null, getElementById: () => null, activeElement: null, hidden: false,
+    body: { scrollHeight: 0 }, scrollingElement: { scrollHeight: 2000, clientHeight: 800, scrollTop: 0 }, createElement: () => ({ setAttribute() {}, classList: { add() {} } }) }
+  const ctx = vm.createContext({ window, document, setTimeout: (fn: () => void) => setTimeout(fn, 0), clearTimeout, setInterval: () => 0, clearInterval: () => {},
+    console, Date, JSON, Math, Promise, localStorage: window.localStorage, crypto: globalThis.crypto })
+  vm.runInContext(CHAT, ctx)
+  const chat = W.cosChat as any
+  chat._state.caps = { dropIt: true, jobs: true, steer: false, thread: true, history: true, threadOnly: true, timeline: true, dropFiles: 0 }
+  chat._state.host = host; chat._state.items = []; chat._state.feedState = 'ready'
+  const tap = (what: string, attrs: Record<string, string> = {}) => chat.onClick({ getAttribute: (a: string) => (a === 'data-cos' ? what : attrs[a] ?? null), closest: () => null })
+  return { chat, feed, calls, toasts, tap, W, RT: W.routineTitles as any }
+}
+const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/[ \s]+/g, ' ').trim()
+const page = (entries: unknown[], older: string | null = null) => ({ protocol: 1, entries, older, newest: 'c3.1.0.1.0', more: false, updated: [] })
+const local = (y: number, mo: number, d: number, h: number, mi = 0) => new Date(y, mo - 1, d, h, mi)
+const iso = (d: Date) => d.toISOString()
+const REQUEST = (d: string) => 'Morning brief for Anand. ' + d + ', 07:00 America/Chicago.\n\nThis is the start-of-day brief that waits in the COS Glasses inbox before the wearer opens it.'
+/** The message note the timeline keeps for a numbered turn: the question's first 60 characters, its number and era. */
+const msgNote = (id: string, when: Date, no: number, line = 'Morning brief for Anand. Friday, November 27, 2026, 07:00 A…') =>
+  ({ id: 'b:' + id.padEnd(20, '0'), at: iso(when), kind: 'message', line, ref: { type: 'message', no, era: 'E1' } })
+const briefRun = (o: Record<string, unknown>) => ({ id: 'run-' + String(o.globalMsgNum ?? 'x'), day: '2026-11-27', trigger: 'scheduled', attempt: 1, clientJobId: 'c', generation: 1, sessionId: 's', messageEra: 'E1', ...o })
+const BRIEF = 'CALENDAR\nNo meetings today.\nFROM RECENT MEETINGS\nNothing decision-grade.\nDUE\nNothing due this week.\nOrder your energy: protect the morning.'
+
+describe('slide 7: the rule that turns an answer into its finding (no model, bounded)', () => {
+  const RT = load({}).RT
+  const nov27 = iso(local(2026, 11, 27, 7, 3))
+  it('the first line that is not a section label', () => {
+    expect(RT.finding(BRIEF, 'Morning brief', nov27)).toBe('No meetings today.')
+    expect(RT.finding('CALENDAR\n9:00 AM Standup with Graham\n11:00 AM Pricing review', 'Morning brief', nov27)).toBe('9:00 AM Standup with Graham')
+  })
+  it('a preview with its line breaks folded away: the leading label goes and the next label ends the line', () => {
+    expect(RT.finding('CALENDAR No meetings today. FROM RECENT MEETINGS Nothing decision-grade. DUE Nothing', 'Morning brief', nov27)).toBe('No meetings today.')
+    expect(RT.finding('WAITING ON YOU Silas asked for the Q4 numbers. DUE Invoice', 'Morning brief', nov27)).toBe('Silas asked for the Q4 numbers.')
+  })
+  it('a heading that repeats the routine\'s name, who it is for and the day the row shows says nothing, so the next line is used', () => {
+    expect(RT.finding('Morning brief for Anand, Friday, November 27\nNo meetings, nothing due, nobody waiting on you.', 'Morning brief', nov27)).toBe('No meetings, nothing due, nobody waiting on you.')
+    expect(RT.finding('## Morning brief: Fri Nov 27, 2026, 07:00 America/Chicago\n\nTwo tasks due.', 'Morning brief', nov27)).toBe('Two tasks due.')
+  })
+  it('the date is stripped only where it opens a line, and only the row\'s own day', () => {
+    expect(RT.finding('Friday, November 27, 2026: three meetings, the first at 9.', 'Morning brief', nov27)).toBe('three meetings, the first at 9.')
+    expect(RT.finding('2026-11-27 Two tasks due.', 'Morning brief', nov27)).toBe('Two tasks due.')
+    expect(RT.finding('Friday, November 27 at 7:00 AM: two meetings.', 'Morning brief', nov27)).toBe('two meetings.')
+    expect(RT.finding('The invoice is due Friday, November 27.', 'Morning brief', nov27)).toBe('The invoice is due Friday, November 27.')
+    expect(RT.finding('Saturday, November 28: the summit.', 'Morning brief', nov27)).toBe('Saturday, November 28: the summit.')
+  })
+  it('an "unavailable" line gives way to a real one, and is used only when nothing else is there', () => {
+    expect(RT.finding('Calendar: unavailable (no calendar connector)\nTwo tasks due today.', 'Morning brief', nov27)).toBe('Two tasks due today.')
+    expect(RT.finding('Calendar: unavailable (no calendar connector)', 'Morning brief', nov27)).toBe('Calendar: unavailable (no calendar connector)')
+  })
+  it('a skill routine\'s own heading is its finding when it says more than its name; Markdown marks are not words', () => {
+    expect(RT.finding('# Weekly planner\n## Three priorities for the week', 'Weekly planner', nov27)).toBe('Three priorities for the week')
+    expect(RT.finding('- **Two** overdue [invoices](https://example.com/x)', 'Weekly planner', nov27)).toBe('Two overdue invoices')
+  })
+  it('bounded: one line of at most 120 characters, cut at a word with an ellipsis', () => {
+    const long = 'Overdue: ' + 'the vendor contract renewal for the Austin office '.repeat(6)
+    const out = RT.finding(long, 'Morning brief', nov27)
+    expect(out.length).toBeLessThanOrEqual(120)
+    expect(out.endsWith('…')).toBe(true)
+    expect(out).not.toMatch(/\s…$/)
+  })
+  it('nothing but labels finds nothing', () => {
+    expect(RT.finding('CALENDAR\nDUE\n', 'Morning brief', nov27)).toBe('')
+    expect(RT.finding('', 'Morning brief', nov27)).toBe('')
+  })
+})
+
+describe('slide 7: Messages\' Recent rows (panes/messages.js)', () => {
+  const slice = (s: string, a: string, b: string) => { const i = s.indexOf(a), j = s.indexOf(b, i); expect(i).toBeGreaterThan(-1); expect(j).toBeGreaterThan(i); return s.slice(i, j) }
+  const esc = (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  const HELPERS = slice(MSG, '  function toDate(v) {', '  // ── archive topic and matches')
+  const ROW = slice(MSG, '  function recentRowHtml(t, i) {', '  // The pinned COS chat')
+  const kitFor = (W: Record<string, unknown>) => new Function('W', 'esc', HELPERS + ROW + '\nreturn { recentRowHtml: recentRowHtml, matches: matches };')(W, esc) as {
+    recentRowHtml: (t: Record<string, unknown>, i: number) => string, matches: (t: Record<string, unknown>, q: string) => boolean }
+  const h = load({})
+  const kit = kitFor({ plural: (n: number, a: string, b: string) => (n === 1 ? a : b), routineTitles: h.RT })
+  const title = (html: string) => /<span class="cx-row-title">([^<]*)<\/span>/.exec(html)![1]
+  const preview = (html: string) => /<span class="cx-row-sub">([^<]*)<\/span>/.exec(html)?.[1] ?? ''
+  const when = local(2026, 11, 27, 7, 3).getTime()
+  const brief = (o: Record<string, unknown> = {}) => ({ query: REQUEST('Friday, November 27, 2026'), text: BRIEF, timestamp: when, queryTimestamp: when - 180000, no: 7, origin: 'routine', originId: 'morning-brief', ...o })
+  it('the morning brief is titled "Morning brief", with what it found under it', () => {
+    const html = kit.recentRowHtml(brief(), 0)
+    expect(title(html)).toBe('Morning brief')
+    expect(preview(html)).toBe('No meetings today.')
+    expect(html, 'the request and its date are gone').not.toContain('Morning brief for Anand')
+    expect(html).not.toContain('November 27')
+    expect(html, 'the number and the Routine tag stay').toContain('<span class="cx-num">#7</span>')
+    expect(html).toContain('>Routine</span>')
+  })
+  it('an empty run says so', () => {
+    expect(preview(kit.recentRowHtml(brief({ text: '  ' }), 0))).toBe('This run came back empty.')
+  })
+  it('a skill routine is titled with its own name (its request names it when the routine list has not been read)', () => {
+    const q = 'Scheduled COS routine "Weekly planner" for 2026-11-27 (on schedule).\nRun the /weekly-planner skill from this COS workspace and give Anand its result.'
+    const html = kit.recentRowHtml({ query: q, text: 'Weekly planner\nThree priorities this week.', timestamp: when, no: 9, origin: 'routine', originId: 'routine-0123456789' }, 0)
+    expect(title(html)).toBe('Weekly planner')
+    expect(preview(html)).toBe('Three priorities this week.')
+  })
+  it('a row no routine made keeps its own title and preview, as before', () => {
+    const html = kit.recentRowHtml({ query: 'How is traffic on 183?', text: 'Clear both ways.', timestamp: when, no: 12 }, 0)
+    expect(title(html)).toBe('How is traffic on 183?')
+    expect(preview(html)).toBe('Clear both ways.')
+    // A page without the shared rule (an older cos-chat.js) draws a routine row as before.
+    const old = kitFor({ plural: (n: number, a: string, b: string) => (n === 1 ? a : b) })
+    expect(title(old.recentRowHtml(brief(), 0))).toBe(esc(REQUEST('Friday, November 27, 2026').replace(/\s+/g, ' ').trim()))
+  })
+  it('search finds a routine\'s row by its name', () => {
+    expect(kit.matches(brief({ query: 'x', text: 'y' }), 'morning brief')).toBe(true)
+    expect(kit.matches({ query: 'x', text: 'y' }, 'morning brief')).toBe(false)
+  })
+})
+
+describe('slide 7: the COS thread', () => {
+  const nov27 = local(2026, 11, 27, 7, 0)
+  const done = briefRun({ globalMsgNum: 7, firedAt: iso(nov27), status: 'completed', completedAt: iso(local(2026, 11, 27, 7, 3)), preview: BRIEF.replace(/\s+/g, ' ') })
+  const open = async (entries: unknown[], runs: unknown[], extra: Record<string, unknown> = {}) => {
+    const h = load({ [HT]: page(entries), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES, [BRIEF_RUNS]: { runs }, [SKILL_RUNS]: { runs: [] }, ...extra })
+    h.chat._loadHistory(); await flush()
+    return h
+  }
+  it('a brief that ran reads as its name, what it found, Open #7 and the time it finished', async () => {
+    const h = await open([msgNote('a', nov27, 7)], [done])
+    const html = h.feed.innerHTML
+    expect(words(html)).toContain('Morning brief No meetings today. Open #7 7:03 AM')
+    expect(html, 'not the request, and not the date the day line shows').not.toContain('Asked in Messages')
+    expect(html).not.toContain('Morning brief for Anand')
+    expect(html).toContain('data-cos="tl-open" data-kind="message" data-no="7"')
+    expect(html).toMatch(/<p class="cc-note cc-rt" data-hist="b:a0+"><span><\/span><span class="cc-note-text"><span class="cc-rt-name">Morning brief<\/span><span class="cc-rt-line">No meetings today\.<\/span><span class="cc-rt-acts"><a /)
+    expect(h.calls.map(c => c.path)).toEqual(expect.arrayContaining(['/api/routines', BRIEF_RUNS, SKILL_RUNS]))
+  })
+  it('a failed run that left a note says it did not run, in plain words, with no Open', async () => {
+    const h = await open([msgNote('b', nov27, 8)], [briefRun({ globalMsgNum: 8, firedAt: iso(nov27), status: 'failed', error: { code: 'provider_failed', message: 'x' } })])
+    const w = words(h.feed.innerHTML)
+    expect(w).toContain('Morning brief didn’t run The 7:00 AM run failed, so there is no brief for that day. 7:00 AM')
+    expect(h.feed.innerHTML).not.toContain('data-kind="message"')
+    expect(h.feed.innerHTML, 'Run it now only on today\'s').not.toContain('data-cos="rt-run"')
+  })
+  it('today\'s failed run with no note of its own gets its row, and Run it now starts the routine', async () => {
+    const t = new Date(); t.setHours(7, 0, 0, 0)
+    const today = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0')
+    const h = await open([], [briefRun({ globalMsgNum: 8, day: today, firedAt: iso(t), status: 'submit_failed', submitError: { code: 'x', message: 'y' } })],
+      { '/api/routines/morning-brief/run': { run: { id: 'r2' } } })
+    const html = h.feed.innerHTML
+    expect(words(html)).toContain('Morning brief didn’t run The 7:00 AM run failed, so there is no brief today. Run it now 7:00 AM')
+    expect(html).toContain('<button type="button" class="cx-btn quiet cc-rt-run" data-cos="rt-run" data-id="morning-brief">Run it now</button>')
+    h.tap('rt-run', { 'data-id': 'morning-brief' }); await flush()
+    expect(h.calls.filter(c => c.opts?.method === 'POST').map(c => c.path)).toEqual(['/api/routines/morning-brief/run'])
+    expect(h.toasts).toContain('Morning brief started. It shows here when it is done.')
+  })
+  it('a failed run followed by one that worked the same day gets no row of its own, and its note offers no Run it now', async () => {
+    const t = new Date(); t.setHours(7, 0, 0, 0)
+    const later = new Date(t); later.setHours(9, 0)
+    const runs = [briefRun({ globalMsgNum: 9, day: 'same', firedAt: iso(later), status: 'completed', completedAt: iso(later), preview: 'CALENDAR One meeting.' }),
+      briefRun({ globalMsgNum: 8, day: 'same', firedAt: iso(t), status: 'failed' })]
+    const h = await open([], runs)
+    expect(h.feed.innerHTML).not.toContain('cc-rt')
+    const h2 = await open([msgNote('c', t, 8)], runs)
+    expect(words(h2.feed.innerHTML)).toContain('The 7:00 AM run failed. 7:00 AM')
+    expect(h2.feed.innerHTML).not.toContain('Run it now')
+  })
+  it('three failed tries the same day (the scheduler retries a failed admission) are one row: the last', async () => {
+    const tries = [7, 4, 2].map(m => briefRun({ globalMsgNum: 8, day: '2026-11-27', firedAt: iso(local(2026, 11, 27, 7, m)), status: 'submit_failed' }))
+    const h = await open([], tries)
+    expect((h.feed.innerHTML.match(/class="cc-note cc-rt"/g) || []).length).toBe(1)
+    expect(words(h.feed.innerHTML)).toContain('The 7:07 AM run failed')
+  })
+  it('a run that finished with no answer, one still running, and one whose answer the Mac no longer keeps', async () => {
+    const empty = await open([msgNote('d', nov27, 7)], [briefRun({ globalMsgNum: 7, firedAt: iso(nov27), status: 'completed', completedAt: iso(local(2026, 11, 27, 7, 2)) })])
+    expect(words(empty.feed.innerHTML)).toContain('Morning brief came back empty The 7:00 AM run finished with no answer. Open #7')
+    const old = await open([msgNote('e', nov27, 7)], [briefRun({ globalMsgNum: 7, firedAt: iso(nov27), status: 'completed' })])
+    expect(words(old.feed.innerHTML)).toMatch(/Morning brief Open #7 7:00 AM$/)
+    const running = await open([msgNote('f', nov27, 7)], [briefRun({ globalMsgNum: 7, firedAt: iso(nov27), status: 'running' })])
+    expect(words(running.feed.innerHTML)).toContain('Morning brief Running now.')
+  })
+  it('a server without the routine routes, or a message no run names, is drawn exactly as before', async () => {
+    const none = load({ [HT]: page([msgNote('g', nov27, 7)]), '/api/message-counter': { max: 9, era: 'E1' },
+      '/api/routines': new Error('404'), [BRIEF_RUNS]: new Error('404'), [SKILL_RUNS]: new Error('404') })
+    none.chat._loadHistory(); await flush()
+    expect(words(none.feed.innerHTML)).toContain('Asked in Messages: “Morning brief for Anand. Friday, November 27, 2026, 07:00 A…” #7')
+    const other = await open([msgNote('h', nov27, 12, 'How is traffic on 183?')], [done])
+    expect(words(other.feed.innerHTML)).toContain('Asked in Messages: “How is traffic on 183?” #12')
+  })
+  it('a routine that fires while the chat is open: its new note makes the page read the runs again', async () => {
+    let runs: unknown[] = []
+    const h = load({ [HT]: page([]), [HT + '&after=c3.1.0.1.0']: { entries: [msgNote('j', nov27, 7)], updated: [], newest: 'c3.1.0.2.0', more: false },
+      '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES, [BRIEF_RUNS]: () => ({ runs }), [SKILL_RUNS]: { runs: [] } })
+    h.chat._loadHistory(); await flush()
+    const reads = () => h.calls.filter(c => c.path === BRIEF_RUNS).length
+    expect(reads()).toBe(1)
+    runs = [done]
+    h.chat._loadNewer(); await flush()
+    expect(reads()).toBe(2)
+    expect(words(h.feed.innerHTML)).toContain('Morning brief No meetings today. Open #7')
+  })
+  it('a run still going is read again until it ends, then the page stops reading', async () => {
+    let n = 0
+    const running = briefRun({ globalMsgNum: 7, firedAt: iso(new Date(Date.now() - 60000)), status: 'running' })
+    const h = load({ [HT]: page([msgNote('k', new Date(Date.now() - 60000), 7)]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES,
+      [BRIEF_RUNS]: () => (++n < 3 ? { runs: [running] } : { runs: [{ ...running, status: 'completed', completedAt: iso(new Date()), preview: 'CALENDAR Two meetings.' }] }), [SKILL_RUNS]: { runs: [] } })
+    h.chat._loadHistory(); await flush(40)
+    expect(n).toBe(3)
+    expect(words(h.feed.innerHTML)).toContain('Morning brief Two meetings. Open #7')
+  })
+  it('the words are escaped', async () => {
+    const h = await open([msgNote('i', nov27, 7)], [{ ...done, preview: 'CALENDAR <img src=x> at nine' }])
+    expect(h.feed.innerHTML).not.toContain('<img')
+  })
+})
