@@ -6,7 +6,7 @@
  * Display only, from what the Mac already keeps (the routines' run records, matched by era and number); nothing stored
  * is rewritten. Runs the real panes/cos-chat.js in a vm, and panes/messages.js's own row code sliced out of the file.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,8 +22,10 @@ const SKILL_RUNS = '/api/routines/runs?limit=30'
 const ROUTINES = { protocolVersion: 1, routines: [{ id: 'morning-brief', kind: 'morning-brief', name: 'Morning brief', enabled: true }, { id: 'routine-0123456789', kind: 'skill', name: 'Weekly planner', enabled: true }] }
 
 type Call = { path: string; opts?: { method?: string; body?: unknown } }
-function load(answers: Record<string, unknown | ((p: string) => unknown)>) {
+/** `fake`: the page's timers and clock are the test's (vi fake timers), its timers are tracked, and visibility can change. */
+function load(answers: Record<string, unknown | ((p: string) => unknown)>, o: { fake?: boolean } = {}) {
   const calls: Call[] = [], toasts: string[] = []
+  const live = new Map<unknown, string>(), listeners: Record<string, Array<() => void>> = {}
   const W: Record<string, unknown> = {
     $: () => null, esc: (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), toast: (m: string) => { toasts.push(m) }, autoGrow: () => {},
     md: (s: unknown) => '<p>' + String(s) + '</p>', structureLensAnswer: (s: string) => s, skeletonRows: () => '<sk>',
@@ -42,16 +44,21 @@ function load(answers: Record<string, unknown | ((p: string) => unknown)>) {
   const host: any = { querySelector: (sel: string) => (sel === '[data-cos-feed]' ? feed : sel === '[data-cos-chat]' ? chatEl : null), innerHTML: '' }
   const window: any = { COSWeb: W, matchMedia: () => ({ matches: false, addEventListener: () => {} }), scrollTo: () => {}, scrollBy: () => {}, addEventListener: () => {},
     localStorage: { getItem: () => null, setItem: () => {} } }
-  const document: any = { addEventListener: () => {}, querySelectorAll: () => [], querySelector: () => null, getElementById: () => null, activeElement: null, hidden: false,
+  const document: any = { addEventListener: (t: string, fn: () => void) => { (listeners[t] ??= []).push(fn) }, querySelectorAll: () => [], querySelector: () => null, getElementById: () => null, activeElement: null, hidden: false,
     body: { scrollHeight: 0 }, scrollingElement: { scrollHeight: 2000, clientHeight: 800, scrollTop: 0 }, createElement: () => ({ setAttribute() {}, classList: { add() {} } }) }
-  const ctx = vm.createContext({ window, document, setTimeout: (fn: () => void) => setTimeout(fn, 0), clearTimeout, setInterval: () => 0, clearInterval: () => {},
+  const fakeSet = (fn: () => void, ms: number) => { const id = setTimeout(() => { live.delete(id); fn() }, ms); live.set(id, fn.name || 'anonymous'); return id }
+  const fakeClear = (id: unknown) => { live.delete(id); clearTimeout(id as ReturnType<typeof setTimeout>) }
+  const ctx = vm.createContext({ window, document, setTimeout: o.fake ? fakeSet : (fn: () => void) => setTimeout(fn, 0), clearTimeout: o.fake ? fakeClear : clearTimeout, setInterval: () => 0, clearInterval: () => {},
     console, Date, JSON, Math, Promise, localStorage: window.localStorage, crypto: globalThis.crypto })
   vm.runInContext(CHAT, ctx)
   const chat = W.cosChat as any
   chat._state.caps = { dropIt: true, jobs: true, steer: false, thread: true, history: true, threadOnly: true, timeline: true, dropFiles: 0 }
   chat._state.host = host; chat._state.items = []; chat._state.feedState = 'ready'
   const tap = (what: string, attrs: Record<string, string> = {}) => chat.onClick({ getAttribute: (a: string) => (a === 'data-cos' ? what : attrs[a] ?? null), closest: () => null })
-  return { chat, feed, calls, toasts, tap, W, RT: W.routineTitles as any }
+  /** The routines' timers alive now (the page's one timer is rtFire). */
+  const rtTimers = () => [...live.values()].filter(n => n === 'rtFire').length
+  const setHidden = (hidden: boolean) => { document.hidden = hidden; (listeners.visibilitychange || []).forEach(fn => fn()) }
+  return { chat, feed, calls, toasts, tap, W, RT: W.routineTitles as any, rtTimers, setHidden }
 }
 const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/[ \s]+/g, ' ').trim()
 const page = (entries: unknown[], older: string | null = null) => ({ protocol: 1, entries, older, newest: 'c3.1.0.1.0', more: false, updated: [] })
@@ -62,6 +69,9 @@ const REQUEST = (d: string) => 'Morning brief for Anand. ' + d + ', 07:00 Americ
 const msgNote = (id: string, when: Date, no: number, line = 'Morning brief for Anand. Friday, November 27, 2026, 07:00 A…') =>
   ({ id: 'b:' + id.padEnd(20, '0'), at: iso(when), kind: 'message', line, ref: { type: 'message', no, era: 'E1' } })
 const briefRun = (o: Record<string, unknown>) => ({ id: 'run-' + String(o.globalMsgNum ?? 'x'), day: '2026-11-27', trigger: 'scheduled', attempt: 1, clientJobId: 'c', generation: 1, sessionId: 's', messageEra: 'E1', ...o })
+/** A run's preview exactly as both schedulers cut it (lib/morning-brief-scheduler.ts listRuns, lib/routines-scheduler.ts
+ *  listRuns): whitespace folded, trimmed, the first 120 characters. Pinned to their source below. */
+const serverPreview = (answer: string) => answer.replace(/\s+/g, ' ').trim().slice(0, 120)
 const BRIEF = 'CALENDAR\nNo meetings today.\nFROM RECENT MEETINGS\nNothing decision-grade.\nDUE\nNothing due this week.\nOrder your energy: protect the morning.'
 
 describe('slide 7: the rule that turns an answer into its finding (no model, bounded)', () => {
@@ -154,7 +164,7 @@ describe('slide 7: Messages\' Recent rows (panes/messages.js)', () => {
 
 describe('slide 7: the COS thread', () => {
   const nov27 = local(2026, 11, 27, 7, 0)
-  const done = briefRun({ globalMsgNum: 7, firedAt: iso(nov27), status: 'completed', completedAt: iso(local(2026, 11, 27, 7, 3)), preview: BRIEF.replace(/\s+/g, ' ') })
+  const done = briefRun({ globalMsgNum: 7, firedAt: iso(nov27), status: 'completed', completedAt: iso(local(2026, 11, 27, 7, 3)), preview: serverPreview(BRIEF) })
   const open = async (entries: unknown[], runs: unknown[], extra: Record<string, unknown> = {}) => {
     const h = load({ [HT]: page(entries), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES, [BRIEF_RUNS]: { runs }, [SKILL_RUNS]: { runs: [] }, ...extra })
     h.chat._loadHistory(); await flush()
@@ -192,7 +202,7 @@ describe('slide 7: the COS thread', () => {
   it('a failed run followed by one that worked the same day gets no row of its own, and its note offers no Run it now', async () => {
     const t = new Date(); t.setHours(7, 0, 0, 0)
     const later = new Date(t); later.setHours(9, 0)
-    const runs = [briefRun({ globalMsgNum: 9, day: 'same', firedAt: iso(later), status: 'completed', completedAt: iso(later), preview: 'CALENDAR One meeting.' }),
+    const runs = [briefRun({ globalMsgNum: 9, day: 'same', firedAt: iso(later), status: 'completed', completedAt: iso(later), preview: serverPreview('CALENDAR\nOne meeting.') }),
       briefRun({ globalMsgNum: 8, day: 'same', firedAt: iso(t), status: 'failed' })]
     const h = await open([], runs)
     expect(h.feed.innerHTML).not.toContain('cc-rt')
@@ -226,6 +236,7 @@ describe('slide 7: the COS thread', () => {
     let runs: unknown[] = []
     const h = load({ [HT]: page([]), [HT + '&after=c3.1.0.1.0']: { entries: [msgNote('j', nov27, 7)], updated: [], newest: 'c3.1.0.2.0', more: false },
       '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES, [BRIEF_RUNS]: () => ({ runs }), [SKILL_RUNS]: { runs: [] } })
+    h.RT._shown(true)   // the thread is on screen (mount)
     h.chat._loadHistory(); await flush()
     const reads = () => h.calls.filter(c => c.path === BRIEF_RUNS).length
     expect(reads()).toBe(1)
@@ -238,13 +249,277 @@ describe('slide 7: the COS thread', () => {
     let n = 0
     const running = briefRun({ globalMsgNum: 7, firedAt: iso(new Date(Date.now() - 60000)), status: 'running' })
     const h = load({ [HT]: page([msgNote('k', new Date(Date.now() - 60000), 7)]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES,
-      [BRIEF_RUNS]: () => (++n < 3 ? { runs: [running] } : { runs: [{ ...running, status: 'completed', completedAt: iso(new Date()), preview: 'CALENDAR Two meetings.' }] }), [SKILL_RUNS]: { runs: [] } })
+      [BRIEF_RUNS]: () => (++n < 3 ? { runs: [running] } : { runs: [{ ...running, status: 'completed', completedAt: iso(new Date()), preview: serverPreview('CALENDAR\nTwo meetings.') }] }), [SKILL_RUNS]: { runs: [] } })
+    h.RT._shown(true)
     h.chat._loadHistory(); await flush(40)
     expect(n).toBe(3)
     expect(words(h.feed.innerHTML)).toContain('Morning brief Two meetings. Open #7')
   })
+  it('a first line the server cut mid-word ends at the last whole word with an ellipsis', async () => {
+    const answer = 'CALENDAR\nBoard prep with Jeremy at 9:00, then the pricing review with Silas and Niala, then customer calls with the Jewel360 team until late\nDUE\nNothing due.'
+    const preview = serverPreview(answer)
+    expect(preview.length, 'the fixture is what the server sends: 120 characters').toBe(120)
+    expect(preview.endsWith(' the Jewe'), 'and it was cut inside a word').toBe(true)
+    const h = await open([msgNote('m', nov27, 7)], [{ ...done, preview }])
+    const line = /<span class="cc-rt-line">([^<]*)<\/span>/.exec(h.feed.innerHTML)![1]!
+    expect(line).toBe('Board prep with Jeremy at 9:00, then the pricing review with Silas and Niala, then customer calls with the\u2026')
+    // A line that ends before the cut is whole, with no ellipsis.
+    const short = await open([msgNote('n', nov27, 7)], [{ ...done, preview: serverPreview('CALENDAR\nTwo meetings.\nDUE\n' + 'x '.repeat(80)) }])
+    expect(/<span class="cc-rt-line">([^<]*)<\/span>/.exec(short.feed.innerHTML)![1]).toBe('Two meetings.')
+  })
+  it('pin on another module\u2019s constant: both schedulers still cut a preview at 120 characters (RT_PREVIEW_CHARS)', () => {
+    // A source read, on purpose: RT_PREVIEW_CHARS restates the servers' literal, and this fails if either one changes.
+    const cut = "preview: answer.replace(/\\s+/g, ' ').trim().slice(0, 120)"
+    for (const file of ['morning-brief-scheduler.ts', 'routines-scheduler.ts']) {
+      const src = readFileSync(join(HERE, '..', 'lib', file), 'utf8')
+      expect(src.split(cut).length - 1, file).toBe(1)
+    }
+    expect(CHAT).toMatch(/RT_PREVIEW_CHARS = 120\b/)
+  })
   it('the words are escaped', async () => {
-    const h = await open([msgNote('i', nov27, 7)], [{ ...done, preview: 'CALENDAR <img src=x> at nine' }])
+    const h = await open([msgNote('i', nov27, 7)], [{ ...done, preview: serverPreview('CALENDAR\n<img src=x> at nine') }])
     expect(h.feed.innerHTML).not.toContain('<img')
+  })
+})
+
+describe('slide 7 review: failures that happen while the page is open (one timer, visibility, no endless schedule)', () => {
+  afterEach(() => { vi.useRealTimers() })
+  const tick = async (n = 60) => { for (let i = 0; i < n; i++) await Promise.resolve() }
+  const DAY = (h: number, m = 0) => new Date(2026, 11, 4, h, m)
+  const routinesAt = (next: Date) => ({ protocolVersion: 1, routines: [{ id: 'morning-brief', kind: 'morning-brief', name: 'Morning brief', enabled: true, nextRunAt: iso(next) }] })
+  const failedAt7 = briefRun({ globalMsgNum: 8, day: '2026-12-04', firedAt: iso(DAY(7)), status: 'failed' })
+  function openAt630() {
+    vi.useFakeTimers({ now: DAY(6, 30), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    let runs: unknown[] = [], next = DAY(7)
+    const h = load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': () => routinesAt(next), [BRIEF_RUNS]: () => ({ runs }), [SKILL_RUNS]: { runs: [] } }, { fake: true })
+    const reads = () => h.calls.filter(c => c.path === BRIEF_RUNS).length
+    const brief = (r: unknown[], n: Date) => { runs = r; next = n }
+    return { h, reads, brief }
+  }
+  it('open at 06:30, the 07:00 brief fails, nothing else arrives: its row and Run it now appear at 07:05 with no reload', async () => {
+    const { h, reads, brief } = openAt630()
+    h.RT._shown(true)
+    h.chat._loadHistory(); await tick()
+    expect(reads()).toBe(1)
+    expect(h.feed.innerHTML).not.toContain('cc-rt')
+    brief([failedAt7], new Date(2026, 11, 5, 7))   // 07:00: the brief fails; the next one is tomorrow
+    await vi.advanceTimersByTimeAsync(34 * 60000); await tick()
+    expect(reads(), 'nothing read before 07:05').toBe(1)
+    await vi.advanceTimersByTimeAsync(60000); await tick()
+    expect(reads(), 'one read at 07:05').toBe(2)
+    expect(words(h.feed.innerHTML)).toContain('Morning brief didn\u2019t run The 7:00 AM run failed, so there is no brief today. Run it now')
+    expect(h.rtTimers(), 'and one timer, for tomorrow').toBe(1)
+  })
+  it('a hidden page reads nothing when the timer fires, and reads once when it is visible again', async () => {
+    const { h, reads, brief } = openAt630()
+    h.RT._shown(true)
+    h.chat._loadHistory(); await tick()
+    brief([failedAt7], new Date(2026, 11, 5, 7))
+    h.setHidden(true)
+    await vi.advanceTimersByTimeAsync(3 * 3600000); await tick()
+    expect(reads(), 'hidden: no read').toBe(1)
+    expect(h.rtTimers(), 'and nothing set while it is hidden').toBe(0)
+    h.setHidden(false); await tick()
+    expect(reads(), 'visible again: the owed read, once').toBe(2)
+    expect(h.feed.innerHTML).toContain('Run it now')
+    h.setHidden(true); h.setHidden(false); await tick()
+    expect(reads(), 'visible again with a fresh read: no read').toBe(2)
+  })
+  it('shown again after more than 10 minutes reads once; under 10 minutes it does not', async () => {
+    const { h, reads } = openAt630()
+    h.RT._shown(true)
+    h.chat._loadHistory(); await tick()
+    h.RT._shown(false)
+    expect(h.rtTimers(), 'off screen: no timer').toBe(0)
+    await vi.advanceTimersByTimeAsync(5 * 60000)
+    h.RT._shown(true); await tick()
+    expect(reads(), '5 minutes on: no read').toBe(1)
+    expect(h.rtTimers(), 'but the timer is set again').toBe(1)
+    h.RT._shown(false); await vi.advanceTimersByTimeAsync(11 * 60000)
+    h.RT._shown(true); await tick()
+    expect(reads(), '11 minutes on: one read').toBe(2)
+  })
+  it('never more than one timer, after several reads, new notes and a run going', async () => {
+    vi.useFakeTimers({ now: DAY(6, 30), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    let n = 0, runs: unknown[] = []
+    const after = () => ({ entries: [msgNote('n' + (++n), new Date(), 100 + n, 'Anything else')], updated: [], newest: 'c3.1.0.' + (n + 1) + '.0', more: false })
+    const h = load({ [HT]: page([]), [HT + '&after=c3.1.0.1.0']: after, '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': routinesAt(DAY(7)),
+      [BRIEF_RUNS]: () => ({ runs }), [SKILL_RUNS]: { runs: [] } }, { fake: true })
+    const reads = () => h.calls.filter(c => c.path === BRIEF_RUNS).length
+    h.RT._shown(true)
+    h.chat._loadHistory(); await tick()
+    expect(h.rtTimers(), 'the 07:05 one').toBe(1)
+    for (let i = 0; i < 3; i++) {
+      h.chat._state.hist.newest = 'c3.1.0.1.0'
+      h.chat._loadNewer(); await tick()                         // a new note no run names: sooner, same timer
+      expect(h.rtTimers(), 'after note ' + i).toBe(1)
+      await vi.advanceTimersByTimeAsync(30000); await tick()   // it fires and reads
+      expect(h.rtTimers(), 'after read ' + i).toBe(1)
+    }
+    runs = [briefRun({ globalMsgNum: 7, firedAt: iso(new Date()), status: 'running' })]
+    await vi.advanceTimersByTimeAsync(31000); h.chat._state.hist.newest = 'c3.1.0.1.0'; h.chat._loadNewer(); await tick()
+    await vi.advanceTimersByTimeAsync(30000); await tick()
+    expect(h.rtTimers(), 'a run going: the poll, still one timer').toBe(1)
+    expect(reads()).toBeGreaterThanOrEqual(5)
+    h.RT._shown(false)
+    expect(h.rtTimers(), 'the thread left the screen: none').toBe(0)
+  })
+  it('the thread\u2019s own mount turns the timer off when the chat leaves the screen', async () => {
+    const { h } = openAt630()
+    h.RT._shown(true)
+    h.chat._loadHistory(); await tick()
+    expect(h.rtTimers()).toBe(1)
+    try { h.chat.mount(h.chat._state.host, false) } catch { /* the fake page has no composer to draw */ }
+    expect(h.rtTimers()).toBe(0)
+    expect(h.RT._state().shown).toBe(false)
+  })
+  it('a server with no scheduled routine and no run going sets no timer at all', async () => {
+    vi.useFakeTimers({ now: DAY(6, 30), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const h = load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES, [BRIEF_RUNS]: { runs: [] }, [SKILL_RUNS]: { runs: [] } }, { fake: true })
+    h.RT._shown(true)
+    h.chat._loadHistory(); await tick()
+    expect(h.rtTimers()).toBe(0)
+  })
+})
+
+describe('slide 7 review: Run it now waits a bounded time and says each refusal in plain words', () => {
+  const RUN = '/api/routines/morning-brief/run'
+  const todayFailed = () => {
+    const t = new Date(); t.setHours(7, 0, 0, 0)
+    return briefRun({ globalMsgNum: 8, day: 'today', firedAt: iso(t), status: 'failed' })
+  }
+  const refused = (code: string, message: string, status = 409) => Object.assign(new Error(message), { code, status })
+  async function tapWith(answer: unknown, routines: unknown = ROUTINES) {
+    const h = load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': routines, [BRIEF_RUNS]: { runs: [todayFailed()] }, [SKILL_RUNS]: { runs: [] }, [RUN]: answer })
+    h.chat._loadHistory(); await flush()
+    expect(h.feed.innerHTML).toContain('data-cos="rt-run"')
+    h.tap('rt-run', { 'data-id': 'morning-brief' }); await flush()
+    return h
+  }
+  it('the POST carries the page\'s job-admission wait (30 s), so Starting never sticks', async () => {
+    const h = await tapWith({ run: { id: 'r' } })
+    expect(h.calls.find(c => c.path === RUN)!.opts).toMatchObject({ method: 'POST', timeoutMs: 30000 })
+  })
+  const CASES: Array<[string, Error, string]> = [
+    ['routines_off', refused('routines_off', 'Routines are off on this Mac (COS_ROUTINES=0).'), 'Routines are turned off for the COS server on your Mac, so this one cannot run. Turn routines back on there, then try again.'],
+    ['durable_jobs_off', refused('durable_jobs_off', 'Turn on Background jobs in COS Control to run the brief.'), 'Background jobs are off on your Mac. Turn them on in COS Control, then try again.'],
+    ['admissions_closed', refused('admissions_closed', 'The server is in maintenance. Try again in a moment.', 503), 'COS on your Mac is in maintenance. Try again in a moment.'],
+    ['brief_in_progress', refused('brief_in_progress', 'A brief is already running. It will land in the inbox when it finishes.'), 'It is already running. It shows here when it is done.'],
+    ['routine_in_progress', refused('routine_in_progress', 'This routine is already running. It lands in the inbox when it finishes.'), 'It is already running. It shows here when it is done.'],
+    ['manual_runs_exhausted', refused('manual_runs_exhausted', 'Run now is limited to 3 briefs a day.', 429), 'It has run as often as it can today. It runs again at its next scheduled time.'],
+    ['daily_cap_reached', refused('daily_cap_reached', 'This routine is capped at 2 runs a day.', 429), 'It has run as often as it can today. It runs again at its next scheduled time.'],
+    ['global_cap_reached', refused('global_cap_reached', 'Routines together are capped at 20 runs a day.', 429), 'It has run as often as it can today. It runs again at its next scheduled time.'],
+    ['skill_missing', refused('skill_missing', '/weekly-planner is no longer in this COS workspace.'), 'Its skill is no longer in this COS workspace. Change the routine in COS Control on your Mac.'],
+    ['routine_not_found', refused('routine_not_found', 'That routine does not exist.', 404), 'This routine no longer exists on your Mac.'],
+    ['a submit error', refused('provider_unavailable', 'spawn claude ENOENT', 503), 'It did not start. Try again in a moment.'],
+    ['the route\'s own failure', refused('routine_run_failed', 'The routine could not be read or saved.', 500), 'It did not start. Try again in a moment.'],
+    ['no code at all', new Error('The server answered 502.'), 'It did not start. Try again in a moment.'],
+  ]
+  for (const [name, err, line] of CASES) {
+    it(name, async () => {
+      const h = await tapWith(err)
+      expect(h.toasts).toEqual([line])
+      expect(h.toasts.join(' ')).not.toMatch(/COS_|=0|\d{4}-\d{2}-\d{2}T|ENOENT/)
+      expect(h.feed.innerHTML, 'the button is back').toContain('>Run it now</button>')
+    })
+  }
+  it('paused after repeated failures: the time it may run again in local words, never the stamp', async () => {
+    const until = new Date(); until.setHours(15, 40, 0, 0); if (until.getTime() < Date.now()) until.setTime(Date.now() + 3600000)
+    const clock = until.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    const stamp = until.toISOString()
+    // From the refusal's own words (an older routine list without breakerState)
+    const h = await tapWith(refused('breaker_open', 'Paused after 3 failed runs. Reset it, or wait until ' + stamp + '.', 423))
+    expect(h.toasts).toEqual(['Paused after repeated failures. Try again after ' + clock + '.'])
+    expect(h.toasts[0]).not.toContain(stamp)
+    // From the routine list's breakerState, which wins
+    const later = new Date(until.getTime() + 2 * 86400000)
+    const withState = { protocolVersion: 1, routines: [{ id: 'morning-brief', name: 'Morning brief', enabled: true, breakerState: { state: 'open', openUntil: later.toISOString() } }] }
+    const h2 = await tapWith(refused('breaker_open', 'Paused after 3 failed runs. Reset it, or wait until ' + stamp + '.', 423), withState)
+    expect(h2.toasts[0]).toBe('Paused after repeated failures. Try again after ' + later.toLocaleDateString(undefined, { weekday: 'short' }) + ' ' + later.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) + '.')
+    // No time anywhere
+    const h3 = await tapWith(refused('breaker_open', 'Paused.', 423))
+    expect(h3.toasts).toEqual(['Paused after repeated failures. Try again later.'])
+  })
+  it('no answer in time: the button comes back, it says so, and the runs are read again in case it started', async () => {
+    const h = await tapWith(Object.assign(new Error('Your Mac did not answer in 30 seconds. Check that it is awake, then try again.'), { code: 'timeout' }))
+    expect(h.toasts).toEqual(['Your Mac did not answer in time. Try again in a moment.'])
+    expect(h.feed.innerHTML).toContain('>Run it now</button>')
+    expect(h.calls.filter(c => c.path === BRIEF_RUNS).length, 'read again').toBe(2)
+  })
+})
+
+describe('slide 7 review: a run still going after the poll cap gets one more read later', () => {
+  afterEach(() => { vi.useRealTimers() })
+  const tick = async (n = 60) => { for (let i = 0; i < n; i++) await Promise.resolve() }
+  it('30 reads a minute apart, then one more 30 minutes on, then none while it is still running', async () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 4, 9, 0), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const running = briefRun({ globalMsgNum: 7, day: '2026-12-04', firedAt: iso(new Date(2026, 11, 4, 9, 0)), status: 'running' })
+    const h = load({ [HT]: page([msgNote('p', new Date(2026, 11, 4, 9, 0), 7)]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES,
+      [BRIEF_RUNS]: { runs: [running] }, [SKILL_RUNS]: { runs: [] } }, { fake: true })
+    const reads = () => h.calls.filter(c => c.path === BRIEF_RUNS).length
+    h.RT._shown(true)
+    h.chat._loadHistory(); await tick()
+    for (let i = 0; i < 30; i++) { await vi.advanceTimersByTimeAsync(60000); await tick() }
+    expect(reads(), 'the first read and 30 polls').toBe(31)
+    await vi.advanceTimersByTimeAsync(29 * 60000); await tick()
+    expect(reads(), 'nothing for the next 29 minutes').toBe(31)
+    await vi.advanceTimersByTimeAsync(60000); await tick()
+    expect(reads(), 'the one late read').toBe(32)
+    expect(h.rtTimers(), 'and nothing after it').toBe(0)
+    await vi.advanceTimersByTimeAsync(6 * 3600000); await tick()
+    expect(reads()).toBe(32)
+    expect(words(h.feed.innerHTML)).toContain('Morning brief Running now.')
+  })
+})
+
+describe('slide 7 review: failure breadcrumbs (W.layoutCrumb), fixed labels and numbers, once a page load', () => {
+  const crumbsOf = (h: ReturnType<typeof load>) => {
+    const sent: Array<[string, Record<string, unknown>]> = []
+    h.W.layoutCrumb = (what: string, data: Record<string, unknown>) => { sent.push([what, data]); return true }
+    return sent
+  }
+  const fail = (status?: number, code?: string) => Object.assign(new Error('words a person might have typed'), status ? { status } : {}, code ? { code } : {})
+  it('routine reads that failed: which ones, by HTTP status or network or timeout, once however often they fail', async () => {
+    const h = load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': fail(404), [BRIEF_RUNS]: fail(undefined, 'timeout'), [SKILL_RUNS]: fail(undefined, 'unreachable') })
+    const sent = crumbsOf(h)
+    h.chat._loadHistory(); await flush()
+    expect(sent).toEqual([['routine-reads', { rl: 404, br: 'timeout', sr: 'network', n: 3 }]])
+    h.chat._state.hist.state = 'idle'; h.chat._loadHistory(); await flush()   // read again (nothing answered: state idle)
+    expect(h.calls.filter(c => c.path === BRIEF_RUNS).length, 'it did read again').toBe(2)
+    expect(sent.length, 'still once').toBe(1)
+  })
+  it('one read failing of three says which, and reads that all worked send nothing', async () => {
+    const h = load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES, [BRIEF_RUNS]: fail(500), [SKILL_RUNS]: { runs: [] } })
+    const sent = crumbsOf(h)
+    h.chat._loadHistory(); await flush()
+    expect(sent).toEqual([['routine-reads', { rl: 'ok', br: 500, sr: 'ok', n: 1 }]])
+    const ok = load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES, [BRIEF_RUNS]: { runs: [] }, [SKILL_RUNS]: { runs: [] } })
+    const none = crumbsOf(ok)
+    ok.chat._loadHistory(); await flush()
+    expect(none).toEqual([])
+  })
+  it('Run it now refused: its code and status, never its words, once however often it is refused', async () => {
+    const t = new Date(); t.setHours(7, 0, 0, 0)
+    const h = load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES,
+      [BRIEF_RUNS]: { runs: [briefRun({ globalMsgNum: 8, day: 'today', firedAt: iso(t), status: 'failed' })] }, [SKILL_RUNS]: { runs: [] },
+      '/api/routines/morning-brief/run': fail(409, 'routines_off') })
+    const sent = crumbsOf(h)
+    h.chat._loadHistory(); await flush()
+    h.tap('rt-run', { 'data-id': 'morning-brief' }); await flush()
+    h.tap('rt-run', { 'data-id': 'morning-brief' }); await flush()
+    expect(h.calls.filter(c => c.path === '/api/routines/morning-brief/run').length, 'tapped twice').toBe(2)
+    expect(sent).toEqual([['routine-run', { code: 'routines_off', status: 409 }]])
+    expect(JSON.stringify(sent)).not.toContain('words')
+  })
+  it('a code that is not a plain label is sent as "other", and none as "none"', async () => {
+    const t = new Date(); t.setHours(7, 0, 0, 0)
+    const make = (err: Error) => load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES,
+      [BRIEF_RUNS]: { runs: [briefRun({ globalMsgNum: 8, day: 'today', firedAt: iso(t), status: 'failed' })] }, [SKILL_RUNS]: { runs: [] }, '/api/routines/morning-brief/run': err })
+    for (const [err, code] of [[fail(500, 'Spawn <failed> here'), 'other'], [fail(502), 'none']] as const) {
+      const h = make(err); const sent = crumbsOf(h)
+      h.chat._loadHistory(); await flush()
+      h.tap('rt-run', { 'data-id': 'morning-brief' }); await flush()
+      expect(sent).toEqual([['routine-run', { code, status: (err as any).status }]])
+    }
   })
 })

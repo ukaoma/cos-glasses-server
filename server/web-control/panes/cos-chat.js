@@ -492,6 +492,7 @@
   function mount(host, visible) {
     if (!host) return;
     C.host = host;
+    rtShown(visible);   // Anand slide 7 review: the routines' one timer lives only while the thread is shown
     var el = host.querySelector('[data-cos-chat]');
     // Drop it turned on or off: the chat's buttons differ, so it is drawn again (the words are kept).
     if (!el || el.getAttribute('data-mode') !== chatMode()) {
@@ -2515,8 +2516,14 @@
   // the Mac already keeps: the routines' own run records (GET /api/routines and their runs: status, times, the start of
   // the answer), matched to a message by its era and number. No model is called and no stored row is rewritten, so old
   // rows read the same way. A server without these routes, or a message no run names, is drawn as before.
-  var RT = { state: 'idle', at: 0, names: {}, enabled: {}, runs: [], byKey: {}, running: {}, polls: 0, timer: null, sawTimer: null };
+  var RT = { state: 'idle', at: 0, names: {}, enabled: {}, until: {}, nextRuns: [], runs: [], byKey: {}, running: {}, polls: 0, late: false, timer: null, timerAt: 0, sawAt: 0, shown: false, owed: false };
   var RT_RUNS = 30, RT_LINE_MAX = 120, RT_NAME_MAX = 60, RT_PREVIEW_CHARS = 120, RT_POLL_MS = 60000, RT_POLLS = 30;
+  // A read older than RT_STALE_MS is made again when the thread is shown or the page is visible again; a routine's
+  // scheduled run is read RT_AFTER_RUN_MS after its time (a brief takes minutes); a new note is read RT_SAW_MS on.
+  var RT_STALE_MS = 10 * 60000, RT_AFTER_RUN_MS = 5 * 60000, RT_SAW_MS = 30000;
+  // A run still going after RT_POLLS reads a minute apart (a provider run can take 21 minutes and more waiting to start)
+  // gets one more read RT_LATE_MS after the last, then none until the thread is shown or the page visible again.
+  var RT_LATE_MS = 30 * 60000;
   var RT_FAILED = { failed: 1, interrupted: 1, submit_failed: 1 };
   var RT_ENDED = { completed: 1, failed: 1, interrupted: 1, canceled: 1, submit_failed: 1, unknown: 1 };
   var RT_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
@@ -2636,7 +2643,9 @@
       (line ? '<span class="cc-rt-line">' + esc(line) + '</span>' : '') + (acts ? '<span class="cc-rt-acts">' + acts + '</span>' : '') +
       '</span><span class="cc-note-t">' + esc(clockOnly(time)) + '</span></p>';
   }
-  /** Failed runs no message note names (a failed run leaves no message): their own rows, inside the stretch shown. */
+  /** Failed runs that no message note names get rows of their own, inside the stretch shown. A run refused before it
+   *  was admitted never had a message; one that failed after it has its turn removed when it ends, so it has a note
+   *  only if the timeline's sweep caught the turn while it ran (that note is drawn by rtNoteHtml, not here). */
   function rtGapRows() {
     if (!timelineOn() || RT.state !== 'ready' || C.hist.state !== 'ready') return [];
     var have = {}, oldest = '';
@@ -2654,18 +2663,41 @@
       return !C.hist.older || (!!oldest && new Date(t).toISOString() >= oldest);
     }).map(function (r) { return { at: new Date(Date.parse(r.firedAt)).toISOString(), html: rtNoteHtml(null, r) }; });
   }
-  /** The routines and their recent runs, read with the thread's history (and again while a run is still going). */
+  // Breadcrumbs (W.layoutCrumb, POST /api/diag/client): a routine read that failed and a Run it now that was refused,
+  // so a server that never answers does not just look quiet. Fixed labels and numbers only (an HTTP status, "network",
+  // "timeout", a refusal code), never words; one of each kind a page load (RT.crumbs), at most three tries each.
+  function rtWhy(err) {
+    if (err && typeof err.status === 'number' && isFinite(err.status)) return err.status;
+    return err && err.code === 'timeout' ? 'timeout' : 'network';
+  }
+  function rtCrumb(kind, data) {
+    RT.crumbs = RT.crumbs || {};
+    var c = RT.crumbs[kind] = RT.crumbs[kind] || { sent: false, tries: 0 };
+    if (c.sent || c.tries >= 3 || !W.layoutCrumb) return;
+    c.tries++;
+    try { c.sent = !!W.layoutCrumb('routine-' + kind, data); } catch (_e) { /* a breadcrumb never breaks the chat */ }
+  }
+  /** The routines and their recent runs. Read when the thread's history first loads; after that only on the one timer
+   *  (rtNext: a run still going, a routine's next scheduled run plus RT_AFTER_RUN_MS, a new note no run names), when
+   *  the thread is shown or the page is visible again with the last read over RT_STALE_MS old or owed (rtWake), and
+   *  after Run it now (answered, or not answered in time). */
   function loadRoutines(force) {
     if (RT.state === 'loading' || (!force && RT.state !== 'idle')) return;
     RT.state = 'loading';
-    var soft = function (p) { return p.then(function (d) { return d; }, function () { return null; }); };
-    Promise.all([soft(api('/api/routines')), soft(api('/api/routines/morning-brief/runs?limit=' + RT_RUNS)), soft(api('/api/routines/runs?limit=' + RT_RUNS))]).then(function (r) {
+    var why = ['ok', 'ok', 'ok'];
+    var soft = function (p, i) { return p.then(function (d) { return d; }, function (err) { why[i] = rtWhy(err); return null; }); };
+    Promise.all([soft(api('/api/routines'), 0), soft(api('/api/routines/morning-brief/runs?limit=' + RT_RUNS), 1), soft(api('/api/routines/runs?limit=' + RT_RUNS), 2)]).then(function (r) {
       RT.at = Date.now();
+      if (why.some(function (w) { return w !== 'ok'; })) rtCrumb('reads', { rl: why[0], br: why[1], sr: why[2], n: why.filter(function (w) { return w !== 'ok'; }).length });
       // Nothing answered (an older server, or the Mac out of reach): drawn as before, and read again with the history.
       if (!r[0] && !r[1] && !r[2]) { RT.state = 'idle'; return; }
-      var names = {}, enabled = {}, runs = [], byKey = {};
+      var names = {}, enabled = {}, nextRuns = [], runs = [], byKey = {}, until = {};
       (r[0] && Array.isArray(r[0].routines) ? r[0].routines : []).forEach(function (x) {
         if (x && typeof x.id === 'string' && typeof x.name === 'string' && x.name.trim()) { names[x.id] = x.name; enabled[x.id] = x.enabled !== false; }
+        var next = x && typeof x.nextRunAt === 'string' ? Date.parse(x.nextRunAt) : NaN;
+        var open = x && x.breakerState && typeof x.breakerState.openUntil === 'string' ? Date.parse(x.breakerState.openUntil) : NaN;
+        if (x && typeof x.id === 'string' && isFinite(open)) until[x.id] = open;
+        if (isFinite(next)) nextRuns.push(next);
       });
       [[r[1], 'morning-brief'], [r[2], '']].forEach(function (p) {
         (p[0] && Array.isArray(p[0].runs) ? p[0].runs : []).forEach(function (x) {
@@ -2676,47 +2708,123 @@
           if (Number.isInteger(run.globalMsgNum) && !byKey[rtKey(run.messageEra, run.globalMsgNum)]) byKey[rtKey(run.messageEra, run.globalMsgNum)] = run;
         });
       });
-      RT.names = names; RT.enabled = enabled; RT.runs = runs; RT.byKey = byKey; RT.state = 'ready';
-      rtPollIfRunning();
+      RT.names = names; RT.enabled = enabled; RT.until = until; RT.nextRuns = nextRuns; RT.runs = runs; RT.byKey = byKey; RT.state = 'ready';
+      if (!RT.runs.some(rtGoing)) { RT.polls = 0; RT.late = false; }
+      rtNext();
       if (timelineOn() && C.hist.state === 'ready') paintFeed(false);
     });
   }
-  // A run still going is read again every minute, at most RT_POLLS times in a row, so its note turns into what it found.
-  // Hidden, it waits without reading and without counting.
-  function rtPollIfRunning(hidden) {
-    var soon = Date.now() - 12 * 3600000;
-    if (!RT.runs.some(function (x) { return !RT_ENDED[x.status] && Date.parse(x.firedAt) > soon; })) { RT.polls = 0; return; }
-    if (RT.timer || RT.polls >= RT_POLLS) return;
-    if (!hidden) RT.polls++;
-    RT.timer = setTimeout(function () {
-      RT.timer = null;
-      if (!timelineOn()) return;
-      if (document.hidden) return rtPollIfRunning(true);
-      loadRoutines(true);
-    }, RT_POLL_MS);
+  // ── the one timer (review fix, 2026-12-04) ──
+  // Every later read of the runs goes through ONE timer, RT.timer, set for the earliest of: a minute on while a run is
+  // still going (at most RT_POLLS such reads in a row, then one more RT_LATE_MS on, then none for that run until a
+  // read finds no run going), the earliest next run a routine reports (nextRunAt from GET /api/routines) plus
+  // RT_AFTER_RUN_MS, and RT_SAW_MS after a new message note no run names. So a brief that fails at
+  // 07:00 while the page has been open since 06:30 gets its row at about 07:05 with no reload.
+  // How it stops: setting a timer first clears the one alive, so there is never more than one. It is cleared when the
+  // thread leaves the screen (mount(host, false), or a route away from Messages) and set again only once it is shown
+  // and a read has landed. It reads at most once when it fires; on a hidden page it reads nothing and owes the read,
+  // which is made when the page is visible again (and then sets the next one). A read that fails sets none. With no run
+  // going and no routine scheduled, none is set. Shown again, or visible again, with the last read more than
+  // RT_STALE_MS old, one read is made.
+  function rtGoing(x) { return !RT_ENDED[x.status] && Date.parse(x.firedAt) > Date.now() - 12 * 3600000; }
+  function rtClear() { if (RT.timer) clearTimeout(RT.timer); RT.timer = null; RT.timerAt = 0; }
+  /** The one timer, at `at` (ms), unless the one alive is sooner. */
+  function rtSet(at) {
+    if (!isFinite(at) || !RT.shown) return;
+    if (RT.timer && RT.timerAt <= at) return;
+    rtClear();
+    RT.timerAt = at;
+    RT.timer = setTimeout(rtFire, Math.min(Math.max(0, at - Date.now()), 0x7fffffff));
   }
+  function rtFire() {
+    var going = RT.runs.some(rtGoing);
+    RT.timer = null; RT.timerAt = 0; RT.sawAt = 0;
+    if (!RT.shown || !timelineOn()) return;
+    if (document.hidden) { RT.owed = true; return; }
+    if (going && RT.polls >= RT_POLLS) RT.late = true;   // this is the one late read
+    else if (going) RT.polls++;
+    loadRoutines(true);
+  }
+  /** After a read: the next time to read, if any. */
+  function rtNext() {
+    if (RT.state !== 'ready') return;
+    var now = Date.now(), at = Infinity;
+    if (RT.runs.some(rtGoing)) at = RT.polls < RT_POLLS ? now + RT_POLL_MS : RT.late ? Infinity : now + RT_LATE_MS;
+    RT.nextRuns.forEach(function (t) { if (t + RT_AFTER_RUN_MS > now) at = Math.min(at, t + RT_AFTER_RUN_MS); });
+    if (RT.sawAt) at = Math.min(at, RT.sawAt);
+    rtSet(at);
+  }
+  /** The thread is on screen (mount) or not; off clears the timer. */
+  function rtShown(on) {
+    var was = RT.shown;
+    RT.shown = !!on;
+    if (!RT.shown) { rtClear(); return; }
+    if (!was) rtWake();
+  }
+  /** Shown again, or the page visible again: the read it owes, or one if the last is stale, else the next timer. */
+  function rtWake() {
+    if (!RT.shown || document.hidden || !timelineOn() || RT.state === 'loading') return;
+    if (RT.owed || (RT.at && Date.now() - RT.at > RT_STALE_MS)) { RT.owed = false; loadRoutines(true); return; }
+    rtNext();
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) rtWake(); });
+  if (W.onRoute) W.onRoute(function (r) { if (!r || r.pane !== 'messages') rtShown(false); });
   // New message notes that no run names yet (a routine that fired while the chat was open): the runs are read again,
-  // at most every 30 seconds.
+  // RT_SAW_MS after the last read at the soonest, on the same timer.
   function rtSaw(list) {
-    if (RT.state === 'idle' || RT.sawTimer) return;
+    if (RT.state !== 'ready') return;
     if (!(list || []).some(function (e) { return e && e.kind === 'message' && /^b:/.test(String(e.id)) && !rtRunOf(e); })) return;
-    RT.sawTimer = setTimeout(function () { RT.sawTimer = null; loadRoutines(true); }, Math.max(0, 30000 - (Date.now() - RT.at)));
+    RT.sawAt = Math.max(Date.now(), RT.at + RT_SAW_MS);
+    rtSet(RT.sawAt);
+  }
+  // Run now waits at most RT_RUN_WAIT_MS (the wait every job admission on this page uses), so Starting never sticks; a
+  // run that did start in the meantime shows on the read made after it.
+  var RT_RUN_WAIT_MS = 30000;
+  /** When a paused routine may run again, in local words ("3:40 PM", or "Fri 3:40 PM" on another day), or ''. From the
+   *  routine list's breakerState, else the time in the refusal itself; never the stamp as the server wrote it. */
+  function rtUntil(id, err) {
+    var t = RT.until && isFinite(RT.until[id]) ? RT.until[id] : NaN;
+    if (!isFinite(t)) { var m = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})/.exec(String((err && err.message) || '')); t = m ? Date.parse(m[0]) : NaN; }
+    if (!isFinite(t)) return '';
+    var d = new Date(t), clock = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    return d.toDateString() === new Date().toDateString() ? clock : d.toLocaleDateString(undefined, { weekday: 'short' }) + ' ' + clock;
+  }
+  /** Run now refused or not answered: one plain line that says what to do, by the refusal's code (lib/morning-brief-
+   *  scheduler.ts runNowInner, lib/routines-scheduler.ts runNow, routes/routines.ts). Never the server's own text, which
+   *  names an environment setting and writes the breaker's time as a stamp. */
+  function rtRefusal(id, err) {
+    var code = err && err.code ? String(err.code) : '';
+    if (code === 'routines_off') return 'Routines are turned off for the COS server on your Mac, so this one cannot run. Turn routines back on there, then try again.';
+    if (code === 'durable_jobs_off') return 'Background jobs are off on your Mac. Turn them on in COS Control, then try again.';
+    if (code === 'admissions_closed') return 'COS on your Mac is in maintenance. Try again in a moment.';
+    if (code === 'breaker_open') { var t = rtUntil(id, err); return 'Paused after repeated failures. ' + (t ? 'Try again after ' + t + '.' : 'Try again later.'); }
+    if (code === 'brief_in_progress' || code === 'routine_in_progress') return 'It is already running. It shows here when it is done.';
+    if (code === 'manual_runs_exhausted' || code === 'daily_cap_reached' || code === 'global_cap_reached') return 'It has run as often as it can today. It runs again at its next scheduled time.';
+    if (code === 'skill_missing') return 'Its skill is no longer in this COS workspace. Change the routine in COS Control on your Mac.';
+    if (code === 'routine_not_found') return 'This routine no longer exists on your Mac.';
+    if (code === 'timeout') return 'Your Mac did not answer in time. Try again in a moment.';
+    if (code === 'unreachable') return 'Your Mac cannot be reached. Check that it is awake, then try again.';
+    return 'It did not start. Try again in a moment.';
   }
   /** Run it now, on today's failed run (POST /api/routines/:id/run, the routine's own Run now and its limits). */
   function rtRun(id) {
     if (!id || RT.running[id]) return;
     RT.running[id] = true; paintFeed(false);
-    api('/api/routines/' + encodeURIComponent(id) + '/run', { method: 'POST', body: {} }).then(function () {
-      RT.running[id] = false; RT.polls = 0;
+    api('/api/routines/' + encodeURIComponent(id) + '/run', { method: 'POST', body: {}, timeoutMs: RT_RUN_WAIT_MS }).then(function () {
+      RT.running[id] = false; RT.polls = 0; RT.late = false; RT.owed = false;
       W.toast(routineName(id, '') + ' started. It shows here when it is done.');
       loadRoutines(true);
     }, function (err) {
       RT.running[id] = false;
-      W.toast((err && err.message) || 'It did not start. Try again in a moment.');
+      var code = err && typeof err.code === 'string' && /^[a-z0-9_]{1,24}$/.test(err.code) ? err.code : err && err.code ? 'other' : 'none';
+      rtCrumb('run', { code: code, status: err && typeof err.status === 'number' ? err.status : 0 });
+      W.toast(rtRefusal(id, err));
       paintFeed(false);
+      // No answer in time: it may have started anyway, and the next read shows it.
+      if (err && (err.code === 'timeout' || err.code === 'unreachable')) loadRoutines(true);
     });
   }
-  W.routineTitles = { view: routineView, finding: routineFinding, name: routineName, _state: function () { return RT; } };
+  W.routineTitles = { view: routineView, finding: routineFinding, name: routineName, _state: function () { return RT; }, _shown: rtShown };
   // ── END routine titles ──
   /** Scroll to the card C.focusItem names, if it is drawn (his tap asked for it). True when it was. */
   function showFocusItem() {
