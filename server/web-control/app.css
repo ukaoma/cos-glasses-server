@@ -245,6 +245,18 @@ select.field {
 .today-weather { color: var(--sub); font-size: 15px; margin: 2px 0 0; }
 /* Anand slides 15 and 16: the header's one line, the date and then what is happening in COS. */
 .today-sum:not(:empty)::before { content: ' \00B7  '; }
+/* Anand slides 18 and 19: the round arrow a pull shows (app.js pullShow), over the top of the page and centred on it, the
+   rail left out. It follows the finger and turns; under Reduce Motion it only appears. It turns while the page reads. */
+.pull-ind { position: fixed; z-index: 65; top: calc(var(--safe-top) + 6px); left: calc((100% - var(--rail-w, 0px)) / 2);
+  width: 36px; height: 36px; margin-left: -18px; display: grid; place-items: center; border-radius: 50%;
+  border: 1px solid var(--panel-border); background: var(--panel); color: var(--sub); box-shadow: 0 2px 8px rgba(43, 33, 26, 0.12);
+  opacity: 0; pointer-events: none; transition: opacity 120ms ease; }
+.pull-ind .icon { width: 20px; height: 20px; }
+.pull-ind.on { opacity: 1; }
+.pull-ind.ready, .pull-ind.busy { color: var(--ink); }
+.pull-ind.busy .icon { animation: pull-turn 0.9s linear infinite; }
+@keyframes pull-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pull-ind { transition: none; } .pull-ind.busy .icon { animation: none; } }
 /* The session pet on Today: the pet COS Control shows, in the pose the Mac would pick. */
 .today-pet { display: flex; flex-direction: column; align-items: center; margin: 6px 0 14px; min-height: 166px; }
 .today-pet.hidden { display: none; }

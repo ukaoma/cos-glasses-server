@@ -146,6 +146,24 @@
   .cx-actions { grid-column: 1 / -1; justify-content: flex-start; }
   .cx-glyph { width: 36px; height: 36px; border-radius: 10px; }
   .cx-title { font-size: 22px; }
+  /* A header whose only action is the Refresh icon keeps it at the end of the title's row. */
+  .cx-hero:has(> .cx-actions > .pg-refresh:only-child:not(.pg-said)) { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .cx-actions:has(> .pg-refresh:only-child:not(.pg-said)) { grid-column: auto; }
+}
+/* Anand slides 18 and 19 (Miles, Dec 2 call: "you wouldn't expect that on desktop"): Refresh is one way, in one place. A
+   page's header ends in one icon, Work's own button (white, a 1 px border, rounded corners, the circular arrow), with
+   the page's own button on its left. Where the pointer is coarse, the screen narrow and nothing hovers (the phone, the
+   folded Duo) the page is pulled down instead (app.js PULL_MQ, the same query): the icon is not drawn there, and stays
+   for a screen reader and for a keyboard (drawn while it has focus). A Refresh that has something to say (Speakers'
+   new recordings, .pg-said) is drawn everywhere. */
+/* .cx-btn.pg-refresh: .cx-btn is declared below and would otherwise win the padding. */
+.cx-btn.pg-refresh { width: 36px; justify-content: center; padding: 0; flex: none; }
+.cx-btn.pg-refresh.pg-said { width: auto; padding: 0 12px; }
+@media (any-pointer: coarse) { .cx-btn.pg-refresh { min-width: 44px; } }
+@media (max-width: 599px) and (pointer: coarse) and (hover: none) {
+  .pg-refresh:not(.pg-said):not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-width: 0; min-height: 0 !important; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+  .cx-hero:has(> .cx-actions > .pg-refresh:only-child:not(.pg-said)) { grid-template-columns: auto minmax(0, 1fr); }
+  .cx-actions:has(> .pg-refresh:only-child:not(.pg-said)) { display: contents; }
 }
 
 /* Quiet bordered button (Control's .bordered small). */

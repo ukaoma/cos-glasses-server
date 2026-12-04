@@ -79,9 +79,10 @@ describe('the open pane\'s actions, one table (folded rail; the open Duo\'s bar)
   it('each pane gets its own actions, folded and in the bar; a pane with none shows none', () => {
     const cases: Array<[{ pane: string; args: string[] }, number, number, { view: string } | undefined]> = [
       [{ pane: 'messages', args: ['cos'] }, 3, 1, undefined], [{ pane: 'messages', args: [] }, 0, 0, undefined],
-      [{ pane: 'work', args: [] }, 3, 3, undefined], [{ pane: 'meetings', args: ['quilt', '2026-11', 'x.md'] }, 1, 1, undefined],
+      // Anand slide 18: Work's Refresh and Usage's Refresh plans are the header's own icon now, never a copy here.
+      [{ pane: 'work', args: [] }, 2, 2, undefined], [{ pane: 'meetings', args: ['quilt', '2026-11', 'x.md'] }, 1, 1, undefined],
       [{ pane: 'meetings', args: [] }, 0, 0, undefined], [{ pane: 'memories', args: [] }, 1, 1, undefined],
-      [{ pane: 'sessions', args: [] }, 1, 1, { view: 'usage' }], [{ pane: 'sessions', args: [] }, 0, 0, { view: 'sessions' }],
+      [{ pane: 'sessions', args: [] }, 0, 0, { view: 'usage' }], [{ pane: 'sessions', args: [] }, 0, 0, { view: 'sessions' }],
       [{ pane: 'speakers', args: [] }, 0, 0, undefined], [{ pane: 'usage', args: [] }, 0, 0, undefined],
     ]
     for (const [r, rail, bar, sx] of cases) {
@@ -97,14 +98,14 @@ describe('the open pane\'s actions, one table (folded rail; the open Duo\'s bar)
     k.targets['[data-wk="capture-toggle"]'] = []
     k.api.paint(r)
     expect(k.ids['rail-pane-acts'].innerHTML).not.toContain('work:0')
-    expect(k.ids['nav-pane-actions'].innerHTML).toContain('work:2')
+    expect(k.ids['nav-pane-actions'].innerHTML).toContain('work:1')   // Anand slide 18: Filters, after Add task
     k.api.paint({ pane: 'messages', args: ['cos', 'notification'] })
     expect(k.ids['rail-pane-acts'].innerHTML).not.toContain('data-focus=')
   })
   it('a table action only activates the pane\'s own control: a click, a focus, or the focus mode\'s own handler', () => {
     const k = kit(); k.api.paint({ pane: 'work', args: [] })
     expect(k.ids['rail-pane-acts'].innerHTML).toContain('data-rail-pane="work:0"')
-    expect(k.api.go('work:0')).toBe(true); expect(k.api.go('work:2')).toBe(true)
+    expect(k.api.go('work:0')).toBe(true); expect(k.api.go('work:1')).toBe(true)   // Anand slide 18: Add task, Filters
     expect(k.clicked).toEqual(['[data-wk="capture-toggle"]', '#wk-filter-btn'])
     const m = kit(); m.api.paint({ pane: 'memories', args: [] }); m.api.go('memories:0')
     expect([m.focused, m.clicked]).toEqual([['#mm-ask-q'], []])

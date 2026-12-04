@@ -343,10 +343,13 @@ describe('the list head: the Sessions menu and one sort menu', () => {
     expect(sort).toContain("[['match', 'Best match'], ['newest', 'Updated']] : [['updated', 'Updated'], ['opened', 'Opened']]")
     expect(APP).toContain("clock: sxPref('clock', 'updated', ['updated', 'opened']),")
   })
-  it('one picker holds Sessions, Usage, COS cost and Refresh across all three views', () => {
+  it('one picker holds Sessions, Usage and COS cost across all three views; Refresh is not in it', () => {
     const html = readFileSync(join(HERE, 'index.html'), 'utf8')
     const menu = slice(html, '<div class="sx-menu hidden" id="sessions-view-menu" role="menu" aria-label="Sessions">', '</div>')
-    for (const item of ['data-view="sessions">Sessions<', 'data-view="usage">Usage<', 'data-view="cost">COS cost<', 'data-sx="refresh">Refresh<']) expect(menu).toContain(item)
+    for (const item of ['data-view="sessions">Sessions<', 'data-view="usage">Usage<', 'data-view="cost">COS cost<']) expect(menu).toContain(item)
+    // Anand slide 18 (Miles, Dec 2: "remove refresh from the Sessions tab dropdown"): it is the list head's one icon.
+    expect(menu).not.toContain('data-sx="refresh"')
+    expect(slice(html, '<div class="sx-lh-top">', '<div class="sx-tools">')).toContain('class="cx-btn quiet pg-refresh sx-list-refresh" data-sx="refresh"')
     expect(html.match(/id="sessions-view-menu"/g)).toHaveLength(1)
     const paint = slice(APP, '  function paintSessionsHero() {', '\n  }\n')
     expect(paint).toContain('sxPlaceViewPicker();')

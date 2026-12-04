@@ -553,7 +553,8 @@
     pane.innerHTML = '<div class="cx">' +
       '<header class="cx-hero"><span class="cx-glyph"><svg class="icon"><use href="#i-settings"/></svg></span>' +
       '<div class="cx-hero-text"><h1 class="cx-title">Settings</h1><p class="cx-detail-line">COS on ' + esc(host) + '. Keys, permissions and glasses pairing change only on the Mac.</p></div>' +
-      '<div class="cx-actions"><button type="button" class="cx-btn quiet" data-set="refresh"><svg class="icon"><use href="#i-refresh"/></svg>Refresh</button></div></header>' +
+      // Anand slides 18 and 19: the header's one Refresh icon re-reads the settings from the Mac (a pull on a phone).
+      '<div class="cx-actions"><button type="button" class="cx-btn quiet pg-refresh" data-set="refresh" aria-label="Refresh" title="Refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button></div></header>' +
       browserGroup() + failLine() +
       (!S.data && S.state === 'error' ? coldFailure() :
       !S.data ? '<div class="cx-list" style="margin-top:18px">' + W.skeletonRows(4) + '</div>' :

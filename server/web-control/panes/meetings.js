@@ -500,7 +500,8 @@
     }
     paintAbove(el, 'heroHtml', '<header class="cx-hero" data-tint="meetings"><span class="cx-glyph">' + icon('meetings') + '</span>' +
       '<div class="cx-hero-text"><h1 class="cx-title">Meetings</h1><p class="cx-detail-line">' + esc(detail) + '</p></div>' +
-      '<div class="cx-actions"><button type="button" class="cx-btn quiet" data-mt="refresh"' + (S.loading ? ' disabled' : '') + '>' + icon('refresh') + 'Refresh</button></div>' +
+      // Anand slide 18: the header's one Refresh icon (control.css .pg-refresh); on a phone, a pull.
+      '<div class="cx-actions"><button type="button" class="cx-btn quiet pg-refresh" data-mt="refresh" aria-label="Refresh" title="Refresh"' + (S.loading ? ' disabled' : '') + '>' + icon('refresh') + '</button></div>' +
       (stats.length ? '<div class="cx-stats">' + stats.map(function (s) { return '<span class="cx-stat"><b>' + esc(s[0]) + '</b><span>' + esc(s[1]) + '</span></span>'; }).join('') + '</div>' : '') +
       '</header>');
   }

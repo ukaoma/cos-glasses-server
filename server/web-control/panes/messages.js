@@ -317,7 +317,7 @@
       (detail ? '<p class="cx-detail-line">' + esc(detail) + '</p>' : '') + '</div>' +
       '<div class="cx-actions">' +
         (archive ? '' : '<button type="button" class="cx-btn quiet" data-msg="handoff"' + (S.recent && S.recent.length ? '' : ' disabled') + '>Copy handoff</button>') +
-        '<button type="button" class="cx-btn quiet" data-msg="refresh"><svg class="icon"><use href="#i-refresh"/></svg>Refresh</button>' +
+        '<button type="button" class="cx-btn quiet pg-refresh" data-msg="refresh" aria-label="Refresh" title="Refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>' +   // Anand slide 18
       '</div></header>';
   }
   function controlsHtml() {

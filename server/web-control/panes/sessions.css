@@ -1077,6 +1077,9 @@ html.sx-frame.kb-up .sx-dock #session-files:has(#session-file-timing:not([hidden
 
 .sx-lh-top { flex-wrap: wrap; }
 .cx-btn.sx-start-session { flex: none; min-height: 44px; border-color: currentColor; background: transparent; color: var(--accent); font-weight: 600; }
+/* Anand slide 18: the list head's one Refresh icon sits after Start a session at its end, at Start's height. */
+.sx-lh-top .sx-start-session { margin-left: auto; }
+.cx-btn.sx-list-refresh { min-height: 44px; width: 44px; }
 #session-start-dialog button { min-height: 44px; }
 #session-start-dialog {
   inset-block: var(--vv-top, 0px) var(--vv-below, 0px);

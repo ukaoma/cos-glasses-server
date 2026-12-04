@@ -583,7 +583,7 @@
     return '<header class="cx-hero" data-tint="work"><span class="cx-glyph">' + icon('work') + '</span>' +
       '<div class="cx-hero-text"><h1 class="cx-title">Work</h1><p class="cx-detail-line">' + esc(line) + '</p></div>' +
       '<div class="cx-actions"><button type="button" class="cx-btn quiet" data-wk="capture-toggle" aria-expanded="' + S.captureOpen + '">Add task</button>' +
-      '<button type="button" class="cx-btn quiet wk-icon-btn" data-wk="refresh" aria-label="Refresh work" title="Refresh work"' + (S.loading ? ' disabled' : '') + '>' + icon('refresh') + '</button></div></header>';
+      '<button type="button" class="cx-btn quiet wk-icon-btn pg-refresh" data-wk="refresh" aria-label="Refresh work" title="Refresh work"' + (S.loading ? ' disabled' : '') + '>' + icon('refresh') + '</button></div></header>';   // Anand slide 18
   }
   function sortTitle() {
     if (S.intakeError && !S.intake) return 'Intake · !';
