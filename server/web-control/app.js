@@ -12418,6 +12418,8 @@
       if (font !== LR.fieldFont) {
         LR.fieldFont = font;
         de.style.setProperty('--composer-field-size', font + 'px');
+        // The Messages hint is fitted to the field's own type: a new size picks its form again (cos-chat.js fitHint).
+        var cc = window.COSWeb && window.COSWeb.cosChat; if (cc && cc.fitHint) cc.fitHint();
       }
     }
     // Written only when they change: a pinch or pan fires this every frame, and each write restyles the page.

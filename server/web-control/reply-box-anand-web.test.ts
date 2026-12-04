@@ -83,7 +83,7 @@ function loadChat(coarse: boolean, o: { dropIt?: boolean; dom?: Record<string, a
   const chat = W.cosChat as any
   chat._state.caps = { dropIt: o.dropIt ?? true, jobs: true, steer: false }
   const fire = (type: string, e: any) => (listeners[type] || []).forEach(fn => fn(e))
-  return { chat, kit: chat.attach, fire, document, posts, inputs, scrolls }
+  return { chat, kit: chat.attach, fire, document, posts, inputs, scrolls, W }
 }
 const flush = () => new Promise(r => setTimeout(r, 0))
 /** A tap on an element the chat reads by its attributes (messages.js hands each [data-cos] tap to onClick). */
@@ -437,16 +437,17 @@ describe('the lead\'s 382 px check: the hint shows whole and the line under the 
   // and 50 px more with the side rail): Comet 382x557 196 px (rail), 390x450 204 (rail), Home Screen 449x797 313.
   // 390x844 has no rail (254); the folded Duo 450x640 has it (264).
   const SIZES: Array<[string, number]> = [['382 rail', 196], ['390 rail', 204], ['390', 254], ['449', 313], ['450 rail', 264]]
+  const FORMS = ['Ask COS or drop a thought', 'Ask or drop a thought', 'Ask or drop']
   const field = (width: number, placeholder: string) => {
-    const attrs: Record<string, string> = { placeholder, 'data-hint-long': 'Ask COS or drop a thought', 'data-hint-short': 'Ask or drop a thought' }
+    const attrs: Record<string, string> = { placeholder, 'data-hints': FORMS.join('|') }
     return { clientWidth: width, value: '', focus() {}, getAttribute: (k: string) => attrs[k] ?? null, setAttribute: (k: string, v: string) => { attrs[k] = v }, attrs }
   }
   const canvas = { font: '', measureText: (t: string) => ({ width: textWidth(t, Number(/(\d+(?:\.\d+)?)px/.exec(canvas.font)![1])) }) }
   const style = { paddingLeft: '8px', paddingRight: '8px', fontStyle: 'normal', fontWeight: '400', fontSize: '16px', fontFamily: "'DM Sans', sans-serif" }
-  it('the box carries both forms of the hint; the short one is "Ask or drop a thought"', () => {
+  it('the box carries its hint\'s forms, whole to shortest: "Ask COS or drop a thought", "Ask or drop a thought", "Ask or drop"', () => {
     const { chat } = loadChat(true)
-    expect(chat._chatSkeleton()).toContain('placeholder="Ask COS or drop a thought" aria-label="Message to COS" data-hint-long="Ask COS or drop a thought" data-hint-short="Ask or drop a thought">')
-    expect(loadChat(true, { dropIt: false }).chat._chatSkeleton(), 'Ask only: one short hint, nothing to swap').not.toContain('data-hint-short')
+    expect(chat._chatSkeleton()).toContain('placeholder="Ask COS or drop a thought" aria-label="Message to COS" data-hints="Ask COS or drop a thought|Ask or drop a thought|Ask or drop">')
+    expect(loadChat(true, { dropIt: false }).chat._chatSkeleton(), 'Ask only: one short hint, nothing to swap').not.toContain('data-hints')
   })
   for (const [name, width] of SIZES) {
     it('at ' + name + ' (field ' + width + ' px) the hint the box shows fits on one line in it', () => {
@@ -457,6 +458,7 @@ describe('the lead\'s 382 px check: the hint shows whole and the line under the 
       const shown = f.attrs.placeholder!, room = width - 16
       expect(textWidth(shown, 16) + 2, shown + ' in ' + room + ' px').toBeLessThanOrEqual(room)
       // The whole hint wherever it fits: only the two rail sizes need the short form.
+      expect(shown).toBe(FORMS.find(t => textWidth(t, 16) + 2 <= room))
       expect(shown).toBe(width - 16 >= textWidth('Ask COS or drop a thought', 16) + 2 ? 'Ask COS or drop a thought' : 'Ask or drop a thought')
     })
   }
@@ -470,6 +472,43 @@ describe('the lead\'s 382 px check: the hint shows whole and the line under the 
     expect(f.attrs.placeholder).toBe('Ask COS or drop a thought')
     f.clientWidth = 0; a.chat._fitHint()
     expect(f.attrs.placeholder, 'a hidden pane decides nothing').toBe('Ask COS or drop a thought')
+  })
+  it('at his 0.85 Safari zoom (18.8 px words, 172 px of room) the short form is too long, so the box steps down to "Ask or drop"', () => {
+    const zoom = { ...style, fontSize: '18.8px' }
+    const a = loadChat(true, { style: zoom, canvas })
+    const f = field(188, 'Ask COS or drop a thought')
+    a.inputs['cos-input'] = f
+    a.chat._fitHint()
+    expect(Math.round(textWidth('Ask or drop a thought', 18.8)), 'the short form at 18.8 px').toBe(193)
+    expect(f.attrs.placeholder).toBe('Ask or drop')
+    expect(textWidth('Ask or drop', 18.8) + 2, 'measured, never cut').toBeLessThanOrEqual(172)
+    // Wider at the same zoom, the box climbs back up to the first form that fits.
+    f.clientWidth = 248; a.chat._fitHint()
+    expect(f.attrs.placeholder).toBe('Ask or drop a thought')
+    f.clientWidth = 300; a.chat._fitHint()
+    expect(f.attrs.placeholder).toBe('Ask COS or drop a thought')
+    expect(APP, 'a new field size (the zoom) fits the hint again').toContain("var cc = window.COSWeb && window.COSWeb.cosChat; if (cc && cc.fitHint) cc.fitHint();")
+    expect(CHAT).toContain('fitHint: fitHint,')
+  })
+  it('an empty box takes its height again with the hint it shows: 44 px with the clip and send, not the 56 px of a two-line hint', () => {
+    // autoGrow as the browser does it for an empty box: one line of the hint is 44 px, two lines 56.
+    const grown: string[] = []
+    const a = loadChat(true, { style, canvas })
+    const f: any = field(196, 'Ask COS or drop a thought')
+    const room = 196 - 16
+    const grow = (el: any) => { grown.push(el.attrs.placeholder); el.height = textWidth(el.attrs.placeholder, 16) + 2 <= room ? 44 : 56 }
+    ;(a as any).W.autoGrow = grow
+    f.height = 56   // as hydrate left it, measured with the whole hint on two lines
+    a.inputs['cos-input'] = f
+    a.chat._fitHint()
+    expect([f.attrs.placeholder, f.height], 'the short hint, one line, 44 px').toEqual(['Ask or drop a thought', 44])
+    expect(grown).toEqual(['Ask or drop a thought'])
+    // With words in it the box is the words' height: the hint's change does not touch it.
+    const b = loadChat(true, { style, canvas }), g: any = field(196, 'Ask COS or drop a thought')
+    g.value = 'Half a thought'; g.height = 56; (b as any).W.autoGrow = grow
+    b.inputs['cos-input'] = g
+    b.chat._fitHint()
+    expect([g.attrs.placeholder, g.height]).toEqual(['Ask or drop a thought', 56])
   })
   it('the line is one row at 382 px: below 330 px it drops "Claude ", and the widest Claude pair still fits; text keeps its size', () => {
     expect(CMP).toContain('.cc-line { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 44px; padding: 0 4px; container-type: inline-size; }')
