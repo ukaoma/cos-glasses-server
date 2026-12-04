@@ -22,6 +22,8 @@
 .wk-error { color: var(--danger); font-size: 13px; margin: 6px 0; overflow-wrap: anywhere; }
 .wk-pad { padding: 12px; margin: 0; }
 .wk-pad-x { padding: 0 2px; margin: 0 0 10px; }
+/* Anand slides 20 and 21: Open decisions and results stays a link, at the size and weight of the card's meeting links. */
+.wk-text-btn.wk-pad-x { font-size: var(--link-size); font-weight: 400; }
 .wk-clamp2, .wk-clamp3 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
 .wk-clamp2 { -webkit-line-clamp: 2; }
 .wk-clamp3 { -webkit-line-clamp: 3; }
@@ -116,7 +118,7 @@
 .wk-mrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 10px 14px; text-align: left; font-size: 13.5px; line-height: 1.35; border-top: 1px solid var(--hairline); }
 .wk-mrow:first-child { border-top: 0; }
 .wk-mrow span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.wk-more-row { display: block; width: 100%; padding: 11px 14px; text-align: left; font: 600 13px/1.2 var(--body); color: var(--accent); }
+.wk-more-row { display: block; width: 100%; padding: 11px 14px; text-align: left; font: 600 var(--link-size)/1.2 var(--body); color: var(--accent); }
 
 /* Columns: stacked on the closed Duo; side by side from 600px, scrolling sideways inside the board as Control's does. */
 .wk-columns { display: flex; flex-direction: column; gap: 14px; }
@@ -146,20 +148,25 @@
 .wk-card-tap:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .wk-card-title { font: 500 13.5px/1.38 var(--body); color: var(--ink); display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .wk-card-source { font-size: 11.5px; line-height: 1.35; color: var(--sub); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.wk-status { display: flex; align-items: baseline; gap: 6px; margin: 0; font: 600 11.5px/1.35 var(--body); color: var(--tone, var(--accent)); overflow-wrap: anywhere; }
+/* Anand slides 20 and 21: a status keeps its coloured dot (or icon) and its words are ink. A line drawn without a dot
+   gets one, so the colour still says which state it is. */
+.wk-status { display: flex; align-items: baseline; gap: 6px; margin: 0; font: 600 11.5px/1.35 var(--body); color: var(--ink); overflow-wrap: anywhere; }
 .wk-status .icon { width: 12px; height: 12px; align-self: center; }
+.wk-status > .icon, .wk-status > .wk-dot { color: var(--tone, var(--accent)); }
+.wk-status:not(:has(> .wk-dot, > .icon))::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tone, var(--accent)); transform: translateY(-1px); }
 .wk-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; transform: translateY(-1px); }
 .wk-dot.hollow { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
 .wk-dot.live { animation: wk-pulse 1.6s ease-in-out infinite; }
 @keyframes wk-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .wk-dot.live { animation: none; } }
 .wk-quote { margin: 0; font-size: 12px; font-style: italic; line-height: 1.4; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.wk-meeting { display: flex; align-items: flex-start; gap: 6px; width: 100%; padding: 0 12px 10px; text-align: left; font-size: 11.5px; line-height: 1.35; color: var(--accent); }
+.wk-meeting { display: flex; align-items: flex-start; gap: 6px; width: 100%; padding: 0 12px 10px; text-align: left; font-size: var(--link-size); line-height: 1.35; color: var(--accent); }
 .wk-meeting .icon { width: 13px; height: 13px; flex: none; margin-top: 1px; }
 .wk-meeting span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .wk-date { margin: -4px 0 0; padding: 0 12px 9px; text-align: right; font: 400 10.5px/1.3 var(--mono); color: var(--sub); }
 .wk-card-foot { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-top: 1px solid var(--hairline); }
-.wk-card-foot .wk-text-btn { flex: none; }
+/* Anand slides 20 and 21: Start work is an action, so a bordered button with ink words, as tall as the stage menu. */
+.wk-card-foot .wk-text-btn { flex: none; min-height: 28px; padding: 0 10px; border: 1px solid var(--panel-border); border-radius: 7px; background: var(--btn-bg); color: var(--ink); }
 .wk-stage-lg { max-width: 200px; }
 .wk-stage { flex: 0 1 auto; width: auto; max-width: 132px; field-sizing: content; min-height: 28px; padding: 0 24px 0 9px; border-radius: 7px; border: 1px solid var(--panel-border); background: var(--btn-bg); color: var(--ink); font: 500 12.5px/1 var(--body); --wk-stage-h: 28px; --wk-chev-y: 12px;
   appearance: none; -webkit-appearance: none; cursor: pointer;
@@ -172,14 +179,15 @@
 @media (max-width: 599px) {
   .wk-stage { min-height: 36px; --wk-stage-h: 36px; --wk-chev-y: 16px; font-size: 14px; background-position: calc(100% - 13px) 16px, calc(100% - 9px) 16px; }
   .wk-card-title { font-size: 15px; }
-  .wk-card-source, .wk-meeting { font-size: 12.5px; }
+  .wk-card-source { font-size: 12.5px; }
+  .wk-card-foot .wk-text-btn { min-height: 36px; }
   .wk-status { font-size: 12.5px; }
   .wk-meeting { min-height: 28px; }
 }
 
 /* ── Focus ──────────────────────────────────────────────── */
 .wk-focus-counts { margin: 0 0 10px; gap: 6px 16px; }
-.wk-count-link { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; font: 500 13px/1.2 var(--body); color: var(--accent); border-bottom: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); }
+.wk-count-link { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; font: 500 var(--link-size)/1.2 var(--body); color: var(--accent); border-bottom: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); }
 .wk-count-link .chev { width: 6px; height: 6px; }
 .wk-count-link:disabled { color: var(--sub); border-bottom-color: transparent; }
 .wk-frow { display: flex; flex-direction: column; gap: 5px; width: 100%; padding: 14px 16px; text-align: left; border-top: 1px solid var(--hairline); }

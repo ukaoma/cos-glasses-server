@@ -17,6 +17,12 @@ const read = (f: string) => readFileSync(join(HERE, f), 'utf8')
 const strip = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
 type Rule = { file: string; media: string; selectors: string[]; decl: Record<string, string> }
 
+/** A selector list split at its top-level commas (not the ones inside :has() or :is()). */
+function splitList(head: string): string[] {
+  const out: string[] = []; let depth = 0, cur = ''
+  for (const ch of head) { if (ch === '(') depth++; else if (ch === ')') depth--; if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = '' } else cur += ch }
+  out.push(cur.trim()); return out
+}
 /** Every style rule, with the @media/@supports text around it ('' at the top level). */
 function parse(file: string, css = read(file)): Rule[] {
   const src = strip(css), out: Rule[] = [], stack: string[] = []
@@ -32,7 +38,7 @@ function parse(file: string, css = read(file)): Rule[] {
         const k = d.indexOf(':'); if (k < 0) continue
         decl[d.slice(0, k).trim()] = d.slice(k + 1).trim().replace(/\s+/g, ' ')
       }
-      out.push({ file, media: stack.join(' & '), selectors: head.split(',').map(s => s.trim()), decl })
+      out.push({ file, media: stack.join(' & '), selectors: splitList(head), decl })
       i = end
     } else if (c === '}') { stack.pop(); buf = '' } else buf += c
   }
@@ -137,5 +143,53 @@ describe('slides 20 and 21: Messages and the COS thread', () => {
     expect(JS).toContain('class="link-btn cc-all" data-cos="all">All messages</button>')
     expect(JS).toContain('class="link-btn" data-cos="read-all"')
     expect(JS).toContain('class="link-btn cc-latest" data-cos="latest">Jump to latest</button>')
+  })
+})
+
+describe('slides 20 and 21: Work', () => {
+  it('"Needs attention" and every status line (p.wk-status): ink words, the dot or icon keeps the tone, a dotless line gets a dot', () => {
+    guard({ what: 'wk-status', item: /\.wk-status$/, winner: ['panes/work.css', '.wk-status'], colour: INK })
+    expect(decls('panes/work.css', '.wk-status > .wk-dot').color).toBe('var(--tone, var(--accent))')
+    expect(decls('panes/work.css', '.wk-status > .icon').color).toBe('var(--tone, var(--accent))')
+    expect(decls('panes/work.css', '.wk-dot').background).toBe('currentColor')
+    const dot = decls('panes/work.css', '.wk-status:not(:has(> .wk-dot, > .icon))::before')
+    expect(dot.background).toBe('var(--tone, var(--accent))')
+    expect(dot['border-radius']).toBe('50%')
+    // the drawn case is still a hollow dot in the accent tone
+    expect(read('panes/work.js')).toContain('<p class="wk-status" data-tone="accent"><span class="wk-dot hollow"></span>Needs attention</p>')
+  })
+  it('"Start work" (button.wk-text-btn in the card foot): a bordered button with ink words, as tall as the stage menu', () => {
+    guard({ what: 'Start work', item: /\.wk-card-foot \.wk-text-btn$/, winner: ['panes/work.css', '.wk-card-foot .wk-text-btn'], base: ['panes/work.css', '.wk-text-btn'], colour: INK })
+    const d = decls('panes/work.css', '.wk-card-foot .wk-text-btn')
+    bordered(d)
+    expect(d['min-height']).toBe(decls('panes/work.css', '.wk-stage')['--wk-stage-h'])
+    const narrow = parse('panes/work.css').filter(r => r.media === '@media (max-width: 599px)')
+    const foot = narrow.find(r => r.selectors.includes('.wk-card-foot .wk-text-btn'))!, stage = narrow.find(r => r.selectors.includes('.wk-stage'))!
+    expect(foot.decl['min-height']).toBe(stage.decl['--wk-stage-h'])
+    expect(read('panes/work.js')).toContain('<div class="wk-card-foot">\' + stageMenu(it) +')
+  })
+  it('"Open decisions and results" (button.wk-text-btn.wk-pad-x) and the meeting names (button.wk-meeting) stay orange links at the one link size and weight', () => {
+    const open = decls('panes/work.css', '.wk-text-btn.wk-pad-x')
+    expect(open['font-size']).toBe('var(--link-size)')
+    expect(open['font-weight']).toBe('400')
+    expect(decls('panes/work.css', '.wk-text-btn').color).toBe('var(--accent)')
+    const meeting = decls('panes/work.css', '.wk-meeting')
+    expect(meeting.color).toBe('var(--accent)')
+    expect(meeting['font-size']).toBe('var(--link-size)')
+    expect(meeting).not.toHaveProperty('font-weight')   // the button's inherited 400, as Open decisions
+    // no width resizes them again (the 11.5 and 12.5 px they had)
+    const resized = ALL().flatMap(r => r.selectors.filter(s => /^\.wk-meeting$|\.wk-pad-x$/.test(s) && ('font-size' in r.decl || 'font' in r.decl) && r.decl['font-size'] !== 'var(--link-size)').map(s => r.file + ' @ ' + r.media + ': ' + s))
+    expect(resized).toEqual([])
+  })
+})
+
+describe('slides 20 and 21: one link size across the app', () => {
+  it('13 px, the size most text links already used (Meetings, Sessions and Work links; see the lane report), is one token', () => {
+    expect(decls('app.css', ':root')['--link-size']).toBe('13px')
+    for (const [file, sel] of [['panes/meetings.css', '.mt-link'], ['panes/sessions.css', '.sx-link'], ['panes/work.css', '.wk-more-row'], ['panes/work.css', '.wk-count-link']]) {
+      const d = decls(file, sel)
+      expect(d.font, sel).toMatch(/^\d{3} var\(--link-size\)\/[\d.]+ var\(--body\)$/)
+      expect(d.color, sel).toBe('var(--accent)')
+    }
   })
 })

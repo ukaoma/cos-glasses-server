@@ -52,6 +52,8 @@
   --display: 'Fraunces', 'Iowan Old Style', Georgia, serif;
   --body: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+  /* Anand slides 20 and 21: one size for a text link (orange words), the size most links already used. */
+  --link-size: 13px;
 
   --gutter: 16px;
   --radius-lg: 18px;

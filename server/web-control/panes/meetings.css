@@ -230,7 +230,7 @@
 .mt-afoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-top: 8px; font-size: 12px; }
 .mt-afoot .mt-muted { font-size: 12px; }
 .mt-afoot-acts { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.mt-link { color: var(--accent); font: 600 13px/1 var(--body); min-height: 32px; padding: 0 2px; }
+.mt-link { color: var(--accent); font: 600 var(--link-size)/1 var(--body); min-height: 32px; padding: 0 2px; }
 .mt-link:disabled { opacity: 0.45; }
 .mt-follow { margin-top: 10px; }
 .mt-follow .field { min-height: 90px; font-size: 15px; margin-bottom: 8px; }
