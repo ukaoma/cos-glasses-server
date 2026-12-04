@@ -153,3 +153,46 @@ describe('Set D: the Speakers tab strip does not clip its words\' hit layers', (
     expect(32 + 2 * Number(pad![1])).toBeGreaterThanOrEqual(44)   // the 32 px words' layer fits inside the strip (Anand slide 8: 31 to 32 px)
   })
 })
+
+// Lane W-B review (lead and Codex, 2026-12-04): the controls Anand's orange rule turned into bordered buttons keep their
+// drawn height and still take at least 44 px of tap on touch, without one hit area reaching over the control beside it.
+// Hit height is max(44 px, the visible box) for a centred layer, and the visible box where the control is already 44.
+// Clearance beside a neighbour = gap - (layer overhang past the border box), per side that carries a layer.
+const MEM_JS = readFileSync(join(HERE, 'panes/memories.js'), 'utf8')
+const SESS = strip(readFileSync(join(HERE, 'panes/sessions.css'), 'utf8'))
+const px = (v: string | undefined) => Number.parseFloat(String(v))
+describe('W-B follow-up: the bordered buttons from the orange rule take 44 px of tap on touch, and their layers do not meet', () => {
+  it('Start work (36 px visible at 390 and 450, 28 px at 951): the card text buttons\' centred 44 px layer, 7 px clear of the stage menu', () => {
+    const b = coarse(WORK, '.wk-stage {')!
+    const layer = rule(b.body, '.wk-text-btn::before, .wk-menu-label::before')
+    centredLayer(layer)
+    expect(rule(b.body, '.wk-text-btn, .wk-menu-label')).toMatch(/position:\s*relative/)
+    const own = rule(WORK, '.wk-card-foot .wk-text-btn')
+    expect(own).toMatch(/border:\s*1px solid/)
+    expect(own).not.toMatch(/position:|overflow:|::before/)   // nothing on Start work itself takes the layer away
+    const gap = px(rule(WORK, '.wk-card-foot').match(/gap:\s*([\d.]+px)/)![1]), overhang = -px(layer.match(/left:\s*(-?[\d.]+px)/)![1]) - 1
+    expect(gap - overhang).toBe(7)   // the stage menu's own 44 px box is its visible width, so nothing else reaches into the gap
+    expect(rule(b.body, '.wk-card-foot')).toMatch(/min-height:\s*45px/)   // the layer fits inside the clipped card at 28 px (951)
+  })
+  it('All messages, Mark all read and New thread (36 px visible): 44 px layers, 8 px apart side by side, and 8 px between wrapped rows', () => {
+    const b = coarse(CHAT, '.cc-head-acts .link-btn::before')!
+    const layer = rule(b.body, '.cc-head-acts .link-btn::before')
+    centredLayer(layer)
+    const visible = px(rule(CHAT, '.cc-head-acts .link-btn').match(/min-height:\s*([\d.]+px)/)![1])
+    const reach = (44 - visible) / 2, overhang = -px(layer.match(/left:\s*(-?[\d.]+px)/)![1]) - 1
+    const col = px(rule(CHAT, '.cc-head-acts').match(/gap:\s*[\d.]+px\s+([\d.]+px)/)![1])
+    expect(col - 2 * overhang).toBe(8)
+    const row = px(rule(b.body, '.cc-head-acts').match(/row-gap:\s*([\d.]+px)/)?.[1])
+    expect(row - 2 * reach).toBeGreaterThanOrEqual(0)   // 4 px before: wrapped rows' layers overlapped by 4 px
+  })
+  it('Jump to latest: its visible box is the chat navigation hit (52 px or more) on touch; it sits alone in its row', () => {
+    const b = coarse(CHAT, '--chat-nav-hit: max(52px')!
+    expect(rule(b.body, '.cc-latest')).toMatch(/min-height:\s*var\(--chat-nav-hit\)/)
+    expect(rule(CHAT, '.cc-latest', 'min-height')).toMatch(/min-height:\s*44px/)
+  })
+  it('Set up memory and Start a session are 44 px buttons on touch, so the visible box is the hit area', () => {
+    expect(MEM_JS).toContain("btn('settings', 'Set up memory')")
+    expect(APP).toMatch(/@media \(max-width: 599px\), \(pointer: coarse\) \{\s*\.cx-btn, \.field \{ min-height: 44px !important; \}/)
+    expect(rule(SESS, '.cx-btn.sx-start-session')).toMatch(/min-height:\s*44px/)
+  })
+})

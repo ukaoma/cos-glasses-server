@@ -91,6 +91,10 @@
 @media (any-pointer: coarse) {
   .cc-head-acts .link-btn { position: relative; }
   .cc-head-acts .link-btn::before { content: ''; position: absolute; left: -4px; right: -4px; top: 50%; height: max(44px, 100%); transform: translateY(-50%); }
+  /* Lane W-B review (2026-12-04): now they are bordered buttons they wrap onto a second row sooner in the open Duo's
+     narrow chat column; 8 px between rows (36 + 8 = 44) keeps one row's 44 px layer off the other's. Side by side the
+     14 px gap leaves 8 px between the two layers. */
+  .cc-head-acts { row-gap: 8px; }
 }
 .cc-avatar { flex: none; width: 30px; height: 30px; border-radius: 8px; background: #2b211a; color: var(--gold); display: grid; place-items: center; }
 .cc-avatar .icon { width: 17px; height: 17px; }
