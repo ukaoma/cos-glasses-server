@@ -9,6 +9,8 @@
  *    Ask | Drop and the model go on the line under it, so "Ask COS or drop a thought" fits on one line at 382 px.
  *  - slide 6 (Android Chrome phone): no scroll bar line in the field, the icons on one centre line, the clip's ring not
  *    cut off at the top, and the model and effort as one line under the box (slide 5), so no sheet.
+ *  - slide 23 (the Ask box only): the Today Ask box is 44 px tall with an 8 px corner (was 52 and 14). Every other
+ *    corner and button height is lane W-B's.
  * The chat runs for real against a small fake DOM (vm), and the clip's menu runs through its own document listeners.
  * A source test cannot see the rendered page: the menu's place on screen and the row's look need a picture check.
  */
@@ -374,5 +376,18 @@ describe('slide 6: the reply row on a phone', () => {
     const { line } = chatParts(chat._chatSkeleton())
     expect(line).toContain('data-cos-model aria-label="Model for Ask"')
     expect(line).toContain('data-cos-effort aria-label="Effort for Ask"')
+  })
+})
+
+describe('slide 23: the Today Ask box is 44 px with an 8 px corner', () => {
+  const rules = (sel: string) => [...APP_CSS.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(new RegExp('(?:^|[}\\s])' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]*)\\}', 'g'))].map(m => m[1]!)
+  it('44 px tall and an 8 px corner, and no shorter-screen or wider rule sets another height or corner', () => {
+    // The base rule, the short-screen step and the two wide-head widths (a later one can only narrow or move it).
+    const all = rules('.ask-bar')
+    expect(all.length).toBe(4)
+    expect(all[0]).toMatch(/min-height: 44px;/)
+    expect(all[0]).toMatch(/border-radius: 8px;/)
+    for (const d of all.slice(1)) expect(d).not.toMatch(/height|border-radius/)
+    expect(APP_CSS.match(/\.ask-bar[^{]*\{[^}]*(?:min-height: (?:46|52)px|border-radius: 14px)/g), 'the old 52, 46 and 14 are gone').toBeNull()
   })
 })
