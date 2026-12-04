@@ -15,6 +15,10 @@ const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
 function root(): string { const d = mkdtempSync(join(tmpdir(), 'cos-reminders-')); dirs.push(d); return join(d, 'drops') }
 
+function fixtureStore(): DropStore {
+  return new DropStore(root(), () => new Date(local('2026-11-04', '09:00')))
+}
+
 function reminderDrop(text: string, atMs: number | null, createdMs = local('2026-11-04', '09:00')): DropRecord {
   const id = randomUUID(), created = new Date(createdMs).toISOString()
   return {
@@ -26,7 +30,7 @@ function reminderDrop(text: string, atMs: number | null, createdMs = local('2026
 
 describe('reminder firing', () => {
   it('fires once at its time, never before, and never twice', () => {
-    const store = new DropStore(root())
+    const store = fixtureStore()
     const d = store.insert(reminderDrop('remind me at 10am to call Pete', local('2026-11-04', '10:00'))).drop
     const got: PingCandidate[] = []
     expect(fireDueReminders(store, local('2026-11-04', '09:59'), c => got.push(...c)).fired).toBe(0)
@@ -41,7 +45,7 @@ describe('reminder firing', () => {
   })
 
   it('skips undone drops, acknowledged reminders and reminders with no time yet', () => {
-    const store = new DropStore(root())
+    const store = fixtureStore()
     const undone = { ...reminderDrop('remind me at 10am', local('2026-11-04', '10:00')), state: 'undone' as const }
     const acked = reminderDrop('remind me at 10am', local('2026-11-04', '10:00')); acked.remind!.ackAt = new Date(local('2026-11-04', '09:30')).toISOString()
     const noTime = reminderDrop('remind me to call mom', null)
@@ -52,7 +56,7 @@ describe('reminder firing', () => {
   })
 
   it('re-checks under the lock: a reminder acknowledged between the read and the write does not fire', () => {
-    const store = new DropStore(root())
+    const store = fixtureStore()
     const d = store.insert(reminderDrop('remind me at 10am', local('2026-11-04', '10:00'))).drop
     const racing = {
       select: store.select.bind(store),
@@ -73,7 +77,7 @@ describe('reminder firing', () => {
     expect(lateWords(35 * 60_000)).toBe('35 minutes')
     expect(lateWords(3 * 3_600_000)).toBe('3 hours')
     expect(lateWords(3 * 86_400_000)).toBe('3 days')
-    const store = new DropStore(root())
+    const store = fixtureStore()
     store.insert(reminderDrop('remind me at 10am to call Pete', local('2026-11-04', '10:00')))
     const got: PingCandidate[] = []
     fireDueReminders(store, local('2026-11-04', '10:09'), c => got.push(...c))
@@ -82,7 +86,7 @@ describe('reminder firing', () => {
   })
 
   it('snooze sets a new time and a new key; Done stops it for good', () => {
-    const store = new DropStore(root())
+    const store = fixtureStore()
     const d = store.insert(reminderDrop('remind me at 10am to call Pete', local('2026-11-04', '10:00'))).drop
     const keys: string[] = []
     fireDueReminders(store, local('2026-11-04', '10:00'), c => keys.push(...c.map(x => x.key)))
@@ -97,7 +101,7 @@ describe('reminder firing', () => {
   })
 
   it('refuses actions on an undone drop and on a drop that is not a reminder', () => {
-    const store = new DropStore(root())
+    const store = fixtureStore()
     const undone = store.insert({ ...reminderDrop('remind me at 10am', local('2026-11-04', '10:00')), state: 'undone' }).drop
     const note = store.insert({ ...reminderDrop('just a note', local('2026-11-04', '10:00')), dest: 'note', kind: 'note' }).drop
     expect(applyReminderAction(store, undone.id, 'snooze_1h', local('2026-11-04', '10:05'))).toBeNull()
@@ -108,7 +112,7 @@ describe('reminder firing', () => {
   })
 
   it('reads what it is about from the words, and lists pending reminders soonest first for the Mac mirror', () => {
-    const store = new DropStore(root())
+    const store = fixtureStore()
     const late = store.insert(reminderDrop('remind me Friday to send the deck', local('2026-11-06', '09:00'))).drop
     const soon = store.insert(reminderDrop('remind me Thursday to send Gina the JCK numbers', local('2026-11-05', '09:00'))).drop
     expect(reminderAbout(soon)).toBe('send Gina the JCK numbers')

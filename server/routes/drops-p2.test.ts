@@ -1,5 +1,5 @@
 import express from 'express'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Server } from 'node:http'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -18,11 +18,15 @@ const servers: Server[] = [], cleanups: Array<() => void> = []
 afterEach(async () => {
   await Promise.all(servers.splice(0).map(s => new Promise<void>(r => s.close(() => r()))))
   cleanups.splice(0).forEach(fn => fn())
+  vi.useRealTimers()
 })
 
 async function setup(options: { p2?: boolean; search?: boolean; settings?: boolean; enabled?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'drops-p2-route-'))
   const clock = { now: Date.parse('2026-11-04T15:00:00.000Z') }  // Wednesday 9:00 CST
+  // The persistence layer applies retention using the system date. Use the same day as the simulated reminder.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(clock.now)
   let opened: DropService | null = null
   const service = lazyDropService(() => {
     opened = openDropService(part => join(root, part), { router: new DropRouter({ client: scriptedDecisionClient(), enabled: () => true }), writers: fakeWriters(),
