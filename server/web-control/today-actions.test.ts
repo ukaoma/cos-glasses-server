@@ -961,10 +961,13 @@ describe('the overlay’s refusal words are Work’s own', () => {
     const pick = (src: string, name: string) => {
       const i = src.indexOf('var ' + name + ' = {'), open = src.indexOf('{', i), close = src.indexOf('};', open)
       expect(i, name).toBeGreaterThan(0)
+      // QA review: one entry reads the Refresh words for this device (each pane's rw); here the words a desk shows.
+      const rw = (rest?: string) => 'Refresh' + (rest ? ' ' + rest : '')
       // eslint-disable-next-line no-new-func
-      return new Function('return ' + src.slice(open, close + 1))() as Record<string, string>
+      return { ...new Function('rw', 'return ' + src.slice(open, close + 1))(rw) } as Record<string, string>
     }
     expect(pick(TA, 'REFUSALS')).toEqual(pick(WORK, 'INTAKE_REFUSALS'))
+    expect(pick(WORK, 'INTAKE_REFUSALS').intake_not_found).toBe('That item is no longer in Intake. Refresh.')
   })
 })
 

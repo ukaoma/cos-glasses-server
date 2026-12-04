@@ -1017,6 +1017,16 @@
     var t = Object.prototype.hasOwnProperty.call(RAIL_TABLE, r.pane) && r.pane !== 'usage' ? RAIL_TABLE[r.pane] : null;
     return t && (!t.when || t.when(r)) ? r.pane : '';
   }
+  /** The fourth review: whether this route's bar will carry actions (from RAIL_TABLE and the route, never from drawn
+   *  buttons), so from 600 px the bar is there from the first paint of #/work or #/memories, before the pane's own
+   *  script has drawn the controls its buttons press, and the page does not drop when they arrive. Messages' list beside
+   *  its chat on a wide touch screen carries Jump to latest and Full screen the same way (focusSync). */
+  function navActsDue(r) {
+    r = r || parseRoute();
+    var key = railPaneKey(r), acts = key ? RAIL_TABLE[key].acts : [];
+    for (var i = 0; i < acts.length; i++) if (acts[i].bar) return true;
+    return r.pane === 'messages' && !r.args.length && typeof openChatFits === 'function' && openChatFits();
+  }
   function railPaneButton(cls, words, key) {
     return function (a, i) {
       return '<button type="button" class="' + cls + '"' + (a.focus ? ' data-focus="' + a.focus + '"' : ' data-rail-pane="' + esc(key + ':' + i) + '"') +
@@ -5792,12 +5802,12 @@
       }
       receipt.textContent = job.status === 'completed' ? 'Session finished.' : 'Session requested. Waiting for the assistant…';
       if (job.status === 'completed') return;
-      if (pass >= 8) { receipt.textContent = 'Session requested. Refresh the list to check its progress.'; return; }
+      if (pass >= 8) { receipt.textContent = 'Session requested. ' + refreshWords('the list to check its progress') + '.'; return; }
       setTimeout(function () {
         if (lastJob !== id) return;
         api('/api/query-jobs/by-client/' + id + '?generation=1').then(function (data) {
           showJob(data.job, id, pass + 1);
-        }, function () { if (lastJob === id) receipt.textContent = 'Session requested. Refresh the list to check its progress.'; });
+        }, function () { if (lastJob === id) receipt.textContent = 'Session requested. ' + refreshWords('the list to check its progress') + '.'; });
       }, Math.min(1000 * (pass + 1), 5000));
     }
     // What Start would send now. The key is the admission's identity: the same key re-sends the same clientJobId.
@@ -12128,6 +12138,8 @@
   window.COSWeb.pane = function (name) { return PANES[name] || null; };
   // S1: shell.js's pane shortcuts ask the same question Cmd/Ctrl+K does: is a layer on screen?
   window.COSWeb.modalLayer = modalLayer;
+  window.COSWeb.apiReadTimeoutMs = API_READ_TIMEOUT_MS;
+  window.COSWeb.navActsDue = navActsDue;   // shell.js paintNavbar: the bar shows from the first paint where it will act   // a pane's own read gives up when api()'s reads do (settings.js)
   window.COSWeb.plainMessage = plainMessage; window.COSWeb.notSetUp = notSetUp;
   // Tap, then tap again (Today's Dismiss, Stop and Send anyway; a question card's Allow, Deny and Send): the second tap
   // counts only once the first has been on screen ARM_CONFIRM_MS, so a double tap or a finger bounce arms and never
@@ -12747,27 +12759,50 @@
   // one on screen: the COS thread, a session or message reader and every pushed page have none and keep their own scroll.
   // It never starts in a field, the rail, a divider, the graph, a dialog or a sheet, or while one is open (modalLayer), or
   // while any scroller under the finger, or the page, is scrolled down. Sideways or upward, it is a swipe or a scroll.
-  var PULL_MQ = '(max-width: 599px) and (pointer: coarse) and (hover: none)';
+  // A touch-only screen: with any fine pointer (a mouse, a trackpad) the icon is drawn and there is no pull (second review).
+  var PULL_MQ = '(max-width: 599px) and (pointer: coarse) and (hover: none) and (not (any-pointer: fine))';
   var PULL = { slop: 10, threshold: 72, hooked: false, g: null, running: false };
   var PULL_EDIT = 'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable]:not([contenteditable="false"])';
-  var PULL_SKIP = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .rail, dialog, [aria-modal="true"], .sheet-backdrop, .mm-backdrop, .ta-layer, .rm-view, .split-handle, .sx-handle, .mm-graph, canvas, [data-no-pull]';
+  var PULL_SKIP = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .rail, dialog, [aria-modal="true"], .sheet-backdrop, .mm-backdrop, .ta-layer, .rm-view, .split-handle, .sx-handle, .mm-graph, canvas';
   /** One pull, from where it started to where the finger is now. Pure. p: { x0, y0, x, y, scrolled (a scroller under the
    *  finger, or the page, was scrolled down when it started), lock ('' undecided, 'pull', 'off'), slop, threshold }.
-   *  Returns { lock, dist, ready, hold }: hold is "take this move from the browser" (its overscroll and its own pull). */
+   *  Returns { lock, dist, ready, hold }: hold is "take this move from the browser" (its overscroll and its own pull),
+   *  only once it is a pull. While undecided (inside the slop) nothing is cancelled: on iOS a cancelled first move can
+   *  block a sideways scroll for the whole gesture (the second review: a tab strip's first sample, dx 3, dy 4). */
   function pullDecide(p) {
     var off = { lock: 'off', dist: 0, ready: false, hold: false };
     if (!p || p.lock === 'off' || p.scrolled) return off;
     var dx = p.x - p.x0, dy = p.y - p.y0, lock = p.lock || '';
     if (!lock) {
-      if (dy <= 0 && Math.abs(dx) < p.slop && Math.abs(dy) < p.slop) return { lock: '', dist: 0, ready: false, hold: false };
+      if (Math.abs(dx) < p.slop && Math.abs(dy) < p.slop) return { lock: '', dist: 0, ready: false, hold: false };
       if (dy <= 0 || Math.abs(dx) > dy) return off;
-      if (dy < p.slop) return { lock: '', dist: 0, ready: false, hold: true };
       lock = 'pull';
     }
     var dist = Math.max(0, dy);
     return { lock: 'pull', dist: dist, ready: dist >= p.threshold, hold: true };
   }
   function pullOn() { try { return !!(window.matchMedia && window.matchMedia(PULL_MQ).matches); } catch (_e) { return false; } }
+  /** QA review: the words for Refresh on this device. Where the page is pulled (the icon is not drawn) they say so:
+   *  refreshWords() "Pull down to refresh", refreshWords('to try again') "Pull down to try again", refreshWords('Work')
+   *  "Pull down to refresh Work"; elsewhere the header's Refresh: "Refresh", "Refresh to try again", "Refresh Work".
+   *  mid: lower case first, for the middle of a sentence. Read each time it is drawn, so a fold changes it. */
+  function refreshWords(rest, mid) {
+    var r = rest ? String(rest) : '', out;
+    if (!pullOn()) out = 'Refresh' + (r ? ' ' + r : '');
+    else out = /^(to|for) /.test(r) ? 'Pull down ' + r : 'Pull down to refresh' + (r ? ' ' + r : '');
+    return mid ? out.charAt(0).toLowerCase() + out.slice(1) : out;
+  }
+  if (typeof window !== 'undefined' && window.COSWeb) window.COSWeb.refreshWords = refreshWords;
+  // QA review: the hidden icon tells a sighted touch user nothing, so Today says it once, quietly, under its header, until
+  // the first pull that refreshes on this device (remembered in this browser, never shown again). The slide draws only
+  // the arrow while pulling; this one muted line is the first-open cue.
+  var PULL_LEARNED_KEY = 'cos.pull.learned';
+  function pullLearned() { try { return window.localStorage && window.localStorage.getItem(PULL_LEARNED_KEY) === '1'; } catch (_e) { return true; } }
+  function pullCueSync() {
+    var el = $('today-pull-cue'); if (!el) return;
+    var show = pullOn() && !pullLearned();
+    if (el.hidden === show) el.hidden = !show;
+  }
   /** The open page's own Refresh, if it has one on screen (the phone keeps it for a screen reader: a 1 px box). */
   function pullTarget() {
     var pane = $('pane-' + parseRoute().pane);
@@ -12781,8 +12816,17 @@
     var se = document.scrollingElement || document.documentElement;
     return !!(se && se.scrollTop > 0) || (window.scrollY || 0) > 0;
   }
+  /** The finger is on something that scrolls sideways (a tab strip, a row of chips): its swipe is never a pull. */
+  function pullSideways(node) {
+    for (var el = node; el && el.nodeType === 1; el = el.parentElement) {
+      if (!(el.scrollWidth > el.clientWidth + 1)) continue;
+      var ox = ''; try { ox = String(window.getComputedStyle(el).overflowX || ''); } catch (_e) { ox = ''; }
+      if (ox === 'auto' || ox === 'scroll') return true;
+    }
+    return false;
+  }
   function pullStill() { try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_e) { return false; } }
-  /** The round arrow: follows the finger and turns (still under Reduce Motion), and turns while the page reads. */
+  /** The round arrow: follows the finger and turns (still under Reduce Motion), and turns after the pull (pullRun). */
   function pullShow(dist, ready, busy) {
     var el = $('pull-ind');
     if (!el) {
@@ -12795,10 +12839,14 @@
     el.classList.toggle('on', dist > 0 || !!busy); el.classList.toggle('ready', !!ready); el.classList.toggle('busy', !!busy);
     el.style.transform = 'translateY(' + y + 'px)' + (busy || still ? '' : ' rotate(' + Math.round(dist * 3) + 'deg)');
   }
-  /** Press the page's own Refresh; the arrow turns at least 600 ms, and while that control stays disabled (8 s at most). */
+  /** Press the page's own Refresh; the arrow turns at least 600 ms, and longer only while that control stays disabled
+   *  (8 s at most). Only Today, Work, Meetings, Speakers and Sessions disable theirs while reading; on the other pages the
+   *  arrow stops at 600 ms whether or not the read has finished: there is no shared "still reading" signal to wait on. */
   function pullRun(btn) {
     var started = Date.now();
     PULL.running = true;
+    try { if (window.localStorage) window.localStorage.setItem(PULL_LEARNED_KEY, '1'); } catch (_e) { /* the cue may show again */ }
+    pullCueSync();
     pullShow(0, false, true);
     btn.click();
     var check = function () {
@@ -12810,35 +12858,60 @@
     setTimeout(check, 150);
   }
   function pullIdle() { if (!PULL.running) pullShow(0); }
+  // Third review: breadcrumbs through the app's own channel (layoutCrumb, POST /api/diag/client): a pull that fired, and a
+  // gesture that would have been one (down past the threshold) but was refused, with why: scrolled, sideways, field,
+  // modal, skip (a field, the rail, a divider, a dialog...). Fixed labels and numbers only, never text. At most
+  // PULL_CRUMB_MAX rows a page load, and PULL_CRUMB_KIND of any one kind.
+  var PULL_CRUMB_MAX = 6, PULL_CRUMB_KIND = 2, PULL_CRUMBS = { n: 0, by: {} };
+  function pullCrumb(what, why, dist) {
+    var key = what + ':' + (why || '');
+    if (PULL_CRUMBS.n >= PULL_CRUMB_MAX || (PULL_CRUMBS.by[key] || 0) >= PULL_CRUMB_KIND || typeof layoutCrumb !== 'function') return false;
+    PULL_CRUMBS.n++; PULL_CRUMBS.by[key] = (PULL_CRUMBS.by[key] || 0) + 1;
+    var data = { pane: String(parseRoute().pane || '').slice(0, 24), dist: Math.round(dist || 0) };
+    if (why) data.why = why;
+    return layoutCrumb(what, data);
+  }
   function pullHook() {
     if (PULL.hooked || typeof document === 'undefined' || !document.addEventListener) return;
     PULL.hooked = true;
+    if (window.addEventListener) window.addEventListener('resize', pullCueSync);   // a fold changes whether the page pulls
     // The move listener cannot be passive (a pull takes its moves from the browser), so it is attached only while a pull
     // could be starting and taken off again: every other scroll on the page stays on passive listeners.
     var clear = function () { PULL.g = null; if (document.removeEventListener) document.removeEventListener('touchmove', move, { passive: false }); };
     var move = function (e) {
       var g = PULL.g; if (!g || !e.touches || e.touches.length !== 1) { clear(); pullIdle(); return; }
       var d = pullDecide({ x0: g.x0, y0: g.y0, x: e.touches[0].clientX, y: e.touches[0].clientY, scrolled: g.scrolled, lock: g.lock, slop: PULL.slop, threshold: PULL.threshold });
-      g.lock = d.lock; g.ready = d.ready;
+      g.lock = d.lock; g.ready = d.ready; g.dist = d.dist;
       if (d.lock === 'off') { clear(); pullIdle(); return; }
       if (d.hold && e.cancelable) e.preventDefault();
       if (d.lock === 'pull') pullShow(d.dist, d.ready, false);
     };
     document.addEventListener('touchstart', function (e) {
-      clear();
-      if (PULL.running || !e.touches || e.touches.length !== 1 || !pullOn() || modalLayer()) return;
-      var t = e.target;
-      if (t && t.closest && t.closest(PULL_SKIP)) return;
-      if (document.documentElement.classList.contains('focus') || pullScrolled(t)) return;
+      clear(); PULL.no = null;
+      if (PULL.running || !e.touches || e.touches.length !== 1 || !pullOn()) return;
+      var t = e.target, no = function (why) { PULL.no = { why: why, x0: e.touches[0].clientX, y0: e.touches[0].clientY }; };
+      if (modalLayer()) return no('modal');
+      if (t && t.closest && t.closest(PULL_SKIP)) return no('skip');
+      if (document.documentElement.classList.contains('focus')) return;
+      if (pullScrolled(t)) return no('scrolled');
+      if (pullSideways(t)) return no('sideways');
       // Never while something is being typed (a field has focus, the keyboard is up): a refresh could redraw under it.
-      var ae = document.activeElement; if (ae && ae.matches && ae.matches(PULL_EDIT)) return;
+      var ae = document.activeElement; if (ae && ae.matches && ae.matches(PULL_EDIT)) return no('field');
       var btn = pullTarget(); if (!btn) return;
       PULL.g = { x0: e.touches[0].clientX, y0: e.touches[0].clientY, lock: '', scrolled: false, btn: btn, ready: false };
       document.addEventListener('touchmove', move, { passive: false });
     }, { passive: true });
-    document.addEventListener('touchend', function () {
-      var g = PULL.g; clear(); if (!g) return;
-      if (g.lock === 'pull' && g.ready && !g.btn.disabled && g.btn.isConnected) pullRun(g.btn); else pullIdle();
+    document.addEventListener('touchend', function (e) {
+      var g = PULL.g, no = PULL.no; clear(); PULL.no = null;
+      if (no) {
+        var c = e && e.changedTouches && e.changedTouches[0], dy = c ? c.clientY - no.y0 : 0, dx = c ? c.clientX - no.x0 : 0;
+        if (dy >= PULL.threshold && Math.abs(dx) < dy) pullCrumb('pull-no', no.why, dy);   // it would have been a pull
+        return;
+      }
+      if (!g) return;
+      // Panes are hidden, not removed: a route change during the pull leaves its button in the page, so it must still be
+      // the page's own Refresh on screen now (the second review).
+      if (g.lock === 'pull' && g.ready && !g.btn.disabled && g.btn.isConnected && g.btn === pullTarget()) { pullCrumb('pull', '', g.dist); pullRun(g.btn); } else pullIdle();
     }, { passive: true });
     document.addEventListener('touchcancel', function () { var g = PULL.g; clear(); if (g) pullIdle(); }, { passive: true });
   }
@@ -12847,6 +12920,7 @@
   function boot() {
     if (typeof railSync === 'function') railSync();   // 7.0.29: before the shell shows, so the rail never moves the page
     if (typeof pullHook === 'function') pullHook();   // Anand slides 18 and 19: pull down to refresh on a phone
+    if (typeof pullCueSync === 'function') pullCueSync();
     // The open-time report's clock (ms since navigation start, -1 where there is none) and the two numbers boot gives it:
     // when boot started (every script had run) and the sign-in check's round trip. Kept inside boot, and FIRST_PAINT
     // looked up, never assumed, because the harnesses that run boot alone have neither.

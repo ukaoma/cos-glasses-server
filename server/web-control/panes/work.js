@@ -9,6 +9,8 @@
 (function () {
   'use strict';
   var W = window.COSWeb;
+  // QA review: the Refresh instruction in this device's words (app.js refreshWords: "Pull down to ..." where the page is pulled).
+  function rw(rest, mid) { if (W.refreshWords) return W.refreshWords(rest, mid); var o = 'Refresh' + (rest ? ' ' + rest : ''); return mid ? 'r' + o.slice(1) : o; }
   var $ = W.$, esc = W.esc, api = W.api;
   var pane = $('pane-work');
 
@@ -94,7 +96,7 @@
     card_creation_unavailable: 'This server can’t create Work cards yet. Update the server.',
     task_bridge_unavailable: 'The task bridge didn’t answer. Try again in a moment.',
     intake_text_collision: 'The same words are on closed or archived work. Reopen that task instead, or dismiss this item.',
-    intake_busy: 'That item is already being saved.', intake_not_found: 'That item is no longer in Intake. Refresh.',
+    intake_busy: 'That item is already being saved.', get intake_not_found() { return 'That item is no longer in Intake. ' + rw() + '.'; },
     invalid_intake_action: 'Refresh Intake and try again.', invalid_intake_id: 'Refresh Intake and try again.',
     intake_store_full: 'Intake is full. Dismiss older items, then try again.',
     intake_store_closed: 'Intake is unavailable while the server restarts. Try again shortly.',
@@ -501,7 +503,7 @@
       S.caps = (d && d.capabilities) || {};
       S.complete = !!(d && d.complete === true);
       S.boardError = '';
-    }, function (err) { S.boardError = err.message || 'Work board is unavailable. Refresh before trying again.'; S.complete = false; if (!S.tasks) S.tasks = []; });
+    }, function (err) { S.boardError = err.message || 'Work board is unavailable. ' + rw('before trying again') + '.'; S.complete = false; if (!S.tasks) S.tasks = []; });
     var domains = S.domains ? Promise.resolve() : soft(api('/api/domains')).then(function (d) { S.domains = (d && Array.isArray(d.domains)) ? d.domains : []; });
     // Live session state only refines the status words, so the board never waits for it.
     loadSessions().then(function () { ITEMS = null; if (!S.loading) backgroundPaint(); });
@@ -983,7 +985,7 @@
         '<button type="button" class="cx-btn quiet" data-wk="batch" data-op="checkIn" data-domain="' + esc(t.domain) + '" data-id="' + esc(t.id) + '">Still waiting</button>' +
         '<button type="button" class="wk-text-btn" data-wk="batch" data-op="drop" data-domain="' + esc(t.domain) + '" data-id="' + esc(t.id) + '">Drop</button></div></div>';
     }).join('');
-    return '<section class="wk-sort"><div class="wk-row wk-sort-head"><h2 class="wk-h2">Waiting on</h2><button type="button" class="cx-btn quiet wk-push" data-wk="waiting-refresh">Refresh</button></div>' +
+    return '<section class="wk-sort"><div class="wk-row wk-sort-head"><h2 class="wk-h2">Waiting on</h2><button type="button" class="cx-btn quiet wk-push" data-wk="waiting-refresh" aria-label="Check Waiting on again">Check again</button></div>' +
       '<div class="cx-switch"><button type="button" data-wk="waiting-mode" data-mode="waiting" aria-pressed="' + !S.waitingDropped + '">Waiting on</button>' +
       '<button type="button" data-wk="waiting-mode" data-mode="dropped" aria-pressed="' + S.waitingDropped + '">Dropped cards</button></div>' +
       '<p class="wk-muted">' + (S.waitingDropped ? 'Restore a dropped card with its identity and links intact.' : 'Follow up by person. These cards also appear in 1:1 prep.') + '</p>' +
@@ -1171,7 +1173,7 @@
         if (W.parseRoute().pane === 'work') pollHandoff(h, onUpdate);   // an answer that lands after leave() does not re-arm
       }, function (err) {
         h.fails = (h.fails || 0) + 1;
-        if ((err && err.status === 401) || h.fails >= 4) { h.pollStopped = 'Stopped checking: COS on your Mac did not answer. Refresh to check again.'; onUpdate(); return; }
+        if ((err && err.status === 401) || h.fails >= 4) { h.pollStopped = 'Stopped checking: COS on your Mac did not answer. ' + rw('to check again') + '.'; onUpdate(); return; }
         if (W.parseRoute().pane === 'work') pollHandoff(h, onUpdate);
       });
     }, 3000);
@@ -2789,6 +2791,8 @@
         var task = (S.tasks || []).filter(function (x) { return identity(x) === id; })[0];
         if (task) batchOp(task, act === 'card-keep' ? 'stage' : 'drop', act === 'card-keep' ? { workStage: 'planned' } : null);
         return;
+      // The fourth review: the page's Refresh (refreshAll) reads the board and Intake, not this list, so its own button stays,
+      // named for what it does ("Check again"), not a second Refresh.
       case 'waiting-refresh': return loadWaiting();
       case 'waiting-mode': S.waitingDropped = t.getAttribute('data-mode') === 'dropped'; renderList(); return loadWaiting();
       case 'batch':

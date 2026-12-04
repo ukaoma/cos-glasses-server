@@ -245,7 +245,9 @@ select.field {
    that a focused box scrolled to and the closed keyboard left on screen. Two columns from 860 px keep a small margin. */
 .workspace.ws-chat { padding-bottom: 0; }
 @media (min-width: 860px) { .workspace.ws-chat { padding-bottom: calc(var(--safe-bottom) + 16px); } }
-.pane-head { margin: 8px 0 18px; }
+/* The fourth review: no 8 px above Today's header band at any width (it was reset only under 600 px), so its band
+   starts where every other page's does. */
+.pane-head { margin: 0 0 18px; }
 .pane-title { font: 500 40px/1.02 var(--display); letter-spacing: -0.015em; margin: 0; }
 .pane-sub { color: var(--sub); margin: 6px 0 0; font-size: 15px; }
 
@@ -263,8 +265,12 @@ select.field {
 .today-weather { color: var(--sub); font-size: 15px; margin: 2px 0 0; }
 /* Anand slides 15 and 16: the header's one line, the date and then what is happening in COS. */
 .today-sum:not(:empty)::before { content: ' \00B7  '; }
+.today-pull-cue { margin: 10px 2px 0; font-size: 13px; line-height: 1.3; color: var(--sub); }   /* QA review: once, quiet */
 /* Anand slides 18 and 19: the round arrow a pull shows (app.js pullShow), over the top of the page and centred on it, the
-   rail left out. It follows the finger and turns; under Reduce Motion it only appears. It turns while the page reads. */
+   rail left out. It follows the finger and turns; under Reduce Motion it only appears. After the pull it turns for at
+   least 600 ms, and longer only while the page's Refresh stays disabled: Today, Work, Meetings, Speakers and Sessions
+   disable theirs while they read; Threads, Dictation, Memories, Messages and Settings do not, so there it stops at
+   600 ms whether or not the read has finished (app.js pullRun). */
 .pull-ind { position: fixed; z-index: 65; top: calc(var(--safe-top) + 6px); left: calc((100% - var(--rail-w, 0px)) / 2);
   width: 36px; height: 36px; margin-left: -18px; display: grid; place-items: center; border-radius: 50%;
   border: 1px solid var(--panel-border); background: var(--panel); color: var(--sub); box-shadow: 0 2px 8px rgba(43, 33, 26, 0.12);
@@ -561,7 +567,6 @@ html .toast { left: calc(50% + (var(--edge-left) - var(--edge-right)) / 2); max-
    Today keeps its large title. */
 @media (max-width: 599px) {
   .pane .pane-head .pane-title { display: none; }
-  #pane-today .pane-head { margin-top: 0; }
   #pane-today .today-date { margin-top: 2px; }
   .row { padding: 11px 14px; min-height: 52px; }
   .badge { height: 22px; padding: 0 8px; font-size: 12.5px; border-radius: 6px; }
@@ -607,7 +612,11 @@ html .toast { left: calc(50% + (var(--edge-left) - var(--edge-right)) / 2); max-
   .rail-sep { width: 30px; height: 1px; background: var(--rail-border); margin: 4px 0; flex: none; }
   .rail-spacer { flex: 1; min-height: 8px; }
   .rail .dot { margin-top: 8px; flex: none; }
-  .workspace { padding: calc(var(--safe-top) + 22px) calc(var(--gutter) + var(--safe-right)) calc(var(--safe-bottom) + 40px) var(--gutter); }
+  /* --pin-top (the fourth review): where the workspace's content starts below the top of the screen, so a column pinned
+     beside a list (Messages' chat and its divider, Meetings' Ask panel) lines up with the list's own header whether the
+     bar shows or not. It follows the workspace's top padding here and below; with the bar it is the bar's 44 px plus
+     its 18 px (control.css). The pinned rules read it (panes/cos-chat.css, panes/meetings.css). */
+  .workspace { padding: calc(var(--safe-top) + 22px) calc(var(--gutter) + var(--safe-right)) calc(var(--safe-bottom) + 40px) var(--gutter); --pin-top: calc(var(--safe-top) + 22px); }
   /* Anand slides 15 and 16: Today's header band runs the width, as every page's does; Ask sits under it. */
   .pane-head.with-ask .ask-bar { max-width: 400px; }
   .ask-bar .kbd { display: inline-block; }
@@ -634,7 +643,7 @@ html .toast { left: calc(50% + (var(--edge-left) - var(--edge-right)) / 2); max-
   .rail .mark { width: 26px; height: 26px; margin-bottom: 6px; }
   .rail-btn { min-height: 46px; padding: 5px 0 4px; }
   .rail-sep { margin: 2px 0; }
-  .workspace { padding-top: calc(var(--safe-top) + 16px); }
+  .workspace { padding-top: calc(var(--safe-top) + 16px); --pin-top: calc(var(--safe-top) + 16px); }
   .pane-title { font-size: 36px; }
   .story { font-size: max(17px, calc(22px * var(--story-k))); margin: 16px 2px 18px; }
 }
@@ -679,7 +688,7 @@ html .toast { left: calc(50% + (var(--edge-left) - var(--edge-right)) / 2); max-
 /* ── Desktop ─────────────────────────────────────────────── */
 @media (min-width: 1100px) and (min-height: 721px) {
   :root { --gutter: 40px; }
-  .workspace { padding-top: 36px; }
+  .workspace { padding-top: 36px; --pin-top: 36px; }
   .pane-title { font-size: 64px; }
   .story { font-size: max(17px, calc(31px * var(--story-k))); margin: 0 0 24px; }
   .pane-head.with-ask .ask-bar { max-width: 440px; }

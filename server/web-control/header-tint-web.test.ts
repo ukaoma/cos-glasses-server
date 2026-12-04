@@ -57,6 +57,8 @@ describe('slide 14: the tinted header runs to the page edge, at the full width a
     expect(rule).toBe('max-width: var(--page-max);')
     // Every page whose header the band paints is one that reads --page-max.
     const capped = CSS.slice(at, CSS.indexOf('{', at)).split(',').map(x => x.trim())
+    // The Meetings list reads the same switch from its own rule (a :has() selector is never in a list).
+    if (CSS.includes('#pane-meetings:not(:has(.split-side)) { max-width: var(--page-max); }')) capped.push('#pane-meetings:not(:has(.split-side))')
     for (const h of SEL.split(', ')) expect(capped.some(c => c.startsWith(h.replace(' .cx-hero', ''))), h).toBe(true)
     const app = readFileSync(join(HERE, 'app.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     expect(app).toContain(':root { --page-max: none; }')

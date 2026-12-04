@@ -470,7 +470,8 @@ describe('6.99.30: tap targets, dvh, the rail, [hidden], long lines', () => {
     }
     expect(CSS['panes/cos-chat.css']).toContain('height: calc(100dvh - 72px - var(--safe-top, 0px))')
     expect(CSS['panes/cos-chat.css']).toContain('min-height: calc(100dvh - 64px - var(--safe-top, 0px))')
-    expect(CSS['panes/meetings.css']).toContain('max-height: calc(100dvh - 80px - var(--safe-top, 0px))')
+    // The fourth review: the panel's top and height come from --pin-top (80 px was the bar's 62 plus 18 below).
+    expect(CSS['panes/meetings.css']).toContain('max-height: calc(100dvh - var(--pin-top, calc(62px + var(--safe-top, 0px))) - 18px)')
   })
   it('the full rail needs a tall screen too, the same clause as the desktop step', () => {
     const c = noComments(CSS['control.css']!)
@@ -486,7 +487,9 @@ describe('6.99.30: tap targets, dvh, the rail, [hidden], long lines', () => {
   it('Settings and Dictation take --page-max (Anand slide 12: none, full width; was 720 px); prose lines at 68 characters; the folded reader composer gives the words a row', () => {
     const c = rules(CSS['control.css']!)
     // Anand slide 12 (Dec 2 call, "it should take up everything"): the 720 px is the one switch app.css --page-max, none.
-    expect(c.find(r => r.sel === '#pane-settings, #pane-dictation, #pane-threads, #pane-meetings:not(:has(.split-side)), #sessions-usage, #pane-speakers > .sp-voice, #pane-speakers > .sp-review')!.decls.trim()).toBe('max-width: var(--page-max);')
+    // Second review: the :has() selector has its own rule, so a browser without :has() keeps the others.
+    expect(c.find(r => r.sel === '#pane-settings, #pane-dictation, #pane-threads, #sessions-usage, #pane-speakers > .sp-voice, #pane-speakers > .sp-review')!.decls.trim()).toBe('max-width: var(--page-max);')
+    expect(c.find(r => r.sel === '#pane-meetings:not(:has(.split-side))')!.decls.trim()).toBe('max-width: var(--page-max);')
     expect(c.find(r => r.sel === '.cx-set-desc, .cx-set-blurb, .wk-fine')!.decls.trim()).toBe('max-width: 68ch;')
     const narrow = rules(CSS['panes/cos-chat.css']!).filter(r => /max-width: 429px/.test(r.media))
     expect(narrow.find(r => r.sel === '.att-composer > textarea')!.decls.trim()).toBe('flex: 1 1 100%;')

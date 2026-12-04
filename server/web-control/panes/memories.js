@@ -21,6 +21,8 @@
 (function () {
   'use strict';
   var W = window.COSWeb;
+  // QA review: the Refresh instruction in this device's words (app.js refreshWords: "Pull down to ..." where the page is pulled).
+  function rw(rest, mid) { if (W.refreshWords) return W.refreshWords(rest, mid); var o = 'Refresh' + (rest ? ' ' + rest : ''); return mid ? 'r' + o.slice(1) : o; }
   // What counts as Needs review: one predicate, shared with the server's count (memory-review.js, loaded by index.html).
   var R = window.COSMemoryReview || null;
   var esc = W.esc;
@@ -1022,7 +1024,7 @@
     var ny = S.status && S.status.needsYou;
     if (!ny || ny.fresh !== false || ny.learning !== 'read' || typeof ny.ageSeconds !== 'number' || !isFinite(ny.ageSeconds) || ny.ageSeconds < 0) return '';
     var minutes = Math.max(1, Math.floor(ny.ageSeconds / 60));
-    return '<p class="mm-muted" role="status">Memory count last read ' + minutes + ' ' + plural(minutes, 'minute', 'minutes') + ' ago. Refresh to check again.</p>';
+    return '<p class="mm-muted" role="status">Memory count last read ' + minutes + ' ' + plural(minutes, 'minute', 'minutes') + ' ago. ' + esc(rw('to check again')) + '.</p>';
   }
   // What the decisions row is called: "Who said it is unclear" while that is the only kind waiting (the producer's gates).
   function decisionsLabel() {

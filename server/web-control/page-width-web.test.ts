@@ -19,7 +19,9 @@ const FILES = [...readdirSync(HERE).filter(f => f.endsWith('.css')), ...['panes'
 const CSS: Record<string, string> = Object.fromEntries(FILES.map(f => [f, noComments(read(f))]))
 CSS['index.html'] = noComments([...read('index.html').matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n'))
 const ALL = Object.values(CSS).join('\n')
-const CAPPED = '#pane-settings, #pane-dictation, #pane-threads, #pane-meetings:not(:has(.split-side)), #sessions-usage, #pane-speakers > .sp-voice, #pane-speakers > .sp-review'
+// Second review: the :has() selector is its own rule (a browser without :has() drops a whole list that holds one).
+const CAPPED = '#pane-settings, #pane-dictation, #pane-threads, #sessions-usage, #pane-speakers > .sp-voice, #pane-speakers > .sp-review'
+const CAPPED_HAS = '#pane-meetings:not(:has(.split-side))'
 
 /** Every [selector, declarations] pair in a stylesheet, media blocks included. */
 function rules(css: string): Array<[string, string]> {
@@ -47,6 +49,7 @@ function maxWidths(css: string): Array<[string, string]> {
 type Why = 'switch' | 'reading measure' | 'form width' | 'media size' | 'bubble' | 'share of a row' | 'overlay' | 'not a pane'
 const ALLOW: Array<[file: string, selector: string, value: string, why: Why, reason: string]> = [
   ['control.css', CAPPED, 'var(--page-max)', 'switch', 'the one-column pages, none unless --page-max is set (slide 12)'],
+  ['control.css', CAPPED_HAS, 'var(--page-max)', 'switch', 'the Meetings list without its Ask panel: the same switch, in its own rule because of :has()'],
   ['app.css', '.story', '62ch', 'reading measure', "Today's summary, about 69 characters a line"],
   ['control.css', '.cx-set-desc, .cx-set-blurb, .wk-fine', '68ch', 'reading measure', 'Settings and Work prose, about 68 characters'],
   ['panes/meetings.css', '.mt-doc', '760px', 'reading measure', "a meeting's notes (prose); beside the Ask panel the column is narrower than this"],
@@ -169,8 +172,8 @@ describe('slide 12: every pane runs the full width of the main area', () => {
     expect(ALL.match(/--page-max:/g)).toHaveLength(1)
     expect(CSS['app.css']).toContain(':root { --page-max: none; }')
     const uses = rules(ALL).filter(([, d]) => d.includes('var(--page-max)'))
-    expect(uses.map(u => u[0])).toEqual([CAPPED])
-    expect(uses[0]![1].trim()).toBe('max-width: var(--page-max);')
+    expect(uses.map(u => u[0])).toEqual([CAPPED, CAPPED_HAS])
+    for (const u of uses) expect(u[1].trim()).toBe('max-width: var(--page-max);')
   })
   it('tried at 720 px, every capped page keeps its tinted header to the right edge (the slide 14 band)', () => {
     const band = rules(CSS['control.css']!).find(([s, d]) => /border-image:/.test(d) && s.includes('#pane-settings .cx-hero'))!
@@ -183,7 +186,7 @@ describe('slide 12: every pane runs the full width of the main area', () => {
   })
   it('the same left and right edges as the header: the bar and the workspace share the gutter from 600 px', () => {
     expect(CSS['control.css']).toContain('padding: var(--safe-top) calc(var(--gutter) + var(--safe-right)) 0 var(--gutter);')
-    expect(CSS['app.css']).toContain('.workspace { padding: calc(var(--safe-top) + 22px) calc(var(--gutter) + var(--safe-right)) calc(var(--safe-bottom) + 40px) var(--gutter); }')
+    expect(CSS['app.css']).toContain('.workspace { padding: calc(var(--safe-top) + 22px) calc(var(--gutter) + var(--safe-right)) calc(var(--safe-bottom) + 40px) var(--gutter); --pin-top: calc(var(--safe-top) + 22px); }')   // + the fourth review's --pin-top
   })
 })
 

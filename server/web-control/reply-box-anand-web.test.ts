@@ -420,7 +420,9 @@ describe('slide 6: the reply row on a phone', () => {
     expect(CHAT, 'no icon besides the clip and send in the row').not.toMatch(/cmp-icon cmp-i-(?:tune|drop)/)
   })
   it('3: the clip\'s ring is drawn inside it, for the keyboard only, so the grip above the box cannot cut it off', () => {
-    expect(CHAT_CSS).toContain('.cc-attach:focus-visible, .cc-attach:has(.cc-file:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }')
+    // Second review: two rules, so a browser without :has() keeps the plain one.
+    expect(CHAT_CSS).toContain('.cc-attach:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }')
+    expect(CHAT_CSS).toContain('.cc-attach:has(.cc-file:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }')
     expect(CHAT_CSS).not.toContain('.cc-attach:focus-within')
     for (const css of [CHAT_CSS, CMP]) expect(css).not.toMatch(/\.cc-attach[^{]*\{[^}]*outline-offset: [1-9]/)
   })

@@ -116,8 +116,9 @@
   /* Anand slide 15: a bar that would only name the page (no Back, no way you came, no actions) is not drawn, and the
      page keeps its own top padding. Shown means: not name-only, or Back shows, or it carries actions. */
   html.nav-back-off .navbar.nav-name-only:not(:has(.nav-chat-actions:not([hidden]))) { display: none; }
-  body.has-navbar:not(.nav-name-only) .workspace, html:not(.nav-back-off) body.has-navbar .workspace,
-  body.has-navbar:has(.navbar .nav-chat-actions:not([hidden])) .workspace { padding-top: 18px; }
+  body.has-navbar:not(.nav-name-only) .workspace, html:not(.nav-back-off) body.has-navbar .workspace { padding-top: 18px; --pin-top: calc(44px + var(--safe-top) + 18px); }
+  /* Its own rule: a browser without :has() drops a whole selector list that holds one (the second review). */
+  body.has-navbar:has(.navbar .nav-chat-actions:not([hidden])) .workspace { padding-top: 18px; --pin-top: calc(44px + var(--safe-top) + 18px); }
 }
 @media (min-width: 600px) and (max-width: 759px) {
   .nav-btn span { display: none; }
@@ -163,14 +164,16 @@
    that hovers) it stays the last thing at the title row's trailing end, as from 600 px; the page's own button (Add task,
    Copy handoff, Memory settings, Dictionary) keeps its place under the title. The actions box gives way (contents) so
    the icon is the header grid's own last column. Codex's 450 px check: Work's icon sat on the second row, at x111. The
-   same placement for Messages' list column from 860 px is in panes/cos-chat.css. */
-@media (max-width: 599px) and (hover: hover), (max-width: 599px) and (pointer: fine) {
+   same placement for Messages' list column from 860 px is in panes/cos-chat.css. Any fine pointer counts (the second
+   review: an Android phone with a mouse, an iPad in Slide Over with a trackpad): the icon is drawn wherever one exists,
+   and the pull block below is for touch-only screens (app.js PULL_MQ, the same query). */
+@media (max-width: 599px) and (hover: hover), (max-width: 599px) and (pointer: fine), (max-width: 599px) and (any-pointer: fine) {
   .cx-hero:has(> .cx-actions > .pg-refresh:not(.pg-said)) { grid-template-columns: auto minmax(0, 1fr) auto; }
   .cx-actions:has(> .pg-refresh:not(.pg-said)) { display: contents; }
   .cx-actions > .pg-refresh:not(.pg-said) { grid-row: 1; grid-column: -2 / -1; align-self: center; justify-self: end; }
   .cx-actions:has(> .pg-refresh:not(.pg-said)) > :not(.pg-refresh) { grid-column: 1 / -1; justify-self: start; }
 }
-@media (max-width: 599px) and (pointer: coarse) and (hover: none) {
+@media (max-width: 599px) and (pointer: coarse) and (hover: none) and (not (any-pointer: fine)) {
   .pg-refresh:not(.pg-said):not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-width: 0; min-height: 0 !important; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
   .cx-actions:has(> .pg-refresh:only-child:not(.pg-said)) { display: contents; }
 }
@@ -459,7 +462,8 @@ html, body { overscroll-behavior-y: none; }
    Sessions' Usage and COS cost, and a voice's page and a meeting's review in Speakers (980 px before) are the one-column
    pages; they run the full width unless --page-max is set. A meeting with its Ask panel beside it is two panes and never
    takes the cap. Prose lines still stop at about 68 characters. */
-#pane-settings, #pane-dictation, #pane-threads, #pane-meetings:not(:has(.split-side)), #sessions-usage, #pane-speakers > .sp-voice, #pane-speakers > .sp-review { max-width: var(--page-max); }
+#pane-settings, #pane-dictation, #pane-threads, #sessions-usage, #pane-speakers > .sp-voice, #pane-speakers > .sp-review { max-width: var(--page-max); }
+#pane-meetings:not(:has(.split-side)) { max-width: var(--page-max); }   /* its own rule: no :has(), no drop of the list above */
 .cx-set-desc, .cx-set-blurb, .wk-fine { max-width: 68ch; }
 /* Anand slide 14 (open Duo): their tinted header and its hairline ended with the 720 px column (842 px of a page that runs
    to 936 at 951 wide). They now run on to the page's right edge. Painted as a border-image outset, which is ink overflow:

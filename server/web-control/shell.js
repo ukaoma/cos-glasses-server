@@ -269,8 +269,10 @@
     // Anand slide 15: with no way you came and no detail, the bar would only name the page its header already names, so
     // it names nothing; with no Back and no actions either it is not drawn (control.css .nav-name-only).
     var nameOnly = !(now.steps && now.steps.length) && !detail;
-    bar.classList.toggle('nav-name-only', nameOnly);
-    document.body.classList.toggle('nav-name-only', nameOnly);
+    // The fourth review: a route whose bar will carry actions keeps the bar from the first paint (app.js navActsDue).
+    var due = !!(W.navActsDue && W.navActsDue(r));
+    bar.classList.toggle('nav-name-only', nameOnly && !due);
+    document.body.classList.toggle('nav-name-only', nameOnly && !due);
     crumbs.innerHTML = nameOnly ? '' : (now.steps || []).map(function (s) {
       return '<li class="crumb dim"><a href="' + esc(s.hash) + '" data-trail-back="' + s.back + '">' + esc(s.label) + '</a></li>';
     }).join('') + '<li class="crumb current' + (detail ? ' detail' : '') + '" aria-current="page">' + esc(now.here) + '</li>';

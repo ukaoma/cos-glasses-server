@@ -4,6 +4,8 @@
 (function () {
   'use strict';
   var W = window.COSWeb;
+  // QA review: the Refresh instruction in this device's words (app.js refreshWords: "Pull down to ..." where the page is pulled).
+  function rw(rest, mid) { if (W.refreshWords) return W.refreshWords(rest, mid); var o = 'Refresh' + (rest ? ' ' + rest : ''); return mid ? 'r' + o.slice(1) : o; }
   var esc = W.esc, api = W.api;
   var KEY = 'cos.usage.planOpen';
   var COMPANION_KEY = 'cos.usage.showInSessions';
@@ -100,22 +102,22 @@
   function current(line, nowMs, lastKnown) {
     if (line && (line.state === 'fresh' || line.state === 'older') && Date.parse(line.resetsAt) <= nowMs) {
       return Object.assign({}, line, { state: 'not_read', usedPct: null, gonePct: null, estimate: null, windowWords: '',
-        short: 'Window ended', shortLong: line.provider === 'claude_desktop' ? 'Window ended. Waiting for a Desktop reading.' : 'Window ended. Refresh to read.', long: line.provider === 'claude_desktop' ? 'The previous window ended. A Desktop session records a new reading when it checks its usage.' : 'The billing window ended. Refresh for a current reading.', quiet: line.name + ': window ended' });
+        short: 'Window ended', shortLong: line.provider === 'claude_desktop' ? 'Window ended. Waiting for a Desktop reading.' : 'Window ended. ' + rw('to read') + '.', long: line.provider === 'claude_desktop' ? 'The previous window ended. A Desktop session records a new reading when it checks its usage.' : 'The billing window ended. Refresh for a current reading.', quiet: line.name + ': window ended' });
     }
     if (line && line.state === 'fresh' && Number.isFinite(line.usedPct) && (lastKnown || nowMs - Date.parse(line.readAt) > FRESH_MS)) {
       var stamp = line.readAt && readWhen(line.readAt, nowMs);
       var asOf = stamp ? 'read ' + stamp : 'at last read';
       var kept = line.usedPct + '% used, ' + asOf;
       return Object.assign({}, line, { state: 'older', estimate: null, gonePct: null, short: kept, shortLong: kept,
-        long: kept + (line.provider === 'claude_desktop' ? '. A Desktop session records a new reading when it checks its usage.' : '. Refresh for a current forecast.'), quiet: line.name + ' ' + kept });
+        long: kept + (line.provider === 'claude_desktop' ? '. A Desktop session records a new reading when it checks its usage.' : '. ' + rw('for a current forecast') + '.'), quiet: line.name + ' ' + kept });
     }
     if (!line || !line.until || isNaN(Date.parse(line.until)) || Date.parse(line.until) > nowMs) return line;
     var o = {}; for (var k in line) o[k] = line[k];
     o.state = 'not_read'; o.usedPct = null; o.gonePct = null; o.estimate = null;
     // Q1 07:38: a limit that has lifted says so as a limit, not as a pause.
     var what = line.state === 'limit' ? 'limit' : 'pause';
-    o.short = what === 'limit' ? 'Limit over' : 'Pause over'; o.shortLong = o.short + '. Refresh to read';
-    o.long = 'The ' + what + ' ended ' + endedWhen(line.until, nowMs) + '. Refresh to read it again.';
+    o.short = what === 'limit' ? 'Limit over' : 'Pause over'; o.shortLong = o.short + '. ' + rw('to read');
+    o.long = 'The ' + what + ' ended ' + endedWhen(line.until, nowMs) + '. ' + rw('to read it again') + '.';
     o.quiet = line.name + ': ' + what + ' over';
     return o;
   }
@@ -431,7 +433,7 @@
     return api('/api/usage/plan' + (refresh ? '?refresh=1' : background ? BACKGROUND : ''), { timeoutMs: 40000 }).then(function (d) {
       if (d && Array.isArray(d.lines)) { S.pane = d; S.error = ''; }
       else S.error = 'Plan use was not read.';
-    }, function () { S.error = 'Plan use could not be read. Refresh to try again.'; })
+    }, function () { S.error = 'Plan use could not be read. ' + rw('to try again') + '.'; })
       .then(function () {
         S.loading = false;
         if (S.error && (S.pane || passive)) {

@@ -9,6 +9,8 @@
 (function () {
   'use strict';
   var W = window.COSWeb;
+  // QA review: the Refresh instruction in this device's words (app.js refreshWords: "Pull down to ..." where the page is pulled).
+  function rw(rest, mid) { if (W.refreshWords) return W.refreshWords(rest, mid); var o = 'Refresh' + (rest ? ' ' + rest : ''); return mid ? 'r' + o.slice(1) : o; }
   var $ = W.$, esc = W.esc, api = W.api;
   var pane = $('pane-settings');
   var S = { data: null, state: 'idle', refreshing: false, refreshAt: 0, loadedAt: 0, failedAt: 0 };
@@ -217,14 +219,14 @@
       });
     }).catch(function () {
       if (!current()) return;
-      PUSH.reading = false; PUSH.error = 'Phone pings could not be checked. Refresh to try again.'; render();
+      PUSH.reading = false; PUSH.error = 'Phone pings could not be checked. ' + rw('to try again') + '.'; render();
     });
   }
   function pushBody() {
     if (!pushOn()) return '';
     pushLoad();
     // Until the first complete reconciliation, neither the boot gate nor this phone's subscription is known.
-    if (!PUSH.known) return group('Phone pings', '', row('This phone', PUSH.reading ? 'Checking phone pings…' : 'Phone pings could not be checked. Refresh to try again.', value(PUSH.reading ? 'Checking' : 'Unavailable')));
+    if (!PUSH.known) return group('Phone pings', '', row('This phone', PUSH.reading ? 'Checking phone pings…' : 'Phone pings could not be checked. ' + rw('to try again') + '.', value(PUSH.reading ? 'Checking' : 'Unavailable')));
     var current = PUSH.current, on = current && current.production, problem = pushProblem();
     var control = on ? '<button type="button" class="btn cx-push-action" data-set="push-off"' + (PUSH.busy ? ' disabled' : '') + '>Stop pings to this phone</button>' :
       '<button type="button" class="btn cx-push-action" data-set="push-on"' + (PUSH.busy || problem ? ' disabled' : '') + '>' + (PUSH.key ? 'Allow pings on this phone' : 'Send pings to this phone') + '</button>';
@@ -255,7 +257,7 @@
         if (!ok) throw new Error('unsubscribe');
         PUSH.subscription = null;
       }, function () { throw new Error('unsubscribe'); });
-    }).then(function () { PUSH.error = 'Device removed. COS will send no more pings to it.'; pushFinish(); }, function () { PUSH.error = 'Delivery has stopped if the device was removed. Refresh to check and finish turning off this phone.'; pushFinish(); });
+    }).then(function () { PUSH.error = 'Device removed. COS will send no more pings to it.'; pushFinish(); }, function () { PUSH.error = 'Delivery has stopped if the device was removed. ' + rw('to check and finish turning off this phone') + '.'; pushFinish(); });
   }
   function pushClick(act, button) {
     if (!pushOn() || PUSH.busy || !PUSH.known) return;
@@ -797,11 +799,16 @@
 
   // ── Anand slide 19: this web app ────────────────────────
   // Settings' old Refresh did two things. Re-reading the settings from the Mac is what the header's icon (a pull on a
-  // phone) does on every page; fetching a newer web app gets this row of its own. Every file the page declares carries
-  // its content hash (lib/web-control-static.ts rewrites each /control/ reference to ?v=<hash>): the boot lists, the
-  // lazily loaded panes, the Knowledge graph's files, and the page's own script and link tags (theme.js among them). A
-  // fresh copy of the page from the Mac that declares any other hash is a newer web app. If either page's lists are
-  // missing or malformed, or a listed file has no hash, the check says it is unavailable: never "Up to date" on a guess.
+  // phone) does on every page; fetching a newer web app gets this row of its own. It compares a fresh copy of the page
+  // from the Mac with this one in two ways:
+  // - The page's own revision (meta cos-document-revision, a 16 hex digit hash of index.html's own bytes that
+  //   lib/web-control-static.ts stamps): when both pages carry a valid one and they differ, the page itself changed (its
+  //   markup, its inline critical CSS, its SVG symbols), and that is an update even when every file hash is the same.
+  // - Every file the page declares, by content hash (?v=<hash> on each /control/ reference): the boot lists, the lazily
+  //   loaded panes, the Knowledge graph's files, and the page's own script and link tags (theme.js among them).
+  // What it cannot see: a change to index.html alone when either page has no valid revision (an older server, a page
+  // with the placeholder left in); then only the file hashes are compared and that change reads "Up to date". If either
+  // page's lists are missing or malformed, or a listed file has no hash, the check says it is unavailable.
   // Checked once when Settings opens (a minute apart at most) and on Check for update; never polled. Reload loads a fresh
   // address on #/settings. The version is the server's own.
   var WEBAPP = { state: 'idle', at: 0 };
@@ -837,18 +844,43 @@
     });
     return ok && n ? Object.keys(seen).sort().join('\n') : '';
   }
+  // Third review: a check that failed, timed out or could not compare leaves one breadcrumb (W.layoutCrumb, the app's
+  // channel), at most once per kind a page load: a fixed label and how long it took, nothing else.
+  var WEBAPP_CRUMBS = {};
+  function webAppCrumb(result, ms) {
+    if (WEBAPP_CRUMBS[result] || !W.layoutCrumb) return;
+    WEBAPP_CRUMBS[result] = true;
+    try { W.layoutCrumb('webapp-check', { result: result, ms: Math.round(ms || 0) }); } catch (_e) { /* a report is never a failure */ }
+  }
+  /** The page's own revision: 16 lowercase hex digits, or '' (missing, empty, the unreplaced placeholder, anything else). */
+  function webAppStamp(doc) {
+    var el = doc && typeof doc.querySelector === 'function' ? doc.querySelector('meta[name="cos-document-revision"]') : null;
+    var v = el && el.getAttribute ? String(el.getAttribute('content') || '') : '';
+    return /^[0-9a-f]{16}$/.test(v) ? v : '';
+  }
   function webAppCheck() {
     if (WEBAPP.state === 'checking') return;
-    if (typeof fetch !== 'function' || typeof DOMParser !== 'function') { WEBAPP.state = 'unavailable'; webAppPaint(); return; }
+    if (typeof fetch !== 'function' || typeof DOMParser !== 'function') { WEBAPP.state = 'unavailable'; webAppPaint(); webAppCrumb('unavailable', 0); return; }
     WEBAPP.state = 'checking'; webAppPaint();
-    var mine = webAppFiles(document);
-    fetch('/control/', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
+    var mine = webAppFiles(document), mineStamp = webAppStamp(document);
+    // The second review: a Mac asleep or a stalled link left "Checking" and a disabled button until the browser gave up.
+    // It gives up when the app's own reads do (app.js API_READ_TIMEOUT_MS, W.apiReadTimeoutMs): failed, button back.
+    var ms = typeof W.apiReadTimeoutMs === 'number' ? W.apiReadTimeoutMs : 0, done = false, timer = 0;
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var started = Date.now();
+    var finish = function (state, why) {
+      if (done) return; done = true; clearTimeout(timer); WEBAPP.state = state; WEBAPP.at = Date.now(); webAppPaint(); webAppSay();
+      if (state === 'failed' || state === 'unavailable') webAppCrumb(why || state, Date.now() - started);
+    };
+    if (ms > 0) timer = setTimeout(function () { if (ctrl) { try { ctrl.abort(); } catch (_e) { /* settled */ } } finish('failed', 'timeout'); }, ms);
+    fetch('/control/', { cache: 'no-store', credentials: 'same-origin', signal: ctrl ? ctrl.signal : undefined }).then(function (r) {
       if (!r || !r.ok) throw new Error('not read');
       return r.text();
     }).then(function (html) {
-      var theirs = webAppFiles(new DOMParser().parseFromString(String(html || ''), 'text/html'));
-      WEBAPP.state = !mine || !theirs ? 'unavailable' : theirs !== mine ? 'ready' : 'current';
-    }, function () { WEBAPP.state = 'failed'; }).then(function () { WEBAPP.at = Date.now(); webAppPaint(); });
+      var page = new DOMParser().parseFromString(String(html || ''), 'text/html'), theirs = webAppFiles(page), stamp = webAppStamp(page);
+      if (mineStamp && stamp && stamp !== mineStamp) return finish('ready');   // the page itself changed
+      finish(!mine || !theirs ? 'unavailable' : theirs !== mine ? 'ready' : 'current');
+    }, function () { finish('failed'); });
   }
   // The check runs by itself when Settings opens, so its start and its answer redraw this one row in place, never the
   // pane: a field being typed in elsewhere on Settings keeps its words, caret, selection and focus (Codex, WebKit, 12/04).
@@ -860,7 +892,14 @@
     box.innerHTML = webAppRows();
     if (had) { var b = box.querySelector('button'); if (b && b.focus) b.focus({ preventScroll: true }); }
   }
-  function webAppGroup() { return '<div id="set-webapp">' + webAppRows() + '</div>'; }
+  // The result is said when the check ends, in a polite live region beside the row (not inside it: the row is redrawn),
+  // so a screen reader hears it without focus moving. Checking is not said.
+  var WEBAPP_SAID = { current: 'Up to date.', ready: 'Update ready. Reload to start using the new version.', unavailable: 'The update check is unavailable here.', failed: 'Could not check for an update.' };
+  function webAppGroup() { return '<div id="set-webapp">' + webAppRows() + '</div><p id="set-webapp-said" class="sr-only" role="status" aria-live="polite"></p>'; }
+  function webAppSay() {
+    var el = pane && pane.querySelector ? pane.querySelector('#set-webapp-said') : null, text = WEBAPP_SAID[WEBAPP.state] || '';
+    if (el && text) { el.textContent = ''; el.textContent = text; }
+  }
   function webAppRows() {
     if (WEBAPP.state === 'ready') {
       return group('This web app', '', row('Update ready', 'A new version of COS Control is ready. Reload to start using it.',
