@@ -6,11 +6,13 @@ import {
   lstatSync,
   readFileSync,
   readdirSync,
+  renameSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { digitStrings, eligibleDigitSource, type DigitSource, type VerifiedDigits } from './g2-overlap-digits.js'
+import { acquireServerInstanceLock } from './server-instance-lock.js'
 import { MAC_CAPTURE_ID } from './mac-recording.js'
 import { coveredShare, MIC_YIELD_COVERAGE, stripMicLines, UNIDENTIFIED_MIC, type TimedLine } from './mac-mic-track.js'
 
@@ -211,7 +213,7 @@ function attribute(
 export function consolidateMacG2(
   macPath: string,
   g2Path: string,
-  options: { apply?: boolean; confirmation?: ConfirmedUtterance; replayDigits?: VerifiedDigits[] } = {},
+  options: { apply?: boolean; confirmation?: ConfirmedUtterance; replayDigits?: VerifiedDigits[]; checkedAudio?: string[]; expectedDigest?: string } = {},
 ) {
   const mac = readSource(macPath, 'mac'),
     g2 = readSource(g2Path, 'g2')
@@ -316,8 +318,15 @@ export function consolidateMacG2(
   // Legacy sources can be replayed from their archived audio. Persist that evidence
   // with the derived record so repeating a save never requires changing a source.
   const proof = /^<!-- cos-g2-verified-digits: ([A-Za-z0-9_-]+) -->$/m.exec(existing ?? '')
-  const replay: VerifiedDigits[] = options.replayDigits ?? (proof ? JSON.parse(Buffer.from(proof[1], 'base64url').toString()) : [])
-  const replayByHash = new Map(replay.map(r => [r.audioSha256, r]))
+  const previous: VerifiedDigits[] = proof ? JSON.parse(Buffer.from(proof[1], 'base64url').toString()) : []
+  // Evidence retained on an earlier save wins over any later replay of the same audio.
+  const replayByHash = new Map([...(options.replayDigits ?? []), ...previous].map(r => [r.audioSha256, r]))
+  const checkedMarker = /^<!-- cos-g2-checked-overlaps: ([A-Za-z0-9_-]+) -->$/m.exec(existing ?? '')
+  const priorChecked: string[] = checkedMarker ? JSON.parse(Buffer.from(checkedMarker[1], 'base64url').toString()) : []
+  const checked = new Set([...priorChecked, ...(options.checkedAudio ?? [])])
+  const checkedAudio = [...new Set((g2.doc.chunkEntries ?? [])
+    .filter(({chunk}) => eligibleDigitSource(chunk) && checked.has(chunk.audioSha256!))
+    .map(({chunk}) => chunk.audioSha256!))].sort()
   const used: VerifiedDigits[] = []
   for (const { chunk } of g2.doc.chunkEntries ?? []) {
     const r = chunk.verifiedDigits ?? replayByHash.get(chunk.audioSha256 ?? '')
@@ -367,6 +376,7 @@ export function consolidateMacG2(
     '\n' +
     attribution +
     (used.length ? '<!-- cos-g2-verified-digits: ' + Buffer.from(JSON.stringify(used)).toString('base64url') + ' -->\n' : '') +
+    (checkedAudio.length ? '<!-- cos-g2-checked-overlaps: ' + Buffer.from(JSON.stringify(checkedAudio)).toString('base64url') + ' -->\n' : '') +
     '<!-- g2-session: ' +
     g2.doc.sessionId +
     ' -->\n<!-- g2-session: ' +
@@ -374,11 +384,14 @@ export function consolidateMacG2(
     ' -->\n\n## Transcript\n\n' +
     lines.join('\n') +
     '\n'
-  if (existing !== null && existing !== markdown)
-    reject(
-      'A different consolidated transcript already exists; retained for review',
-    )
-  if (options.apply && existing === null) {
+  if (existing !== null && existing !== markdown) {
+    if (!options.expectedDigest || hash(existing) !== options.expectedDigest)
+      reject('A different consolidated transcript already exists; retained for review')
+    // Re-render the previous proof with no incoming evidence. Manual edits must never
+    // be replaced, even when a caller supplied their digest.
+    consolidateMacG2(macPath, g2Path, {confirmation: options.confirmation})
+  }
+  if (options.apply && existing !== markdown) {
     const otherClaims = readdirSync(dirname(output))
       .filter((n) => n.endsWith('.md') && n !== name && !/ \d+\.md$/.test(n))
       .some((n) => {
@@ -389,21 +402,22 @@ export function consolidateMacG2(
       })
     if (otherClaims) reject('Another meeting already claims a source')
     const tmp = output + '.' + randomUUID() + '.tmp'
-    writeFileSync(tmp, markdown, { flag: 'wx', mode: 0o600 })
+    const lock = acquireServerInstanceLock({lockDir: output + '.reconcile.lock'})
     try {
-      linkSync(tmp, output)
-    } catch (e) {
-      if (
-        (e as NodeJS.ErrnoException).code !== 'EEXIST' ||
-        textFile(output) !== markdown
-      )
-        throw e
+      const current = existsSync(output) ? textFile(output) : null
+      if (current !== markdown) {
+        if (current !== existing) reject('Consolidated transcript changed during verification; retry')
+        writeFileSync(tmp, markdown, { flag: 'wx', mode: 0o600 })
+        if (existing === null) linkSync(tmp, output)
+        else renameSync(tmp, output)
+      }
     } finally {
-      unlinkSync(tmp)
+      try { if (existsSync(tmp)) unlinkSync(tmp) } finally { lock.release() }
     }
   }
   return {
     output,
+    checkedAudio: [...new Set([...checkedAudio, ...used.map(r => r.audioSha256)])],
     digest: hash(markdown),
     g2Words: primary.length,
     supplementalMacWords: additions.filter(w => w.source === 'mac').length,

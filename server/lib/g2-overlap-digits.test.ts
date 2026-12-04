@@ -30,3 +30,23 @@ it('rejects duplicate or inconsistent digits', async () => {
   vi.mocked(decodeUnpromptedLocal).mockResolvedValue('65091')
   expect(await recoverOverlapDigits({...source,text:'six five zero nine one'},wav)).toBeUndefined()
 })
+
+it('retries a transient decode once without changing the enrolled identity or the two corroborating decodes', async () => {
+  vi.mocked(decodeUnpromptedLocal).mockRejectedValueOnce(new DOMException('Too slow', 'TimeoutError'))
+    .mockResolvedValueOnce('seven three zero four').mockResolvedValueOnce('7304')
+  expect(await recoverOverlapDigits(source,wav)).toMatchObject({digits:'7304',speaker:'Example Person'})
+  expect(verifyMacMicOwner).toHaveBeenCalledTimes(1)
+  expect(decodeUnpromptedLocal).toHaveBeenCalledTimes(3)
+})
+
+it('records a deferred check when both attempts time out; a disagreement remains unverified', async () => {
+  const unavailable = vi.fn()
+  vi.mocked(decodeUnpromptedLocal).mockRejectedValue(new DOMException('Too slow', 'TimeoutError'))
+  expect(await recoverOverlapDigits(source,wav,unavailable)).toBeUndefined()
+  expect(decodeUnpromptedLocal).toHaveBeenCalledTimes(2)
+  expect(unavailable).toHaveBeenCalledWith('decoder_timeout')
+  unavailable.mockClear()
+  vi.mocked(decodeUnpromptedLocal).mockResolvedValueOnce('7395').mockResolvedValueOnce('7399')
+  expect(await recoverOverlapDigits(source,wav,unavailable)).toBeUndefined()
+  expect(unavailable).not.toHaveBeenCalled()
+})

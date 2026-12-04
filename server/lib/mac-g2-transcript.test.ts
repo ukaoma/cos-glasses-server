@@ -132,3 +132,30 @@ it('retains verified overlapping digits in one derived turn and survives another
   expect(first.markdown.match(/^\[Example Speaker\]: 03581$/gm)).toHaveLength(1)
   expect(consolidateMacG2(mac, g2, {apply:true}).digest).toBe(first.digest)
 })
+
+it('resumes an existing machine-generated record, merges prior proof, and protects an edited record', () => {
+  const files = pair()
+  const sidecar = files[1].replace('.md', '.g2-chunks.json')
+  const doc = JSON.parse(readFileSync(sidecar, 'utf8'))
+  const proofs = ['8120', '4056'].map((digits, i) => ({
+    digits, speaker: 'Example Speaker', startMs: 1000, audioSha256: String(i + 1).repeat(64),
+  }))
+  doc.chunkEntries = proofs.map(({audioSha256}, i) => ({chunkIndex:i, chunk:{
+    audioSha256, canonical:true, speakerPolicy:'standard', elapsed:30_000 * i,
+    speaker:'Ext', text:'another voice', diarizer:{tracks:2}, digitRecovery:'pending',
+  }}))
+  writeFileSync(sidecar, JSON.stringify(doc))
+  const first = consolidateMacG2(...files, {apply:true, replayDigits:[proofs[0]]})
+  const second = consolidateMacG2(...files, {apply:true, expectedDigest:first.digest,
+    replayDigits:[{...proofs[0], digits:'9999'}, proofs[1]], checkedAudio:[proofs[1].audioSha256]})
+  for (const {digits} of proofs) expect(second.markdown.split('## Transcript')[1].split(digits)).toHaveLength(2)
+  expect(second.markdown).not.toContain('9999')
+  expect(second.checkedAudio.sort()).toEqual(proofs.map(r => r.audioSha256))
+  expect(consolidateMacG2(...files, {apply:true}).digest).toBe(second.digest)
+  expect(() => consolidateMacG2(...files, {apply:true, expectedDigest:first.digest,
+    checkedAudio:[proofs[0].audioSha256]})).toThrow(/already exists/)
+  const edited = second.markdown + 'Edited by the owner.\n'
+  writeFileSync(second.output, edited)
+  expect(() => consolidateMacG2(...files, {apply:true, expectedDigest:second.digest})).toThrow(/already exists/)
+  expect(readFileSync(second.output,'utf8')).toBe(edited)
+})

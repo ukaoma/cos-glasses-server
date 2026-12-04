@@ -1,12 +1,16 @@
 // A second, local decode can hear the foreground speaker during overlapping playback.
 // Preserve the other transcript. Only report a number confirmed by both decodes and enrollment.
 import { createHash } from 'node:crypto'
-import { verifyMacMicOwner } from './mac-mic-owner.js'
+import { setTimeout as delay } from 'node:timers/promises'
+import { verifyMacMicOwner, type OwnerVerifierUnavailable } from './mac-mic-owner.js'
 
 export type VerifiedDigits = { speaker: string; digits: string; startMs: number; audioSha256: string }
+export type DigitRecoveryState = 'pending' | 'checked'
+type Unavailable = OwnerVerifierUnavailable | 'decoder_timeout' | 'decoder_unavailable'
 export type DigitSource = {
   speaker: string; text: string; speakerPolicy?: string; audioSha256?: string; elapsed: number
   canonical?: boolean; diarizer?: { tracks?: number }; segments?: { speaker?: string }[]
+  digitRecovery?: DigitRecoveryState
   verifiedDigits?: VerifiedDigits
 }
 
@@ -56,18 +60,43 @@ function dominantWindow(wav: Buffer): { audio: Buffer; startMs: number } | null 
   return { audio, startMs: best * 50 }
 }
 
-export async function recoverOverlapDigits(c: DigitSource, wav: Buffer): Promise<VerifiedDigits | undefined> {
+function temporaryFailure(error: unknown): Unavailable | undefined {
+  if (!(error instanceof Error)) return
+  if (error.message === 'verifier_busy' || error.message === 'verifier_timeout') return error.message
+  if (error.name === 'TimeoutError' || error.name === 'AbortError') return 'decoder_timeout'
+  if ((error instanceof TypeError && error.message === 'fetch failed') || /^whisper-server (?:429|5\d\d):/.test(error.message)) return 'decoder_unavailable'
+}
+
+/** A single retry is shared by the verifier and both independently decoded windows. */
+export async function recoverOverlapDigits(c: DigitSource, wav: Buffer, unavailable?: (reason: Unavailable) => void): Promise<VerifiedDigits | undefined> {
   if (!eligibleDigitSource(c) || createHash('sha256').update(wav).digest('hex') !== c.audioSha256) return
   const span = dominantWindow(wav)
   if (!span) return
+  let retried = false
+  async function read<T>(operation: () => Promise<T>): Promise<T> {
+    try { return await operation() } catch (error) {
+      if (retried || !temporaryFailure(error)) throw error
+      retried = true
+      await delay(120)
+      return operation()
+    }
+  }
   try {
-    const speaker = await verifyMacMicOwner(span.audio, null)
+    const speaker = await read(async () => {
+      let reason: OwnerVerifierUnavailable | undefined
+      const name = await verifyMacMicOwner(span.audio, null, value => { reason = value })
+      if (reason) throw new Error(reason)
+      return name
+    })
     if (!speaker) return
     const { decodeUnpromptedLocal } = await import('./whisper-local.js')
-    const candidates = digitStrings(await decodeUnpromptedLocal(span.audio)).filter(v => /^\d{4,12}$/.test(v))
+    const candidates = digitStrings(await read(() => decodeUnpromptedLocal(span.audio))).filter(v => /^\d{4,12}$/.test(v))
     if (candidates.length !== 1 || digitStrings(c.text).includes(candidates[0])) return
-    const full = digitStrings(await decodeUnpromptedLocal(wav)).filter(v => /^\d{4,12}$/.test(v))
+    const full = digitStrings(await read(() => decodeUnpromptedLocal(wav))).filter(v => /^\d{4,12}$/.test(v))
     if (full.length !== 1 || full[0] !== candidates[0]) return
     return { speaker, digits: full[0], startMs: span.startMs, audioSha256: c.audioSha256! }
-  } catch { return }
+  } catch (error) {
+    const reason = temporaryFailure(error)
+    if (reason) unavailable?.(reason)
+  }
 }
