@@ -221,7 +221,7 @@ describe('slide 3: the camera lives inside the clip, at every width', () => {
   it('the rail\'s Attach opens the same menu, in Messages and in a Sessions reader', () => {
     // Merge of slide 3 with slide 11: the entry opens the clip's menu AND is bar-only on the folded Duo (rail: false).
     expect(APP).toContain("{ label: 'Attach a file', icon: 'clip', go: '#pane-messages .cc-composer [data-clip-open]', bar: true, rail: false }")
-    expect(APP).toContain("var clip = document.querySelector('#session-clip [data-clip-open]');")
+    expect(APP).toContain("attachOpen(document.querySelector('#session-clip [data-clip-open]'), function () {")
     expect(APP).not.toContain('label:not(.cc-camera) [data-cos-file]')
   })
 })
@@ -878,5 +878,62 @@ describe('QA review 11: a failure that leaves nothing on screen reports once, nu
     a.chat._fitHint(); a.chat._fitHint()
     expect(crumbs).toEqual([['hint-fit-fail', { why: 2, room: 180, size: 16 }]])
     expect(attrs.placeholder, 'the hint is left as it was').toBe('Ask COS or drop a thought')
+  })
+})
+
+describe('QA review 12: Attach on a folded reply box unfolds it, then opens the clip menu, or the file picker', () => {
+  const fn = (name: string) => { const a = APP.indexOf('  function ' + name + '('); let i = APP.indexOf('{', a), d = 0; for (; i < APP.length; i++) { if (APP[i] === '{') d++; else if (APP[i] === '}' && --d === 0) break } return APP.slice(a, i + 1) }
+  const TABLE = APP.slice(APP.indexOf('  var RAIL_TABLE = {'), APP.indexOf('  function railPaneKey('))
+  /** A clip the fold hides until it unfolds, whose click opens its menu only while it has a box (cos-chat.js clipToggle). */
+  function clip(o: { foldedSize?: 'focus' | 'middle'; placeable?: boolean } = {}) {
+    const log: string[] = []
+    const dock: any = { size: o.foldedSize ?? 'focus', getAttribute: (k: string) => (k === 'data-chat-size' ? dock.size : null), __chatDivider: { reveal: () => { log.push('reveal'); dock.size = 'middle' } } }
+    const files = ['Take a photo', 'Choose a photo', 'Choose a file'].map(n => ({ disabled: false, click: () => log.push('input ' + n) }))
+    let expanded = 'false'
+    const el: any = {
+      disabled: false, getClientRects: () => (dock.size === 'focus' || (o as any).sxFolded?.() ? [] : [1]),
+      getAttribute: (k: string) => (k === 'aria-expanded' ? expanded : null),
+      click: () => { log.push('clip'); expanded = el.getClientRects().length && o.placeable !== false ? 'true' : 'false' },
+      closest: (s: string) => (s === '.chat-divider-dock' ? dock : s === '.cc-clip' ? { querySelectorAll: () => files } : null),
+    }
+    return { el, log, dock }
+  }
+  it('Messages, the box folded by the grip: the bar\'s Attach reveals the box and opens the clip menu', () => {
+    const c = clip()
+    const document = { querySelectorAll: () => [c.el], querySelector: () => c.el }
+    // eslint-disable-next-line no-new-func
+    const go = new Function('document', TABLE + fn('railPaneTarget') + fn('attachOpen') + fn('chatUnfold') + fn('railPaneGo') + '\nreturn railPaneGo;')(document)
+    expect(go('messages:0')).toBe(true)
+    expect(c.log).toEqual(['reveal', 'clip'])
+  })
+  it('Messages, the box shown but the menu cannot be placed: Choose a file opens directly; open already, the clip alone', () => {
+    const c = clip({ foldedSize: 'middle', placeable: false })
+    const document = { querySelectorAll: () => [c.el], querySelector: () => c.el }
+    // eslint-disable-next-line no-new-func
+    const go = new Function('document', TABLE + fn('railPaneTarget') + fn('attachOpen') + fn('chatUnfold') + fn('railPaneGo') + '\nreturn railPaneGo;')(document)
+    expect(go('messages:0')).toBe(true)
+    expect(c.log).toEqual(['clip', 'input Choose a file'])
+    const d = clip({ foldedSize: 'middle' })
+    // eslint-disable-next-line no-new-func
+    const go2 = new Function('document', TABLE + fn('railPaneTarget') + fn('attachOpen') + fn('chatUnfold') + fn('railPaneGo') + '\nreturn railPaneGo;')({ querySelectorAll: () => [d.el], querySelector: () => d.el })
+    go2('messages:0')
+    expect(d.log).toEqual(['clip'])
+  })
+  it('a Sessions reader folded to its smallest: the rail\'s Attach unfolds the dock to middle, then opens the clip menu', () => {
+    let size = 'focus'
+    const log: string[] = []
+    const files = [{ disabled: false, click: () => log.push('input Choose a file') }]
+    let expanded = 'false'
+    const el: any = { disabled: false, getClientRects: () => (size === 'focus' ? [] : [1]), getAttribute: () => expanded,
+      click: () => { log.push('clip'); expanded = size === 'focus' ? 'false' : 'true' }, closest: (s: string) => (s === '.cc-clip' ? { querySelectorAll: () => files } : null) }
+    const run = (h: string) => {
+      size = h; log.length = 0; expanded = 'false'
+      // eslint-disable-next-line no-new-func
+      new Function('document', 'sxDockHeight', 'sxDockSet', 'openSessionStart', 'sxToNewest', fn('attachOpen') + fn('railAct') + '\nrailAct("attach");')(
+        { querySelector: (s: string) => (s === '#session-clip [data-clip-open]' ? el : null) }, () => size, (v: string) => { log.push('dock ' + v); size = v }, null, null)
+      return log.slice()
+    }
+    expect(run('focus')).toEqual(['dock middle', 'clip'])
+    expect(run('middle')).toEqual(['clip'])
   })
 })
