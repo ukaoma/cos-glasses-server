@@ -1107,6 +1107,7 @@
     var list = r.pane === 'sessions' && (isTabRoute(r.args) ? r.args[1] === 'sessions' :
       r.args.length === 0 && (typeof SX !== 'object' || SX.view === 'sessions'));
     var files = reader && typeof readerFilesOn === 'function' && readerFilesOn();
+    railShow('nav-session-create', list);
     railShow('rail-start', list); railShow('rail-latest', reader); railShow('rail-attach', files);
     railShow('rail-counts', r.pane === 'today');
     var bar = $('nav-session-actions');

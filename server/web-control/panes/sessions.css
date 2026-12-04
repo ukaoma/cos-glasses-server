@@ -1089,6 +1089,10 @@ html.sx-frame.kb-up .sx-dock #session-files:has(#session-file-timing:not([hidden
 .cx-btn.sx-list-refresh { min-height: 44px; width: 44px; }
 /* The admission receipt sits above the split. Only the split should grow to fill the frame. */
 #session-start-receipt { flex: none; }
+@media (min-width: 600px) {
+  #nav-session-create:not([hidden]) { display: flex; align-items: center; }
+  #pane-sessions:not(.reading) .sx-start-session { display: none; }
+}
 #session-start-receipt a { display: inline-flex; align-items: center; min-height: 44px; }
 #session-start-dialog button { min-height: 44px; }
 #session-start-dialog {
@@ -1185,6 +1189,9 @@ html.sx-frame.kb-up .sx-dock #session-files:has(#session-file-timing:not([hidden
 html.short-screen #section-btn.is-switch { cursor: pointer; }
 @media (max-width: 599px) and (pointer: coarse) {
   html.short-screen .sx-start-session { display: none; }
+  /* The folded top bar is already the Sessions title and its view menu. Search follows it directly. */
+  html.short-screen #sessions-hero.sx-hero-list { display: none; }
+
 }
 .sx-search.sx-sort-in { position: relative; display: flex; align-items: center; }
 .sx-search.sx-sort-in #sessions-q { padding-right: 118px; }

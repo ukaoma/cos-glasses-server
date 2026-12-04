@@ -50,15 +50,39 @@ for (const engine of [webkit, chromium]) {
       });
       const page = await context.newPage();
       page.setDefaultTimeout(5000);
-      const launchers = page.locator('[data-sx="start-session"]:visible, #rail-start:visible');
+      const launchers = page.locator('[data-sx="start-session"]:visible, [data-rail-act="start"]:visible');
       await page.goto(route + '/t/sessions');
       await launchers.first().waitFor();
       assert.equal(await launchers.count(), 1, 'One New session action on the list opened by a notification');
       await page.goto(route);
       await launchers.first().waitFor();
       assert.equal(await launchers.count(), 1, 'One active New session action on the index');
+      const splitTop = () => page.locator('#sessions-split').evaluate(el => el.getBoundingClientRect().top);
+      const listY = await splitTop();
+      const nav = page.locator('#navbar');
+      const isSplit = width >= 760;
+      const listNav = isSplit ? await nav.boundingBox() : null;
+      if (isSplit) {
+        assert.ok(listNav && listNav.height > 0, 'The bare list keeps the reader toolbar');
+        assert.ok(await nav.getByRole('button', { name: 'Start a session' }).isVisible());
+      }
+      if (duo && width < 600) {
+        const section = page.locator('#section-btn');
+        assert.equal(await section.innerText(), 'Sessions');
+        assert.equal(await page.locator('#sessions-hero').isVisible(), false, 'No second Sessions title below the dropdown');
+        const barBox = await page.locator('#topbar').boundingBox();
+        assert.ok(listY - (barBox.y + barBox.height) < 16, 'Search follows the section bar');
+        await section.click();
+        await page.locator('#sessions-view-menu').getByRole('menuitem', {name: 'Usage',exact: true}).waitFor();
+        await page.keyboard.press('Escape');
+      }
       await page.goto(detailRoute);
       await page.locator('#session-input').waitFor();
+      if (isSplit) {
+        const navBox = await nav.boundingBox();
+        assert.ok(Math.abs(navBox.height - listNav.height) < 1);
+        assert.ok(Math.abs(await splitTop() - listY) < 1, 'Opening the reader keeps the split in place');
+      }
       await page.evaluate(right => {
         document.documentElement.style.setProperty('--safe-right', right + 'px');
         document.documentElement.style.setProperty('--safe-bottom', '34px');
