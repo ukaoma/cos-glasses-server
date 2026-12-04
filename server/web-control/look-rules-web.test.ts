@@ -316,3 +316,33 @@ describe('slide 22 follow-up: the on knob in dark is the dark ink, through one v
     }
   })
 })
+
+// Review follow-up (Codex's rendered check at 951x539): the Jump to latest people see is not .cc-latest (hidden there)
+// but the bar's: .nav-chat-actions .nav-btn on the open Duo with touch, and .topbar-latest ("Latest") on the phone and
+// folded Duo. Slide 20's rule holds for them too: ink words in a bordered button, the same look as the others.
+describe('slide 20 follow-up: the visible Jump to latest buttons in the bars', () => {
+  it('.nav-chat-actions .nav-btn (open Duo, touch): ink words, weight 500, on the bar\'s bordered .nav-btn; its 52 px box stays', () => {
+    const media = '(min-width: 860px) and (any-pointer: coarse)'
+    const d = decls('panes/cos-chat.css', '.nav-chat-actions .nav-btn', media)
+    expect(d.color).toBe('var(--ink)')
+    expect(d['font-weight']).toBe('500')
+    expect(d.height).toBe('var(--chat-nav-hit)')
+    const base = decls('control.css', '.nav-btn', '(min-width: 600px)')
+    bordered(base)
+    expect(base.color).toBe('var(--ink)')
+    const orange = ALL().flatMap(r => r.selectors.filter(s => /\.nav-chat-actions \.nav-btn$/.test(s) && ORANGE.test(r.decl.color || '')).map(s => r.file + ' @ ' + r.media + ': ' + s))
+    expect(orange).toEqual([])
+  })
+  it('.topbar-latest (phone and folded Duo): a bordered button with ink words; 44 px, and the chat nav hit on touch', () => {
+    const d = parse('panes/cos-chat.css').find(r => r.media === '@media (max-width: 599px)' && r.selectors.length === 1 && r.selectors[0] === '.topbar-latest')!.decl
+    bordered(d)
+    expect(d.color).toBe('var(--ink)')
+    expect(d['font-weight']).toBe('500')
+    expect(d['min-height']).toBe('44px')
+    expect(d['min-width']).toBe('44px')
+    const touch = parse('panes/cos-chat.css').find(r => r.media === '@media (max-width: 599px) and (any-pointer: coarse)' && r.selectors.includes('.topbar-latest'))!
+    expect(touch.decl).toMatchObject({ 'min-width': 'var(--chat-nav-hit)', 'min-height': 'var(--chat-nav-hit)' })
+    const orange = ALL().flatMap(r => r.selectors.filter(s => /\.topbar-latest$/.test(s) && ORANGE.test(r.decl.color || '')).map(s => r.file + ' @ ' + r.media + ': ' + s))
+    expect(orange).toEqual([])
+  })
+})
