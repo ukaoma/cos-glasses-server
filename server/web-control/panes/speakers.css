@@ -260,7 +260,9 @@
   #pane-speakers .sp-controls > .cx-switch { flex-wrap: nowrap; gap: 12px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   #pane-speakers .sp-controls > .cx-switch::-webkit-scrollbar { display: none; }
   #pane-speakers .sp-controls > .cx-switch .cx-switch-label { display: none; }
-  #pane-speakers .sp-controls > .cx-switch button { font-size: 14px; white-space: nowrap; flex: none; }
+  /* Anand slide 8 (2026-12-04): one tab style on the phone and folded Duo, 32 px with 15 px words (control.css), as Work
+     and Messages; the 14 px words here made Speakers' tabs 31 px. */
+  #pane-speakers .sp-controls > .cx-switch button { white-space: nowrap; flex: none; }
   .sp-rtitle { flex-basis: 100%; }
   #pane-speakers .sp-rtitle .sp-mono { font-size: 10.5px; }
 }
@@ -268,7 +270,7 @@
 .sp-parts { margin: 0 0 12px; }
 
 /* F1 Set D (2026-11-14): under 600 px the tab strip scrolls sideways, and a scroller clips its children top and bottom
-   too, so the words' 44 px hit layer (app.css) was cut to their 31 px box. Room inside the strip, taken back outside:
+   too, so the words' 44 px hit layer (app.css) was cut to their 32 px box. Room inside the strip, taken back outside:
    the row keeps its height. */
 @media (max-width: 599px) and (any-pointer: coarse) {
   #pane-speakers .sp-controls > .cx-switch { padding-block: 7px; margin-block: -7px; }

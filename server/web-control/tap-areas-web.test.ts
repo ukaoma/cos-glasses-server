@@ -149,6 +149,6 @@ describe('Set D: the Speakers tab strip does not clip its words\' hit layers', (
     const pad = d.match(/padding-block:\s*(\d+)px/), mar = d.match(/margin-block:\s*-(\d+)px/)
     expect(pad && mar).toBeTruthy()
     expect(mar![1]).toBe(pad![1])
-    expect(31 + 2 * Number(pad![1])).toBeGreaterThanOrEqual(44)   // the 31 px words' layer fits inside the strip
+    expect(32 + 2 * Number(pad![1])).toBeGreaterThanOrEqual(44)   // the 32 px words' layer fits inside the strip (Anand slide 8: 31 to 32 px)
   })
 })
