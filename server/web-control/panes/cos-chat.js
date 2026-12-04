@@ -443,15 +443,26 @@
   // the field's own font and width, again when the width changes and once the fonts are in.
   var FIT = { ctx: null };
   function hintFits(field, text) {
+    var room = 0, size = 0;
     try {
       var cs = window.getComputedStyle(field);
-      var room = field.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      room = field.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      size = parseFloat(cs.fontSize) || 0;
       if (!(room > 0)) return null;   // not laid out yet (a hidden pane): decided when it is
       var c = FIT.ctx || (FIT.ctx = document.createElement('canvas').getContext('2d'));
-      if (!c) return null;
+      if (!c) { crumbOnce('hint-fit-fail', { why: 1, room: room, size: size }); return null; }
       c.font = [cs.fontStyle, cs.fontWeight, cs.fontSize, cs.fontFamily].join(' ');
       return c.measureText(text).width + 2 <= room;
-    } catch (_e) { return null; }
+    } catch (_e) { crumbOnce('hint-fit-fail', { why: 2, room: room, size: size }); return null; }
+  }
+  // QA review 11: a failure here leaves no trace on the screen (the long hint stays in a short field, or a clip tap opens
+  // nothing), so each kind reports once a page load on the app's layout channel (W.layoutCrumb, POST /api/diag/client):
+  // a fixed label and numbers only, never his words.
+  var CRUMBED = {};
+  function crumbOnce(what, nums) {
+    if (CRUMBED[what] || !W.layoutCrumb) return;
+    CRUMBED[what] = true;
+    try { W.layoutCrumb(what, nums); } catch (_e) { /* a report never stops the page */ }
   }
   // The forms step down, whole, short, shortest (at his 0.85 Safari zoom the field's words are 18.8 px, and the short form
   // needs 191 px of 172): the first that fits is the one shown, measured, never cut. Then an empty box takes its height
@@ -1712,14 +1723,14 @@
   }
   function clipPlace() {
     var o = CLIP.open; if (!o) return;
-    if (!o.btn.isConnected || !o.btn.getClientRects().length) { clipClose(false); return; }
+    if (!o.btn.isConnected || !o.btn.getClientRects().length) { clipClose(false); return 2; }
     // The visible box is the visual viewport where there is one (Codex, WebKit: with the keyboard up it ended at 549 px
     // while the window said 760, and the menu was placed under the keyboard), else the window.
     var vv = window.visualViewport, r = o.btn.getBoundingClientRect(), m = o.menu;
     var vt = vv && vv.height > 0 ? vv.offsetTop || 0 : 0, vl = vv && vv.width > 0 ? vv.offsetLeft || 0 : 0;
     var vh = vv && vv.height > 0 ? vv.height : window.innerHeight || 0, vw = vv && vv.width > 0 ? vv.width : window.innerWidth || 0;
     // The clip wholly out of sight (under the keyboard, panned away): the menu closes rather than float without it.
-    if (r.bottom <= vt || r.top >= vt + vh || r.right <= vl || r.left >= vl + vw) { clipClose(false); return; }
+    if (r.bottom <= vt || r.top >= vt + vh || r.right <= vl || r.left >= vl + vw) { clipClose(false); return 3; }
     m.style.left = '0px'; m.style.top = '0px';
     // Where 0,0 lands (a transformed sheet moves a fixed box), then the box's own size. The whole menu stays in sight:
     // above the clip, else below it, else as low as the visible box allows.
@@ -1732,7 +1743,8 @@
     var wrap = btn.closest('.cc-clip'), menu = wrap && wrap.querySelector('[data-clip-menu]');
     var same = !!(CLIP.open && CLIP.open.menu === menu);
     clipClose(false);
-    if (!menu || same) return false;
+    if (!menu) { crumbOnce('clip-menu-fail', { why: 1 }); return false; }
+    if (same) return false;
     var live = Array.prototype.some.call(menu.querySelectorAll('input[type="file"]'), function (i) { return !i.disabled; });
     if (!live) return false;
     menu.hidden = false; btn.setAttribute('aria-expanded', 'true');
@@ -1741,7 +1753,13 @@
     // the visual viewport moves (no window resize): the menu follows it while open, and lets go when it closes.
     var vv = window.visualViewport;
     if (vv && vv.addEventListener) { vv.addEventListener('resize', clipPlace); vv.addEventListener('scroll', clipPlace); CLIP.open.vv = vv; }
-    clipPlace();
+    // The tap should have opened it: a clip with no box, or out of sight, is a failure worth one report.
+    var lost = clipPlace();
+    if (lost) {
+      var b = btn.getBoundingClientRect ? btn.getBoundingClientRect() : {};
+      crumbOnce('clip-menu-fail', { why: lost, bw: b.width || 0, bh: b.height || 0, bt: b.top || 0 });
+      return false;
+    }
     return true;
   }
   document.addEventListener('click', function (e) {

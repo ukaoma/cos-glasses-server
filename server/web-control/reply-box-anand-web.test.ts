@@ -842,3 +842,41 @@ describe('QA review 9: each Ask | Drop word takes at least 44 by 44 px of tap, a
     expect(askLayer[1], 'no overlap').toBeLessThanOrEqual(dropLayer[0])
   })
 })
+
+describe('QA review 11: a failure that leaves nothing on screen reports once, numbers only', () => {
+  const vvOf = (offsetTop: number, height: number) => ({ offsetTop, offsetLeft: 0, height, width: 390, addEventListener() {}, removeEventListener() {} })
+  it('a clip tap that should open the menu and cannot (out of sight, no box, no menu): one clip-menu-fail a page load', () => {
+    const a = loadChat(true, { vv: vvOf(0, 549) }), crumbs: Array<[string, Record<string, unknown>]> = []
+    ;(a.W as any).layoutCrumb = (what: string, nums: Record<string, unknown>) => { crumbs.push([what, nums]); return true }
+    const d = clipDom({ top: 750 })
+    a.fire('click', { target: d.btn, detail: 1 })
+    a.fire('click', { target: d.btn, detail: 1 })
+    expect(crumbs).toEqual([['clip-menu-fail', { why: 3, bw: 0, bh: 0, bt: 750 }]])
+    for (const v of Object.values(crumbs[0]![1])) expect(typeof v, 'numbers only').toBe('number')
+    // A full clip opening nothing is on purpose (dimmed), not a failure.
+    const b = loadChat(true), more: string[] = []
+    ;(b.W as any).layoutCrumb = (what: string) => { more.push(what); return true }
+    b.fire('click', { target: clipDom({ disabled: true }).btn, detail: 1 })
+    expect(more).toEqual([])
+    // No menu under the clip at all.
+    const c = loadChat(true), none: Array<[string, unknown]> = []
+    ;(c.W as any).layoutCrumb = (what: string, nums: unknown) => { none.push([what, nums]); return true }
+    const bare: any = { closest: (s: string) => (s === '[data-clip-open]' ? bare : s === '.cc-clip' ? { querySelector: () => null } : null), setAttribute() {} }
+    c.fire('click', { target: bare, detail: 1 }); c.fire('click', { target: bare, detail: 1 })
+    expect(none).toEqual([['clip-menu-fail', { why: 1 }]])
+  })
+  it('the hint cannot be measured on a shown field: one hint-fit-fail a page load; a hidden pane is not a failure', () => {
+    const style = { paddingLeft: '8px', paddingRight: '8px', fontSize: '16px' }
+    const a = loadChat(true, { style }), crumbs: Array<[string, Record<string, unknown>]> = []
+    ;(a.W as any).layoutCrumb = (what: string, nums: Record<string, unknown>) => { crumbs.push([what, nums]); return true }
+    const attrs: Record<string, string> = { placeholder: 'Ask COS or drop a thought', 'data-hints': 'Ask COS or drop a thought|Ask or drop a thought|Ask or drop' }
+    const f = { clientWidth: 0, value: '', focus() {}, getAttribute: (k: string) => attrs[k] ?? null, setAttribute: (k: string, v: string) => { attrs[k] = v } }
+    a.inputs['cos-input'] = f
+    a.chat._fitHint()
+    expect(crumbs, 'hidden: nothing to report').toEqual([])
+    f.clientWidth = 196
+    a.chat._fitHint(); a.chat._fitHint()
+    expect(crumbs).toEqual([['hint-fit-fail', { why: 2, room: 180, size: 16 }]])
+    expect(attrs.placeholder, 'the hint is left as it was').toBe('Ask COS or drop a thought')
+  })
+})
