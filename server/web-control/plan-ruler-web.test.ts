@@ -184,6 +184,9 @@ describe('Compare plans on Control Web', () => {
     t.answer(Promise.reject(new Error('503')) as any); await done.catch(() => {}); await flush()
     expect(t.el().innerHTML).toContain('Plan use could not be read. Refresh to try again.')
     expect(t.el().innerHTML).not.toMatch(/\d+%/)
+    // Round three: the saved error is a marker (rwLater); what is drawn never carries it.
+    expect(t.p._state.error).toContain('\u0001')
+    expect(t.el().innerHTML).not.toMatch(/[\u0000-\u0008\u000e-\u001f]/)
   })
   it('keeps the selected provider and last reading after transport failure, and restores its forecast on retry', async () => {
     const t = load({ 'cos.usage.planOpen': '1' }, () => Date.parse(PANE.now))

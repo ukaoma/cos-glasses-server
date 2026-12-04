@@ -111,6 +111,31 @@ describe('round two: a Refresh instruction saved into state is put in words when
   })
 })
 
+describe('round three: no marker leaves a render function (the three panes’ error states, rendered)', () => {
+  it('Settings’ phone pings: a saved marker is drawn in words, on a desk and on a phone, with no control character', () => {
+    const src = read('panes/settings.js')
+    const helpers = ['  function rw(', '  function rwLater(', '  function rwNow('].map(m => { const i = src.indexOf(m); return src.slice(i, src.indexOf('\n', i)) }).join('\n')
+    const body = slice(src, '  function pushBody() {', '\n  }\n') + '\n  }\n'
+    for (const [W, words] of [[{}, 'Refresh to check and finish turning off this phone'], [{ refreshHintWords: (r: string) => 'Pull down ' + r }, 'Pull down to check and finish turning off this phone']] as const) {
+      const run = new Function('W', 'PUSH', 'pushOn', 'pushLoad', 'pushProblem', 'group', 'row', 'value', 'esc', helpers + '\n' + body + '\nreturn pushBody();')
+      const PUSH: any = { known: true, current: null, productionAllowed: true, key: null, busy: false, devices: [], error: '' }
+      PUSH.error = 'Delivery has stopped if the device was removed. ' + new Function('W', helpers + '\nreturn rwLater;')(W)('to check and finish turning off this phone') + '.'
+      const html = run(W, PUSH, () => true, () => {}, () => '', (t: string, _b: string, r: string) => t + '|' + r, (n: string, d: string, c: string) => n + '|' + d + '|' + (c || ''), (v: string) => v, (s: unknown) => String(s))
+      expect(html).toContain('Delivery has stopped if the device was removed. ' + words + '.')
+      expect(html).not.toMatch(/[\u0000-\u0008\u000e-\u001f]/)
+    }
+  })
+  it('every place a marker is saved is read through rwNow before it is drawn (work.js, settings.js, plan-ruler.js)', () => {
+    // The fields that hold one, and each read of them that draws (esc(...) into HTML): all through rwNow.
+    for (const [f, field] of [['panes/work.js', 'pollStopped'], ['panes/work.js', 'boardError'], ['panes/settings.js', 'PUSH.error'], ['panes/plan-ruler.js', 'S.error']] as const) {
+      const src = read(f)
+      const draws = src.split('\n').filter(l => new RegExp('esc\\([^)]*\\b' + field.replace('.', '\\.') + '\\b').test(l))
+      expect(draws.length, f + ' ' + field).toBeGreaterThan(0)
+      for (const l of draws) expect(l, f + ': ' + l.trim().slice(0, 90)).toMatch(new RegExp('rwNow\\([a-zA-Z.]*' + field.split('.').pop() + '\\)'))
+    }
+  })
+})
+
 describe('Today’s one-time cue: “Pull down to refresh”, until the first pull on this device', () => {
   it('shows where the page is pulled and nothing has been pulled yet; never on a desk', () => {
     const a = app(true); a.cueSync(); expect(a.cue.hidden).toBe(false)

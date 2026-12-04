@@ -139,10 +139,12 @@ describe('from 600 px the bar no longer names the page (slide 15)', () => {
     for (const args of [['k'], ['k', 'graph']]) expect(paint('memories', args), args.join('/')).toBe(false)
     for (const args of [['k', 'sources'], ['k', 'setup']]) expect(due({ pane: 'memories', args }), args.join('/')).toBe(false)
     for (const pane of ['meetings', 'threads', 'settings', 'sessions']) expect(paint(pane), pane).toBe(true)
-    const chatOn = { known: () => true, on: () => true }, chatOff = { known: () => true, on: () => false }
+    const chatOn = { known: () => true, on: () => true }, chatOff = { known: () => true, on: () => false }, chatUnknown = { known: () => false, on: () => false }
     expect(due({ pane: 'messages', args: [] }, true, chatOn)).toBe(true)    // a wide touch screen: the list beside its chat
-    expect(due({ pane: 'messages', args: [] }, true, chatOff)).toBe(false)  // no COS chat: nothing for the bar
-    expect(due({ pane: 'messages', args: [] }, true, null)).toBe(false)
+    expect(due({ pane: 'messages', args: [] }, true, chatOff)).toBe(false)  // a chat known to be off: nothing for the bar
+    // Round three: before /api/health answers the chat is unknown; the bar is there from first paint (no drop when it answers).
+    expect(due({ pane: 'messages', args: [] }, true, chatUnknown)).toBe(true)
+    expect(due({ pane: 'messages', args: [] }, true, null)).toBe(false)     // no chat script at all
     expect(paint('messages', [], false, true, chatOff)).toBe(true)
     expect(due({ pane: 'messages', args: [] }, false, chatOn)).toBe(false)
     expect(due({ pane: 'messages', args: ['cos'] })).toBe(true)

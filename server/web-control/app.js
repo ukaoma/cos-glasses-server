@@ -1027,10 +1027,11 @@
     r = r || parseRoute();
     var key = railPaneKey(r), acts = key ? RAIL_TABLE[key].acts : [];
     for (var i = 0; i < acts.length; i++) if (acts[i].bar && (!acts[i].due || acts[i].due(r))) return true;
-    // Messages' list: only beside a COS chat (round two: no chat, no Jump to latest or Full screen, no bar).
+    // Messages' list: beside a COS chat. Round three: until /api/health answers the chat is not known yet, and it keeps
+    // the bar (no 26 to 40 px drop on his open Duo when it answers); only a chat known to be off loses it.
     var chat = typeof window !== 'undefined' && window.COSWeb ? window.COSWeb.cosChat : null;
     return r.pane === 'messages' && !r.args.length && typeof openChatFits === 'function' && openChatFits() &&
-      !!(chat && chat.known && chat.known() && chat.on && chat.on());
+      !!(chat && (!(chat.known && chat.known()) || (chat.on && chat.on())));
   }
   function railPaneButton(cls, words, key) {
     return function (a, i) {
@@ -12834,7 +12835,9 @@
       var cs = null; try { cs = window.getComputedStyle(el); } catch (_e) { cs = null; }
       var ox = cs ? String(cs.overflowX || '') : '', oy = cs ? String(cs.overflowY || '') : '';
       if (ox !== 'auto' && ox !== 'scroll') continue;
-      if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight - el.clientHeight > 1) continue;   // it scrolls up and down
+      // It scrolls up and down: the same 16 px as sideways (round three: Speakers' strip has 7 px of vertical overflow from
+      // its tabs' 46 px tap layer, and must still count as a strip).
+      if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight - el.clientHeight >= 16) continue;
       return true;
     }
     return false;
