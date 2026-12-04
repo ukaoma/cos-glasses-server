@@ -437,8 +437,9 @@
   // a version when the command line answered; 'available' when it answered without one; "unresolved (<why>)" when it is
   // not on this Mac (not_found), a path set for it does not run (env_override_unusable) or the server does not know it
   // (unknown_provider); 'error' when it did not answer. Cursor adds "<version> (models unresolved)". Ollama sends its
-  // model when it is ready (features.ollama), else why not. An AI is set up in COS Control on the Mac (Your AI apps,
-  // under AI and accounts); this page has no way to do that, so the line names the place and draws no button.
+  // model when it is ready (features.ollama), else why not; its row shows only when it is ready, or set up and failing.
+  // An AI is set up in COS Control on the Mac (Your AI apps, under AI and accounts); this page has no way to do that, so
+  // the line names the place and draws no button.
   var AI_SET_UP = 'Set it up in COS Control on your Mac, under AI and accounts.';
   var AI_RESTART = 'then restart COS from the COS Control menu.';
   var AIS = [{ key: 'claude', name: 'Claude Code' }, { key: 'codex', name: 'Codex' }, { key: 'cursor', name: 'Cursor', cli: 'Cursor Agent' }, { key: 'ollama', name: 'Ollama' }];
@@ -449,12 +450,13 @@
     var s = raw.trim(), n = ai.cli || ai.name, why = /^unresolved \(([a-z_]+)\)$/.exec(s);
     if (ai.key === 'ollama') {
       if (ready === true || (ready == null && /^[\w.-]+:[\w.-]+$/.test(s))) return { value: s === 'available' ? 'Ready' : s.length <= 40 ? s : 'Ready' };
-      if (s === 'unprobed') return { line: 'COS has not checked Ollama yet. Refresh in a minute.' };
+      // Ollama is optional and most people have none: not checked yet, or not there, is no row at all (lead, 2026-12-04).
+      if (s === 'unprobed') return null;
       if (s === 'no models pulled') return { line: 'Ollama is running with no model. Download one in the Ollama app on your Mac.' };
       if (/^ollama \/api\/tags HTTP \d+$/.test(s)) return { line: 'Ollama answered with an error. Restart the Ollama app on your Mac.' };
       if (s === 'ollama probe timed out') return { line: 'Ollama did not answer in time. Restart the Ollama app on your Mac.' };
       if (/^COS_OLLAMA_HOST\b/.test(s)) return { line: 'The Ollama address set for COS on your Mac is not allowed: it has to be this Mac. Fix it, ' + AI_RESTART };
-      return { line: 'Optional. Ollama is not running on this Mac. Open the Ollama app to use it.' };
+      return null;
     }
     if (why && why[1] === 'not_found') return { line: n + ' isn’t installed on this Mac. ' + AI_SET_UP };
     if (why && why[1] === 'env_override_unusable') return { line: 'The ' + n + ' path set for COS on your Mac does not run. Fix or remove it, ' + AI_RESTART };

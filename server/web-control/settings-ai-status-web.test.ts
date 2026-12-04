@@ -69,18 +69,18 @@ describe('slide 9: every AI says what is wrong and what to do, once', () => {
     expect(await one('available (models unresolved)')).toEqual({ line: 'Cursor Agent is installed, but COS could not read its models. Sign in to Cursor in COS Control on your Mac, under AI and accounts.', value: '' })
     expect(await one('error')).toEqual({ line: 'COS could not find or start Cursor Agent on this Mac. ' + SET_UP, value: '' })
   })
-  it('every state Ollama can send (it is optional, and says so when it is not running)', async () => {
+  it('every state Ollama can send (it is optional: not there or not checked yet is no row at all)', async () => {
     const one = async (raw: string, ready?: boolean) => (await settingsWith({ ollama: raw, ...(ready === undefined ? {} : { features: { ollama: ready } }) })).rowOf('Ollama')
     expect(await one('qwen3:8b', true)).toEqual({ line: '', value: 'qwen3:8b' })
     expect(await one('available', true)).toEqual({ line: '', value: 'Ready' })
     expect(await one('qwen3:8b'), 'an older server without features: a model name reads as ready').toEqual({ line: '', value: 'qwen3:8b' })
-    expect(await one('unprobed', false)).toEqual({ line: 'COS has not checked Ollama yet. Refresh in a minute.', value: '' })
+    expect(await one('unprobed', false), 'not checked yet: no row').toBe(null)
     expect(await one('no models pulled', false)).toEqual({ line: 'Ollama is running with no model. Download one in the Ollama app on your Mac.', value: '' })
     expect(await one('ollama /api/tags HTTP 500', false)).toEqual({ line: 'Ollama answered with an error. Restart the Ollama app on your Mac.', value: '' })
     expect(await one('ollama probe timed out', false)).toEqual({ line: 'Ollama did not answer in time. Restart the Ollama app on your Mac.', value: '' })
     expect(await one('COS_OLLAMA_HOST must be loopback (127.0.0.1, localhost, ::1)', false)).toEqual({ line: 'The Ollama address set for COS on your Mac is not allowed: it has to be this Mac. Fix it, then restart COS from the COS Control menu.', value: '' })
     for (const raw of ['fetch failed', 'connect ECONNREFUSED 127.0.0.1:11434', 'ollama unreachable', 'unavailable', 'error']) {
-      expect(await one(raw, false), raw).toEqual({ line: 'Optional. Ollama is not running on this Mac. Open the Ollama app to use it.', value: '' })
+      expect(await one(raw, false), raw + ': not there, no row').toBe(null)
     }
   })
   it('no AI row for a provider the server did not report, and never a raw status, whatever it sends', async () => {
