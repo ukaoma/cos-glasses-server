@@ -11,6 +11,8 @@
  *    cut off at the top, and the model and effort as one line under the box (slide 5), so no sheet.
  *  - the lead's 382 px check (Codex, Comet 382x557 with the side rail): the field was 196 px, the hint did not fit and
  *    the line wrapped to two rows. Now the hint is the short form where the whole one does not fit, and the line is one row.
+ *  - the lead's regression check: a numbered Reply lost Model and Effort with slide 5. It has them on its line again, and
+ *    the model and the effort chosen there reach the request, from the COS thread and from a Reply.
  *  - slide 23 (the Ask box only): the Today Ask box is 44 px tall with an 8 px corner (was 52 and 14). Every other
  *    corner and button height is lane W-B's.
  * The chat runs for real against a small fake DOM (vm), and the clip's menu runs through its own document listeners.
@@ -81,7 +83,7 @@ function loadChat(coarse: boolean, o: { dropIt?: boolean; dom?: Record<string, a
   const chat = W.cosChat as any
   chat._state.caps = { dropIt: o.dropIt ?? true, jobs: true, steer: false }
   const fire = (type: string, e: any) => (listeners[type] || []).forEach(fn => fn(e))
-  return { chat, kit: chat.attach, fire, document, posts, inputs, scrolls }
+  return { chat, kit: chat.attach, fire, document, posts, inputs, scrolls, W }
 }
 const flush = () => new Promise(r => setTimeout(r, 0))
 /** A tap on an element the chat reads by its attributes (messages.js hands each [data-cos] tap to onClick). */
@@ -228,11 +230,12 @@ describe('slide 4: Ask | Drop in words, on a line under the box', () => {
     expect(form, 'no Drop inside the box, by word or by icon').not.toMatch(/data-cos="drop"|cmp-i-drop|Drop it instead/)
     expect(line, 'the words are on screen, not only for screen readers').not.toContain('sr-only')
   })
-  it('no Drop on this Mac (Ask only), no switch; a message reader\'s Reply box has no line at all', () => {
+  it('no Drop on this Mac (Ask only), no switch; a numbered Reply\'s line has Model and Effort and never Ask | Drop', () => {
     const { chat } = loadChat(true, { dropIt: false })
     expect(chatParts(chat._chatSkeleton()).line).not.toContain('data-cos="send-as"')
     expect(CHAT.slice(CHAT.indexOf('  function replyHtml(key, turn) {'), CHAT.indexOf('  function replyFeedHtml(key) {'))).toContain("composerHtml(k, { drop: false")
-    expect(CHAT).toContain("'</form>' + (k === CHAT ? lineHtml(drop) : '');")
+    // The lead's regression check: a Reply keeps Model and Effort (base drew them in its foot); Ask | Drop is the thread's.
+    expect(CHAT).toContain("'</form>' + lineHtml(k === CHAT && drop);")
   })
   it('Drop chosen: the round button and Return drop; Option-Return always drops; Ask chosen again, Return asks', async () => {
     const pressed: Record<string, string> = {}
@@ -434,16 +437,17 @@ describe('the lead\'s 382 px check: the hint shows whole and the line under the 
   // and 50 px more with the side rail): Comet 382x557 196 px (rail), 390x450 204 (rail), Home Screen 449x797 313.
   // 390x844 has no rail (254); the folded Duo 450x640 has it (264).
   const SIZES: Array<[string, number]> = [['382 rail', 196], ['390 rail', 204], ['390', 254], ['449', 313], ['450 rail', 264]]
+  const FORMS = ['Ask COS or drop a thought', 'Ask or drop a thought', 'Ask or drop']
   const field = (width: number, placeholder: string) => {
-    const attrs: Record<string, string> = { placeholder, 'data-hint-long': 'Ask COS or drop a thought', 'data-hint-short': 'Ask or drop a thought' }
+    const attrs: Record<string, string> = { placeholder, 'data-hints': FORMS.join('|') }
     return { clientWidth: width, value: '', focus() {}, getAttribute: (k: string) => attrs[k] ?? null, setAttribute: (k: string, v: string) => { attrs[k] = v }, attrs }
   }
   const canvas = { font: '', measureText: (t: string) => ({ width: textWidth(t, Number(/(\d+(?:\.\d+)?)px/.exec(canvas.font)![1])) }) }
   const style = { paddingLeft: '8px', paddingRight: '8px', fontStyle: 'normal', fontWeight: '400', fontSize: '16px', fontFamily: "'DM Sans', sans-serif" }
-  it('the box carries both forms of the hint; the short one is "Ask or drop a thought"', () => {
+  it('the box carries its hint\'s forms, whole to shortest: "Ask COS or drop a thought", "Ask or drop a thought", "Ask or drop"', () => {
     const { chat } = loadChat(true)
-    expect(chat._chatSkeleton()).toContain('placeholder="Ask COS or drop a thought" aria-label="Message to COS" data-hint-long="Ask COS or drop a thought" data-hint-short="Ask or drop a thought">')
-    expect(loadChat(true, { dropIt: false }).chat._chatSkeleton(), 'Ask only: one short hint, nothing to swap').not.toContain('data-hint-short')
+    expect(chat._chatSkeleton()).toContain('placeholder="Ask COS or drop a thought" aria-label="Message to COS" data-hints="Ask COS or drop a thought|Ask or drop a thought|Ask or drop">')
+    expect(loadChat(true, { dropIt: false }).chat._chatSkeleton(), 'Ask only: one short hint, nothing to swap').not.toContain('data-hints')
   })
   for (const [name, width] of SIZES) {
     it('at ' + name + ' (field ' + width + ' px) the hint the box shows fits on one line in it', () => {
@@ -454,6 +458,7 @@ describe('the lead\'s 382 px check: the hint shows whole and the line under the 
       const shown = f.attrs.placeholder!, room = width - 16
       expect(textWidth(shown, 16) + 2, shown + ' in ' + room + ' px').toBeLessThanOrEqual(room)
       // The whole hint wherever it fits: only the two rail sizes need the short form.
+      expect(shown).toBe(FORMS.find(t => textWidth(t, 16) + 2 <= room))
       expect(shown).toBe(width - 16 >= textWidth('Ask COS or drop a thought', 16) + 2 ? 'Ask COS or drop a thought' : 'Ask or drop a thought')
     })
   }
@@ -467,6 +472,43 @@ describe('the lead\'s 382 px check: the hint shows whole and the line under the 
     expect(f.attrs.placeholder).toBe('Ask COS or drop a thought')
     f.clientWidth = 0; a.chat._fitHint()
     expect(f.attrs.placeholder, 'a hidden pane decides nothing').toBe('Ask COS or drop a thought')
+  })
+  it('at his 0.85 Safari zoom (18.8 px words, 172 px of room) the short form is too long, so the box steps down to "Ask or drop"', () => {
+    const zoom = { ...style, fontSize: '18.8px' }
+    const a = loadChat(true, { style: zoom, canvas })
+    const f = field(188, 'Ask COS or drop a thought')
+    a.inputs['cos-input'] = f
+    a.chat._fitHint()
+    expect(Math.round(textWidth('Ask or drop a thought', 18.8)), 'the short form at 18.8 px').toBe(193)
+    expect(f.attrs.placeholder).toBe('Ask or drop')
+    expect(textWidth('Ask or drop', 18.8) + 2, 'measured, never cut').toBeLessThanOrEqual(172)
+    // Wider at the same zoom, the box climbs back up to the first form that fits.
+    f.clientWidth = 248; a.chat._fitHint()
+    expect(f.attrs.placeholder).toBe('Ask or drop a thought')
+    f.clientWidth = 300; a.chat._fitHint()
+    expect(f.attrs.placeholder).toBe('Ask COS or drop a thought')
+    expect(APP, 'a new field size (the zoom) fits the hint again').toContain("var cc = window.COSWeb && window.COSWeb.cosChat; if (cc && cc.fitHint) cc.fitHint();")
+    expect(CHAT).toContain('fitHint: fitHint,')
+  })
+  it('an empty box takes its height again with the hint it shows: 44 px with the clip and send, not the 56 px of a two-line hint', () => {
+    // autoGrow as the browser does it for an empty box: one line of the hint is 44 px, two lines 56.
+    const grown: string[] = []
+    const a = loadChat(true, { style, canvas })
+    const f: any = field(196, 'Ask COS or drop a thought')
+    const room = 196 - 16
+    const grow = (el: any) => { grown.push(el.attrs.placeholder); el.height = textWidth(el.attrs.placeholder, 16) + 2 <= room ? 44 : 56 }
+    ;(a as any).W.autoGrow = grow
+    f.height = 56   // as hydrate left it, measured with the whole hint on two lines
+    a.inputs['cos-input'] = f
+    a.chat._fitHint()
+    expect([f.attrs.placeholder, f.height], 'the short hint, one line, 44 px').toEqual(['Ask or drop a thought', 44])
+    expect(grown).toEqual(['Ask or drop a thought'])
+    // With words in it the box is the words' height: the hint's change does not touch it.
+    const b = loadChat(true, { style, canvas }), g: any = field(196, 'Ask COS or drop a thought')
+    g.value = 'Half a thought'; g.height = 56; (b as any).W.autoGrow = grow
+    b.inputs['cos-input'] = g
+    b.chat._fitHint()
+    expect([g.attrs.placeholder, g.height]).toEqual(['Ask or drop a thought', 56])
   })
   it('the line is one row at 382 px: below 330 px it drops "Claude ", and the widest Claude pair still fits; text keeps its size', () => {
     expect(CMP).toContain('.cc-line { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 44px; padding: 0 4px; container-type: inline-size; }')
@@ -488,5 +530,56 @@ describe('the lead\'s 382 px check: the hint shows whole and the line under the 
       expect(content(dock), dock + ' px dock keeps "Claude "').toBeGreaterThan(330)
       for (const m of ['Claude Opus', 'Claude Fable', 'Claude Sonnet']) expect(row(m, 'Default effort'), dock + ': ' + m).toBeLessThanOrEqual(content(dock))
     }
+  })
+})
+
+describe('the lead\'s regression check: a numbered Reply has Model and Effort, and the choice reaches the request', () => {
+  it('a Reply: the box, then its line with Model and Effort and no Ask | Drop, the two in one dock', () => {
+    const { chat } = loadChat(true)
+    const html = chat.replyHtml('m7', { sessionId: 's1', no: 7 })
+    const dock = html.slice(html.indexOf('<div class="cx-reply-dock">'))
+    expect(dock.startsWith('<div class="cx-reply-dock"><form class="cc-composer cmp-shell cx-reply-form" data-cos-form="reply-m7"'), dock.slice(0, 120)).toBe(true)
+    const line = dock.slice(dock.indexOf('</form>') + 7)
+    expect(line.startsWith('<div class="cc-line" data-cos-line><span class="cc-picks" data-cos-model-slot'), line.slice(0, 120)).toBe(true)
+    expect(line).toContain('data-cos-model aria-label="Model for Ask"')
+    expect(line).toContain('data-cos-effort aria-label="Effort for Ask"')
+    expect(line, 'Ask | Drop is the COS thread\'s alone').not.toContain('data-cos="send-as"')
+    expect(line.endsWith('</div></div>'), 'the line closes inside the dock').toBe(true)
+  })
+  it('the dock sticks where the Reply box stuck, on the bottom and on the keyboard; the box inside it is static', () => {
+    expect(CHAT_CSS).toContain('.cx-reply-dock { position: sticky; bottom: 0; z-index: 5; background: var(--page); }')
+    expect(CHAT_CSS).toContain('.cx-reply-dock > .cx-reply-form { position: static; }')
+    expect(CHAT_CSS).toContain('html.kb-reply .cx-reply-dock { bottom: var(--vv-below, 0px); }')
+    expect(CHAT_CSS).toContain('  html.rd-frame.kb-reply .cx-reply-dock { bottom: 0; }')
+    expect(CHAT_CSS).toContain('  html.messages-reading:is(.short-screen, .focus).kb-reply .cx-reply-dock { bottom: 0; }')
+    expect(APP, 'the reader\'s place anchor skips the dock\'s words too').toContain("n.parentElement.closest('.cx-reply-form, .cx-reply-dock')")
+  })
+  const pick = (attr: string, value: string) => ({ value, hasAttribute: (a: string) => a === attr })
+  it('the COS thread: the model and the effort chosen on the line go out with the Ask', async () => {
+    const a = loadChat(true)
+    a.chat._state.models = [{ value: 'sonnet', label: 'Claude Sonnet', available: true }]
+    a.chat._chatSkeleton()
+    a.chat.onChange({ target: pick('data-cos-model', 'sonnet') })
+    a.chat.onChange({ target: pick('data-cos-effort', 'xhigh') })
+    a.inputs['cos-input'] = { value: 'What is on today?', focus() {} }
+    a.chat.onClick(tapOn({ 'data-cos': 'ask' }))
+    await flush(); await flush()
+    const ask = a.posts.find(p => p.path === '/api/query-jobs')
+    expect(ask, 'an Ask went out').toBeTruthy()
+    expect(ask!.body).toMatchObject({ query: 'What is on today?', model: 'sonnet', effort: 'xhigh' })
+  })
+  it('a numbered Reply: the model and the effort chosen on its line go out with the Reply, in its own conversation', async () => {
+    const a = loadChat(true)
+    a.chat._state.models = [{ value: 'opus', label: 'Claude Opus', available: true }]
+    a.chat.replyHtml('m7', { sessionId: 's1', no: 7 })
+    a.chat.onChange({ target: pick('data-cos-model', 'opus') })
+    a.chat.onChange({ target: pick('data-cos-effort', 'max') })
+    a.inputs['cos-in-reply-m7'] = { value: 'And the follow-up?', focus() {} }
+    const form = { getAttribute: (n: string) => (n === 'data-cos-form' ? 'reply-m7' : null) }
+    a.chat.onClick({ getAttribute: (n: string) => (n === 'data-cos' ? 'ask' : null), closest: (s: string) => (s === '[data-cos-form]' ? form : null), tagName: 'BUTTON' })
+    await flush(); await flush()
+    const reply = a.posts.find(p => p.path === '/api/query-jobs')
+    expect(reply, 'the Reply went out').toBeTruthy()
+    expect(reply!.body).toMatchObject({ query: 'And the follow-up?', model: 'opus', effort: 'max', sessionId: 's1' })
   })
 })

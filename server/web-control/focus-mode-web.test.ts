@@ -168,10 +168,10 @@ function chat(o: { models?: Array<{ value: string; label: string; available: boo
   return { c, document, els }
 }
 describe('Model and Effort: one line under the box (Anand slide 5; the 7.0.53 folded line, now at every size)', () => {
-  it('the line is the chat composer\'s only, after the box, and says what is chosen; no tune icon in the row', () => {
+  it('the line follows the box (the chat\'s and a numbered Reply\'s), and says what is chosen; no tune icon in the row', () => {
     const src = CHAT.slice(CHAT.indexOf('  function composerHtml(k, o) {'), CHAT.indexOf('  function hydrate(k) {'))
     expect(src, 'no tune icon (slide 5)').not.toContain('cc-me')
-    expect(src).toContain("'</form>' + (k === CHAT ? lineHtml(drop) : '');")
+    expect(src).toContain("'</form>' + lineHtml(k === CHAT && drop);")
     expect(src).toContain("'<span class=\"cc-picks\" data-cos-model-slot title=\"' + esc(meLabel()) + '\">' + modelMenuHtml() + '</span>'")
     const line = (o: Parameters<typeof chat>[0]) => {
       const h = chat(o)

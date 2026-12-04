@@ -394,7 +394,7 @@
     return '<form class="cc-composer cmp-shell" data-cos-form="' + esc(k.name) + '" autocomplete="off">' +
       '<div class="cc-chips hidden" data-cos-chips></div>' +
       '<textarea class="field cc-input cmp-field" id="' + esc(k.inputId) + '" rows="1" maxlength="2000" placeholder="' + esc(o.placeholder) + '" aria-label="' + esc(o.label) + '"' +
-        (o.short ? ' data-hint-long="' + esc(o.placeholder) + '" data-hint-short="' + esc(o.short) + '"' : '') + '></textarea>' +
+        (o.hints ? ' data-hints="' + esc([o.placeholder].concat(o.hints).join('|')) + '"' : '') + '></textarea>' +
       // Anand slide 5: only the clip (its menu holds the camera, slide 3) and the one round send stay in the box. Ask |
       // Drop and Model and Effort are the line under it (lineHtml), so the words keep the row; no tune icon and no sheet.
       // There is no mic: iOS's own keyboard dictation is the one Miles uses (Dec 2 call), and a page cannot start it.
@@ -405,7 +405,9 @@
       // The keyboard help, shown with the reply expanded (composer.css).
       '<div class="cc-foot">' + (hint ? '<span class="cc-hint">' + esc(hint) + '</span>' : '') + '</div>' +
       '<p class="cc-note hidden" data-cos-note role="status"></p>' +
-      '</form>' + (k === CHAT ? lineHtml(drop) : '');
+      // The line under the box: the COS thread's Ask | Drop and Model and Effort; a numbered Reply's Model and Effort
+      // (the lead's regression check: base drew them in every Reply's foot). Ask | Drop is the thread's alone.
+      '</form>' + lineHtml(k === CHAT && drop);
   }
   // Anand slide 4 (Miles on the Dec 2 call: Ask versus Drop in words, liked): the chat's line under the box, outside it,
   // so the field keeps the row. Ask | Drop picks what the one round button and Return do; Option-Return still drops.
@@ -443,13 +445,21 @@
       return c.measureText(text).width + 2 <= room;
     } catch (_e) { return null; }
   }
+  // The forms step down, whole, short, shortest (at his 0.85 Safari zoom the field's words are 18.8 px, and the short form
+  // needs 191 px of 172): the first that fits is the one shown, measured, never cut. Then an empty box takes its height
+  // again, so a box measured for a two-line hint (56 px) is back to one line (44 px), centred with the clip and send.
   function fitHint() {
     var f = inputOf(CHAT); if (!f || !f.getAttribute) return;
-    var long = f.getAttribute('data-hint-long'), short = f.getAttribute('data-hint-short');
-    if (!long || !short) return;
-    var fits = hintFits(f, long); if (fits === null) return;
-    var ph = fits ? long : short;
-    if (f.getAttribute('placeholder') !== ph) f.setAttribute('placeholder', ph);
+    var forms = String(f.getAttribute('data-hints') || '').split('|').filter(Boolean);
+    if (forms.length < 2) return;
+    var ph = forms[forms.length - 1];
+    for (var i = 0; i < forms.length; i++) {
+      var fits = hintFits(f, forms[i]); if (fits === null) return;
+      if (fits) { ph = forms[i]; break; }
+    }
+    if (f.getAttribute('placeholder') === ph) return;
+    f.setAttribute('placeholder', ph);
+    if (!f.value && W.autoGrow) W.autoGrow(f);
   }
   if (window.addEventListener) window.addEventListener('resize', fitHint);
   if (document.fonts && document.fonts.ready && document.fonts.ready.then) document.fonts.ready.then(fitHint, function () {});
@@ -476,7 +486,7 @@
       '<div class="cc-feed' + (historyOn() ? ' cc-history' : '') + '" data-cos-feed aria-live="polite"></div>' +
       '<div class="cc-reply-dock"><div class="cc-latest-row"><button type="button" class="link-btn cc-latest" data-cos="latest">Jump to latest</button></div>' +
       // Slide 5: with the clip and send alone in the row the whole hint fits on one line (201 px of 230 at 382 px).
-      composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Ask COS or drop a thought' : 'Ask COS', short: drop ? 'Ask or drop a thought' : '', label: 'Message to COS' }) + '</div>' +
+      composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Ask COS or drop a thought' : 'Ask COS', hints: drop ? ['Ask or drop a thought', 'Ask or drop'] : null, label: 'Message to COS' }) + '</div>' +
       '</section>';
   }
   function mount(host, visible) {
@@ -3275,7 +3285,8 @@
       // 7.0.30 item 2 (Anand: "the reply box stays at the bottom"): the box sits OUTSIDE the section, as a child of the
       // reader's column, so the composer's own sticky rule keeps it at the bottom of the screen while he reads the
       // message above (a sticky box cannot leave its parent, and the section is only at the end of the page).
-      composerHtml(k, { drop: false, placeholder: label, label: label }).replace('class="cc-composer cmp-shell"', 'class="cc-composer cmp-shell cx-reply-form"');
+      // The box and its line stick to the bottom together (cos-chat.css .cx-reply-dock).
+      '<div class="cx-reply-dock">' + composerHtml(k, { drop: false, placeholder: label, label: label }).replace('class="cc-composer cmp-shell"', 'class="cc-composer cmp-shell cx-reply-form"') + '</div>';
   }
   function replyFeedHtml(key) {
     return C.asks.filter(function (a) { return a.replyKey === replyName(key); }).map(function (a) { return askHtml(a, false); }).join('');
@@ -4306,7 +4317,7 @@
   W.cosChat = {
     on: on, dropOn: dropOn, askOn: askOn, known: function () { return !!C.caps; }, ensureCaps: ensureCaps, fromHealth: fromHealth, refreshSummary: refreshSummary,
     pinnedRowHtml: pinnedRowHtml, mount: mount, wide: wide,
-    replyHtml: replyHtml, mountReply: mountReply, askFromSheet: askFromSheet,
+    replyHtml: replyHtml, mountReply: mountReply, askFromSheet: askFromSheet, fitHint: fitHint,
     // Today round 2: "Ask about this" under the Today summary (app.js sendTodayAsk).
     askAbout: askAbout, aboutContextText: aboutContextText,
     holdPlace: holdPlace, latest: latest,

@@ -4470,7 +4470,7 @@
     for (var dy = 2; dy <= 62; dy += 12) {
       for (var i = 0; i < xs.length; i++) {
         var hit = document.caretRangeFromPoint ? document.caretRangeFromPoint(xs[i], top + dy) : null, n = hit && hit.startContainer;
-        if (!n || n.nodeType !== 3 || !cx.contains(n) || n.parentElement.closest('.cx-reply-form')) continue;
+        if (!n || n.nodeType !== 3 || !cx.contains(n) || n.parentElement.closest('.cx-reply-form, .cx-reply-dock')) continue;
         var r = rdPosRect(n, hit.startOffset);
         if (r) return (RD_POS.a = { key: key, node: n, offset: hit.startOffset, dy: r.top - top });
       }
@@ -12418,6 +12418,8 @@
       if (font !== LR.fieldFont) {
         LR.fieldFont = font;
         de.style.setProperty('--composer-field-size', font + 'px');
+        // The Messages hint is fitted to the field's own type: a new size picks its form again (cos-chat.js fitHint).
+        var cc = window.COSWeb && window.COSWeb.cosChat; if (cc && cc.fitHint) cc.fitHint();
       }
     }
     // Written only when they change: a pinch or pan fires this every frame, and each write restyles the page.

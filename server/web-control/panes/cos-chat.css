@@ -291,6 +291,12 @@ html.kb-up .cc-kb .cc-model .field { width: 100%; }
    html.kb-reply; app.js publishes --vv-below, the layout viewport under the visible box) it sits on the keyboard, the
    same way the chat's box does; the home indicator is under the keyboard, so its inset goes. */
 html.kb-reply .cx-reply-form { bottom: var(--vv-below, 0px); padding-bottom: 8px; }
+/* The lead's regression check (Anand slide 5): a numbered Reply has Model and Effort on the line under its box, as the COS
+   thread has. The box and the line stick together (cos-chat.js replyHtml), so the dock is what sits on the bottom or on
+   the keyboard, at the same places the box did; the box inside it is static. */
+.cx-reply-dock { position: sticky; bottom: 0; z-index: 5; background: var(--page); }
+.cx-reply-dock > .cx-reply-form { position: static; }
+html.kb-reply .cx-reply-dock { bottom: var(--vv-below, 0px); }
 /* 7.0.31 hotfix (Miles 17:25, the open Duo): from 600 px the message reader is its own frame (app.js rdFrameSync sets
    html.rd-frame on #/messages/m/<no>). The page is one screen, never taller, as in Sessions (panes/sessions.css): the
    app shell is the visible box and the rail a column of it that scrolls by itself. The workspace under the navigation
@@ -311,6 +317,7 @@ html.kb-reply .cx-reply-form { bottom: var(--vv-below, 0px); padding-bottom: 8px
   html.rd-frame .workspace { flex: 1 1 auto; min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; }
   /* With the keyboard up the frame is already the visible box (--vv-top, --vv-h), so the box stays at the frame's bottom. */
   html.rd-frame.kb-reply .cx-reply-form { bottom: 0; }
+  html.rd-frame.kb-reply .cx-reply-dock { bottom: 0; }
 }
 
 /* ── the Messages badge in the rail and the section menu ─ */
@@ -615,7 +622,8 @@ html.focus .cc-composer.chat-divider-dock[data-chat-size='full'] .cc-me { displa
   html.messages-reading:is(.short-screen, .focus) .topbar { flex: none; position: relative; }
   html.messages-reading:is(.short-screen, .focus) .workspace { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; }
   html.messages-reading:is(.short-screen, .focus) .cc-reply-dock,
-  html.messages-reading:is(.short-screen, .focus).kb-reply .cx-reply-form { bottom: 0; }
+  html.messages-reading:is(.short-screen, .focus).kb-reply .cx-reply-form,
+  html.messages-reading:is(.short-screen, .focus).kb-reply .cx-reply-dock { bottom: 0; }
   html.short-screen.messages-reading .message-rail-actions {
     display: grid; justify-items: center; flex: none; position: sticky; bottom: 0; margin-top: auto;
     z-index: 2; background: var(--rail); gap: 4px;
