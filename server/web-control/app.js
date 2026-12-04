@@ -3572,6 +3572,7 @@
     setBadge('today', m.now.length > 0);
     if (typeof railCountsPaint === 'function') railCountsPaint();
     if (window.COSWeb && window.COSWeb.setStory) window.COSWeb.setStory('today', todayRailLine(m), m.now.length > 0);
+    if (typeof todayHeadPaint === 'function') todayHeadPaint(m);
   }
   // Memories C: the parts of the one Needs you number, in the words the Memories page uses (F1's pane).
   function memoriesWhy(ny) {
@@ -3592,6 +3593,14 @@
     else bits.push('Reading');
     if (TODAY.working.length) bits.push(TODAY.working.length + ' running');
     return bits.join(', ');
+  }
+  // Anand slides 15 and 16: Today's header line is the date, then the rail's own summary once Today has read what it
+  // lists (settled, or something already found). While it is still reading, or the Mac is not answering, the date alone.
+  function todayHeadPaint(m) {
+    var el = $('today-sum'); if (!el) return;
+    var known = !!(m && !TODAY.offline && (m.settled || m.now.length || m.later.length || m.failed.length));
+    var text = known ? todayRailLine(m) : '';
+    if (el.textContent !== text) el.textContent = text;
   }
   function needRowHtml(r, i) {
     // A Work row is dated by when it started waiting (7.0.1), not by the card's newest event.
@@ -4146,7 +4155,7 @@
     var split = $('sessions-split'), usage = $('sessions-usage');
     if (split) split.classList.toggle('hidden', view !== 'sessions');
     if (usage) usage.classList.toggle('hidden', view === 'sessions');
-    hero.classList.toggle('hidden', view === 'sessions');
+    hero.classList.toggle('sx-hero-list', view === 'sessions');   // Anand slides 15 and 16 (panes/sessions.css)
     sxPlaceViewPicker();
     sxFrameSync();
   }

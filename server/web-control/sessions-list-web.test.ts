@@ -351,7 +351,8 @@ describe('the list head: the Sessions menu and one sort menu', () => {
     const paint = slice(APP, '  function paintSessionsHero() {', '\n  }\n')
     expect(paint).toContain('sxPlaceViewPicker();')
     expect(paint).not.toContain('views.innerHTML')
-    expect(APP).toContain("hero.classList.toggle('hidden', view === 'sessions');")
+    // Anand slides 15 and 16: the Sessions list keeps its header band under 600 px (panes/sessions.css sx-hero-list).
+    expect(APP).toContain("hero.classList.toggle('sx-hero-list', view === 'sessions');")
   })
 })
 

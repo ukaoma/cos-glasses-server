@@ -7,13 +7,8 @@
 .mm { min-width: 0; }
 .mm-dot { color: var(--tertiary); }
 .mm-icon-btn { width: 36px; justify-content: center; padding: 0; }
-/* On a phone the top bar already says Memories, and the index ends with Memory settings and Refresh, so the hero steps
-   aside and the health line and index start higher on the closed Duo (Control's page did the same for web phones). */
-.mm-phone-only { display: none; }
-@media (max-width: 599px) {
-  .mm-hero { display: none; }
-  .mm-phone-only { display: block; }
-}
+/* Anand slides 15 and 16: the header (the icon, Memories, one line, Memory settings) shows at every width, as every
+   page's does, so the phone's own foot line with Memory settings and Refresh is gone (panes/memories.js indexHtml). */
 
 /* ── the health line (direction C): a mark, the engine's name, its state; Details opens the reasons ── */
 .mm-hl { margin: 2px 2px 12px; }

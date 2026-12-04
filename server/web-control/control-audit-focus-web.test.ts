@@ -501,7 +501,8 @@ describe('C5: the Messages search box is never replaced while it is on screen', 
     expect(m.gets.some(g => g.startsWith('/api/archive/search?q=apple'))).toBe(true)
     expect(m.$('msg-q'), 'Recent to Archive and the search that landed kept the box').toBe(box)
     expect(m.doc.activeElement).toBe(box)
-    expect(m.pane().textContent).toContain('Message archive')
+    // Anand slides 15 and 16: the header names the place (Messages); the Archive switch says which list is on screen.
+    expect(m.pane().querySelector('[data-msg="view"][data-view="archive"]')!.getAttribute('aria-pressed')).toBe('true')
   })
   it('Clear empties the box and gives it focus, since the Clear button goes with the words', async () => {
     const m = messages(); await m.open([])

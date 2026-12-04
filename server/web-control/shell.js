@@ -266,7 +266,12 @@
     // 7.0.33 A11: the way you came, the phone's trail (app.js trailNow), not where the page lives. Each step goes back
     // that many steps; this page last. With no path (a menu pick, a deep link), this page's name alone.
     var now = W.trailNow ? W.trailNow(r) : { steps: [], here: detail || W.titles[r.pane] || '' };
-    crumbs.innerHTML = (now.steps || []).map(function (s) {
+    // Anand slide 15: with no way you came and no detail, the bar would only name the page its header already names, so
+    // it names nothing; with no Back and no actions either it is not drawn (control.css .nav-name-only).
+    var nameOnly = !(now.steps && now.steps.length) && !detail;
+    bar.classList.toggle('nav-name-only', nameOnly);
+    document.body.classList.toggle('nav-name-only', nameOnly);
+    crumbs.innerHTML = nameOnly ? '' : (now.steps || []).map(function (s) {
       return '<li class="crumb dim"><a href="' + esc(s.hash) + '" data-trail-back="' + s.back + '">' + esc(s.label) + '</a></li>';
     }).join('') + '<li class="crumb current' + (detail ? ' detail' : '') + '" aria-current="page">' + esc(now.here) + '</li>';
     $('nav-back').disabled = onToday;

@@ -1583,7 +1583,8 @@
     var title = view === 'meetings' ? refreshTitle() : 'Refresh';
     var prominent = view === 'meetings' && S.refreshNeeded;
     return '<header class="cx-hero" data-tint="speakers"><span class="cx-glyph">' + icon('speakers') + '</span>' +
-      '<div class="cx-hero-text"><h1 class="cx-title">' + esc(viewOf(view).hero) + '</h1><p class="cx-detail-line">' + esc(heroDetail(view)) + '</p></div>' +
+      // Anand slides 15 and 16: the header names the place; the view's own name stays on its tab.
+      '<div class="cx-hero-text"><h1 class="cx-title">Speakers</h1><p class="cx-detail-line">' + esc(heroDetail(view)) + '</p></div>' +
       '<div class="cx-actions"><button type="button" class="cx-btn ' + (prominent ? 'primary' : 'quiet') + '" data-sp="refresh"' + (loading ? ' disabled' : '') + '>' +
       icon('refresh') + esc(title) + '</button></div></header>';
   }

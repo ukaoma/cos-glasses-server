@@ -243,6 +243,8 @@ select.field {
 /* ── Today ───────────────────────────────────────────────── */
 .today-date { color: var(--sub); font-size: 15px; margin: 6px 0 0; }
 .today-weather { color: var(--sub); font-size: 15px; margin: 2px 0 0; }
+/* Anand slides 15 and 16: the header's one line, the date and then what is happening in COS. */
+.today-sum:not(:empty)::before { content: ' \00B7  '; }
 /* The session pet on Today: the pet COS Control shows, in the pose the Mac would pick. */
 .today-pet { display: flex; flex-direction: column; align-items: center; margin: 6px 0 14px; min-height: 166px; }
 .today-pet.hidden { display: none; }
@@ -575,8 +577,8 @@ html .toast { left: calc(50% + (var(--edge-left) - var(--edge-right)) / 2); max-
   .rail-spacer { flex: 1; min-height: 8px; }
   .rail .dot { margin-top: 8px; flex: none; }
   .workspace { padding: calc(var(--safe-top) + 22px) calc(var(--gutter) + var(--safe-right)) calc(var(--safe-bottom) + 40px) var(--gutter); }
-  .pane-head.with-ask { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; }
-  .pane-head.with-ask .ask-bar { max-width: 400px; margin-top: 0; }
+  /* Anand slides 15 and 16: Today's header band runs the width, as every page's does; Ask sits under it. */
+  .pane-head.with-ask .ask-bar { max-width: 400px; }
   .ask-bar .kbd { display: inline-block; }
   /* 7.0.33 A9 (Anand round 2, slide 29): ⌘K is a keyboard's shortcut. A touch screen with no mouse (the open Duo, an
      iPad held alone) does not show it. */
@@ -620,7 +622,6 @@ html .toast { left: calc(50% + (var(--edge-left) - var(--edge-right)) / 2); max-
   .split .split-list, .split.reading .split-list { display: block; position: sticky; top: calc(var(--safe-top) + 12px); max-height: calc(100dvh - var(--safe-top) - 24px); overflow: auto; border-radius: var(--radius-lg); }
   .split .reader, .split.reading .reader { display: block; }
   .pane.reading .pane-head { display: block; }
-  .pane.reading .pane-head.with-ask { display: flex; }
 }
 
 /* Duo tables: the divider between a list and its reader (app.js splitKit, W.splitKit), for Memories and Messages.

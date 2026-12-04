@@ -547,15 +547,11 @@ html.sx-frame .sq-host .sq-banner-act { flex: none; color: var(--accent); }
 html.sx-frame .sq-host .sq-cards:not(.open) { display: none; }
 html.sx-frame #pane-sessions > .sx { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 html.sx-frame .sx-hero, html.sx-frame .sx-views { flex: none; }
-/* In the frame the Sessions header is one line (the same title, sources line, counts and Refresh), so the list and the
-   reader keep the height; the view switch keeps its own row. */
-html.sx-frame .sx-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding-top: 0; padding-bottom: 8px; margin-bottom: 0; }
-html.sx-frame .sx-hero .cx-glyph { display: none; }
-html.sx-frame .sx-hero .cx-hero-text { flex: 1 1 260px; display: flex; align-items: baseline; gap: 12px; min-width: 0; }
-html.sx-frame .sx-hero .cx-title { font-size: 22px; flex: none; }
-html.sx-frame .sx-hero .cx-detail-line { margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-html.sx-frame .sx-hero .cx-stats { order: 2; margin-top: 0; flex: none; }
-html.sx-frame .sx-hero .cx-actions { order: 3; flex: none; }
+/* Anand slides 15 and 16: under 600 px the Sessions list opens with the one header every page has (the icon, Sessions,
+   one line), in the frame too; its counts stay out of it. From 600 px the list's own title menu is its header (the menu
+   itself is held for a later release), so the band is not drawn there. Usage and COS cost keep theirs at every width. */
+#sessions-hero.sx-hero-list .cx-stats { display: none; }
+@media (min-width: 600px) { #sessions-hero.sx-hero-list { display: none; } }
 html.sx-frame .sx-views { margin: 4px 0 8px; }
 /* The reader's header in one row: the badge, the title on one line, Hide list; the subtitle is one line under it. */
 html.sx-frame .sx-head-line { flex-wrap: nowrap; }

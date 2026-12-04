@@ -130,7 +130,7 @@
         '<span class="cx-stat"><b>' + (S.rows ? S.rows.length : 0).toLocaleString() + '</b><span>SHOWN</span></span></div>'
       : '';
     return '<header class="cx-hero" data-tint="threads"><span class="cx-glyph"><svg class="icon"><use href="#i-threads"/></svg></span>' +
-      '<div class="cx-hero-text"><h1 class="cx-title">Review threads</h1><p class="cx-detail-line">' + esc(detail) + '</p></div>' +
+      '<div class="cx-hero-text"><h1 class="cx-title">Threads</h1><p class="cx-detail-line">' + esc(detail) + '</p></div>' +   // Anand slide 16
       '<div class="cx-actions"><button type="button" class="cx-btn quiet" data-th="refresh"><svg class="icon"><use href="#i-refresh"/></svg>Refresh</button></div>' +
       stats + '</header>';
   }

@@ -41,6 +41,7 @@
 [data-tint='sessions'] { --tint: rgb(110, 110, 122); }
 [data-tint='work'] { --tint: var(--gold); }
 [data-tint='dictation'] { --tint: rgb(168, 107, 61); }
+[data-tint='today'] { --tint: rgb(110, 110, 122); }   /* Anand slide 16: Today's header glyph, the Sessions grey */
 
 /* ── rail ─────────────────────────────────────────────── */
 .rail-head .rail-brand, .rail-story, .server-text { display: none; }
@@ -112,7 +113,11 @@
   .crumb.dim { color: var(--sub); }
   .crumb.detail { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .navbar .grow { flex: 1; }
-  body.has-navbar .workspace { padding-top: 18px; }
+  /* Anand slide 15: a bar that would only name the page (no Back, no way you came, no actions) is not drawn, and the
+     page keeps its own top padding. Shown means: not name-only, or Back shows, or it carries actions. */
+  html.nav-back-off .navbar.nav-name-only:not(:has(.nav-chat-actions:not([hidden]))) { display: none; }
+  body.has-navbar:not(.nav-name-only) .workspace, html:not(.nav-back-off) body.has-navbar .workspace,
+  body.has-navbar:has(.navbar .nav-chat-actions:not([hidden])) .workspace { padding-top: 18px; }
 }
 @media (min-width: 600px) and (max-width: 759px) {
   .nav-btn span { display: none; }

@@ -312,7 +312,8 @@
     else detail = 'Refresh to load';
     return '<header class="cx-hero" data-tint="messages">' +
       '<span class="cx-glyph"><svg class="icon"><use href="#i-messages"/></svg></span>' +
-      '<div class="cx-hero-text"><h1 class="cx-title">' + (archive ? 'Message archive' : 'Recent messages') + '</h1>' +
+      // Anand slides 15 and 16: the header names the place; Recent and Archive say which list it is.
+      '<div class="cx-hero-text"><h1 class="cx-title">Messages</h1>' +
       (detail ? '<p class="cx-detail-line">' + esc(detail) + '</p>' : '') + '</div>' +
       '<div class="cx-actions">' +
         (archive ? '' : '<button type="button" class="cx-btn quiet" data-msg="handoff"' + (S.recent && S.recent.length ? '' : ' disabled') + '>Copy handoff</button>') +

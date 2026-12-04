@@ -259,12 +259,17 @@
         <!-- TODAY -->
         <section id="pane-today" class="pane" data-title="Today">
           <div class="pane-head with-ask">
-            <div>
-              <h1 class="pane-title">Today</h1>
-              <p id="today-date" class="today-date"></p>
+            <!-- Anand slides 15 and 16: the one header every page has (the icon, the place's name, one line). The line is
+                 the date, then what is happening in COS once Today has read it (app.js todayHeadPaint). -->
+            <header class="cx-hero today-hero" data-tint="today">
+              <span class="cx-glyph"><svg class="icon"><use href="#i-today"/></svg></span>
+              <div class="cx-hero-text">
+              <h1 class="cx-title">Today</h1>
+              <p class="cx-detail-line today-line"><span id="today-date"></span><span id="today-sum" class="today-sum"></span></p>
               <p id="today-weather" class="today-weather hidden"></p>
               <div class="today-live"><button type="button" id="today-refresh" class="link-btn today-refresh" data-today-refresh>Refresh</button><span id="today-live-note" class="today-live-note" aria-hidden="true"></span><span id="today-live-status" class="sr-only" role="status" aria-live="polite"></span></div>
-            </div>
+              </div>
+            </header>
             <button type="button" class="ask-bar" data-open-ask>
               <svg class="icon"><use href="#i-ask"/></svg>
               <span class="ask-text">Ask COS or find a session</span>

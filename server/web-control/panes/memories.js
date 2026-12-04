@@ -1085,8 +1085,7 @@
     return '<div class="mm-index">' + groupHead('Needs you', p.total != null ? fmt(p.total) : '') + needsAgeLine() + '<div class="cx-list">' + needs.join('') + '</div>' +
       groupHead('Learned') + '<div class="cx-list">' + learned.join('') + '</div>' +
       groupHead('Knowledge') + '<div class="cx-list">' + know.join('') + '</div>' +
-      groupHead('Is it working') + '<div class="cx-list">' + working.join('') + '</div>' +
-      '<p class="mm-index-foot mm-phone-only">' + textBtn('settings', 'Memory settings') + '<span class="mm-dot" aria-hidden="true"> · </span>' + textBtn('refresh', 'Refresh') + '</p></div>';
+      groupHead('Is it working') + '<div class="cx-list">' + working.join('') + '</div></div>';
   }
   // The job the index marks: the route's, else (wide, a reader or the bare index) the last one opened.
   function selectedJob() {
