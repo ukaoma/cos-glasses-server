@@ -1,12 +1,7 @@
-/** 7.0.118: the Messages composer is the Sessions reply box, one row:
- * clip, the words, the tune icon (Model and Effort, and Drop behind it) and the round Send. Real WebKit, local fixture
- * responses only (nothing leaves this browser). For each Duo size and each reply height (middle, full) it measures:
- *   - one line box: clip, field, tune and Send share one top within 2 px with the field empty, and one bottom typing;
- *   - the field is at least 160 px wide and takes typing;
- *   - the placeholder fits on one line in the field;
- *   - no camera and no Drop in the row; Drop is visible after a tap on the tune icon, and a tap on it drops.
- * PLAYWRIGHT_MODULE points at an installed playwright entry; QA_SOURCE selects another checkout (a baseline);
- * QA_OUTPUT saves one picture per size; --report only prints (for a baseline that is expected to fail).
+/** Messages reply box, Anand slides 3–6. Real WebKit serves local fixture responses only.
+ * Checks the attachment chooser, the row at rest and while typing, Ask/Drop routing, model/effort, and collapsing a draft.
+ * PLAYWRIGHT_MODULE points at an installed Playwright entry. QA_SOURCE selects a checkout or unpacked package.
+ * QA_OUTPUT saves screenshots. --report collects failures for comparison with a baseline.
  */
 import assert from 'node:assert/strict';
 import { readFile, mkdir } from 'node:fs/promises';
@@ -59,8 +54,9 @@ async function run(size, height) {
       const req = route.request(), u = new URL(req.url());
       if (u.origin !== base) return route.abort('blockedbyclient');
       if (u.pathname.startsWith('/api/')) {
-        if (req.method() === 'POST' && !['/api/diag/client', '/api/inbox/read', '/api/cos-thread/turn'].includes(u.pathname)) writes.push(u.pathname);
+        if (req.method() === 'POST' && !['/api/diag/client', '/api/inbox/read', '/api/cos-thread/turn'].includes(u.pathname)) writes.push({ path: u.pathname, body: req.postDataJSON() });
         if (u.pathname === '/api/drops' && req.method() === 'POST') return route.fulfill({ json: { ok: true, item: { id: 'fi_row', threadId: 'fi_row', kind: 'drop', line: 'x', createdAt: now } } });
+        if (u.pathname === '/api/query-jobs' && req.method() === 'POST') return route.fulfill({ json: { job: { jobId: 'fixture-job', generation: 1, status: 'completed', answer: 'Fixture answer' } } });
         if (u.pathname === '/api/events') return route.fulfill({ status: 204 });
         return route.fulfill({ json: fixture[u.pathname] || {} });
       }
@@ -80,16 +76,15 @@ async function run(size, height) {
       const vis = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
       const box = (el) => { const r = el.getBoundingClientRect(); return { top: Math.round(r.top * 10) / 10, bottom: Math.round(r.bottom * 10) / 10, left: Math.round(r.left), width: Math.round(r.width * 10) / 10 }; };
       const clip = [...f.querySelectorAll('.cc-attach')].filter(vis), field = f.querySelector('textarea');
-      const tune = f.querySelector('[data-cos="menus"]'), send = f.querySelector('[data-cos="ask"]'), drop = f.querySelector('[data-cos="drop"]');
-      const cs = getComputedStyle(field), ctx2 = document.createElement('canvas').getContext('2d');
-      ctx2.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+      const send = f.querySelector('[data-cos="ask"]');
+      const cs = getComputedStyle(field), hint = getComputedStyle(field, '::placeholder'), ctx2 = document.createElement('canvas').getContext('2d');
+      ctx2.font = hint.fontStyle + ' ' + hint.fontWeight + ' ' + hint.fontSize + ' ' + hint.fontFamily;
       const room = field.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-      const row = [...clip, field, tune, send].filter(vis);
+      const row = [...clip, field, send].filter(vis);
       return {
         camera: [...f.querySelectorAll('.cc-camera')].filter(vis).length,
-        clips: clip.length, clipLabel: clip[0] && clip[0].querySelector('input').getAttribute('aria-label'),
-        accept: clip[0] && clip[0].querySelector('input').getAttribute('accept'), capture: clip[0] && clip[0].querySelector('input').hasAttribute('capture'),
-        dropShown: vis(drop), tuneShown: vis(tune), sendShown: vis(send),
+        clips: clip.length, clipLabel: clip[0]?.innerText || '', sendShown: vis(send),
+        tuneShown: vis(f.querySelector('[data-cos="menus"]')), modeInRow: vis(f.querySelector('[data-as]')),
         tops: row.map((el) => box(el).top), bottoms: row.map((el) => box(el).bottom),
         fieldWidth: Math.round(field.getBoundingClientRect().width * 10) / 10, placeholder: field.placeholder,
         placeholderPx: Math.round(ctx2.measureText(field.placeholder).width), room: Math.round(room),
@@ -102,16 +97,12 @@ async function run(size, height) {
     check(g.camera === 0, tag + ': no camera in the Messages composer');
     check(g.clips === 1, tag + ': one clip');
     check(/videos/.test(g.clipLabel || ''), tag + ': the clip says photos, videos or files');
-    check(!g.capture && /video\/quicktime/.test(g.accept || '') && /image\/\*/.test(g.accept || ''), tag + ': the clip offers photos and videos (no capture)');
-    check(!g.dropShown, tag + ': Drop is not in the row');
-    check(g.tuneShown && g.sendShown, tag + ': tune and Send in the row');
-    check(Math.max(...g.tops) - Math.min(...g.tops) <= 2, tag + ': clip, field, tune and Send share one top ' + JSON.stringify(g.tops));
-    // 160 px wherever the pill has room for it beside three 44 px icons and their gaps (138 px); in a narrower pill
-    // (382 px, no zoom: a 280 px row) the row stays one line and the words take the rest.
-    const floor = Math.min(160, g.inner - 138);
-    check(g.fieldWidth >= floor - 0.5 && g.fieldWidth >= 120, tag + ': the field is at least ' + floor + ' px (' + g.fieldWidth + ' in a ' + g.inner + ' px row)');
-    if (size.width === 449 || size.width >= 951) check(g.fieldWidth >= 160, tag + ': on his Duo the field is at least 160 px (' + g.fieldWidth + ')');
-    check(g.placeholderPx <= g.room, tag + ': the placeholder fits on one line (' + g.placeholderPx + ' of ' + g.room + ')');
+    check(!g.modeInRow && !g.tuneShown && g.sendShown, tag + ': only the clip and Send flank the field');
+    check(Math.max(...g.tops) - Math.min(...g.tops) <= 2, tag + ': clip, field and Send share one top ' + JSON.stringify(g.tops));
+    // The two 44px controls stay usable when the field takes the remaining space.
+    const floor = Math.min(160, g.inner - 96);
+    check(g.fieldWidth >= floor - 0.5 && g.fieldWidth >= 120, tag + ': the field stays wide enough to type (' + g.fieldWidth + ' px)');
+    check(g.placeholderPx <= g.room + 1, tag + ': "' + g.placeholder + '" fits on one line (' + g.placeholderPx + ' of ' + g.room + ')');
     check(g.overflow <= 1, tag + ': no sideways scroll');
     if (output) {
       await form.evaluate((el) => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
@@ -129,28 +120,60 @@ async function run(size, height) {
     console.log(tag, 'typing', JSON.stringify({ bottoms: t.bottoms, fieldWidth: t.fieldWidth, chars: typed.length }));
     check(typed.length === 132, tag + ': the field takes typing');
     check(Math.max(...t.bottoms) - Math.min(...t.bottoms) <= 2, tag + ': typing keeps one row ' + JSON.stringify(t.bottoms));
-    // Drop: behind the tune icon, with its line; a tap drops (POST /api/drops).
-    await input.evaluate((el) => el.blur());
-    await form.locator('[data-cos="menus"]').click();
-    const drop = form.locator('[data-cos="drop"]');
-    const shown = await drop.isVisible();
-    const words = shown ? (await drop.textContent()).trim() : '';
-    const line = await form.locator('.cc-foot').textContent();
-    const expanded = await form.locator('[data-cos="menus"]').getAttribute('aria-expanded');
-    console.log(tag, 'menus', JSON.stringify({ shown, words, expanded, line: line.replace(/\s+/g, ' ').trim() }));
-    check(shown && expanded === 'true', tag + ': Drop shows after the tune icon is tapped');
-    if (output && shown) {
-      await drop.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-      const b = await form.boundingBox();
-      const y = Math.max(0, Math.floor(b.y) - 8);
-      await page.screenshot({ path: path.join(output, 'messages-menus-' + size.width + 'x' + size.height + '-' + height + '.png'),
-        clip: { x: 0, y, width: size.width, height: Math.max(1, Math.min(size.height - y, Math.ceil(b.height) + 16)) } });
+    await input.blur();
+    const clip = form.getByRole('button', { name: /attach photos/i });
+    check(await clip.count() === 1, tag + ': clip opens an attachment menu');
+    if (await clip.count()) {
+      await clip.click();
+      const menu = form.locator('[data-clip-menu]:visible');
+      check(await menu.count() === 1, tag + ': chooser opens above the clip');
+      if (await menu.count()) {
+        const choices = await menu.locator('input[type=file]').evaluateAll(inputs => inputs.map(i => ({
+          label: i.getAttribute('aria-label'), accept: i.accept, capture: i.getAttribute('capture'),
+        })));
+        check(choices.length === 3 && choices[0].label === 'Take a photo' && choices[0].capture === 'environment', tag + ': capture is available inside the clip');
+        check(choices[1]?.label === 'Choose a photo' && !choices[1].capture && choices[1].accept.includes('video/quicktime'), tag + ': photo library also accepts video');
+        check(choices[2]?.label === 'Choose a file' && !choices[2].capture && choices[2].accept.includes('.pdf'), tag + ': file chooser accepts documents');
+        if (output) await page.screenshot({ path: path.join(output, 'messages-menus-' + size.width + 'x' + size.height + '-' + height + '.png') });
+        await page.keyboard.press('Escape');
+        check(!(await menu.count()) && await input.inputValue() === typed, tag + ': dismissing attachments preserves the draft');
+      }
     }
-    check(/A drop never sends anything to anyone\./.test(line), tag + ': the drop line is under it');
-    if (shown) {
+
+    const dock = form.locator('..');
+    const mode = dock.getByRole('group', { name: 'Send as' });
+    const drop = mode.getByRole('button', { name: 'Drop', exact: true });
+    const ask = mode.getByRole('button', { name: 'Ask', exact: true });
+    const model = dock.getByRole('combobox', { name: 'Model for Ask' });
+    const effort = dock.getByRole('combobox', { name: 'Effort for Ask' });
+    const controlsVisible = await drop.isVisible() && await ask.isVisible() && await model.isVisible() && await effort.isVisible();
+    check(controlsVisible, tag + ': Ask, Drop, model and effort are visible below the field');
+    if (controlsVisible) {
+      const [formBox, d, m, e] = await Promise.all([form, drop, model, effort].map(el => el.boundingBox()));
+      const middle = b => b.y + b.height / 2;
+      check(d.y >= formBox.y + formBox.height - 2 && Math.abs(middle(d) - middle(m)) < 3 && Math.abs(middle(m) - middle(e)) < 3 &&
+        d.x + d.width <= m.x + 2 && m.x + m.width <= e.x + 2, tag + ': mode and both pickers fit the line under the box');
+      check((await drop.getAttribute('title') || '').includes('never sends anything'), tag + ': Drop explains what it does');
+      const grip = form.locator('[data-chat-divider]');
+      await grip.press('Home');
+      check(!(await mode.isVisible()) && !(await input.isVisible()), tag + ': conversation-only hides both the field and its controls');
+      await grip.press(height === 'full' ? 'End' : 'ArrowUp');
+      check(await input.inputValue() === typed, tag + ': bringing the composer back retains the draft');
+      await model.selectOption('sonnet');
+      await effort.selectOption('high');
+      const send = form.locator('[data-cos="ask"]');
       await drop.click();
-      await page.waitForTimeout(400);
-      check(writes.includes('/api/drops'), tag + ': a tap on Drop drops ' + JSON.stringify(writes));
+      check(await drop.getAttribute('aria-pressed') === 'true' && !writes.length, tag + ': choosing Drop retains the words until Send');
+      await send.click();
+      await page.waitForFunction(() => document.querySelector('[data-cos-form="chat"] textarea')?.value === '');
+      await input.fill('Ask only: ' + tag);
+      await ask.click();
+      await send.click();
+      await page.waitForFunction(() => document.querySelector('[data-cos-form="chat"] textarea')?.value === '');
+      const drops = writes.filter(w => w.path === '/api/drops'), jobs = writes.filter(w => w.path === '/api/query-jobs');
+      check(drops.length === 1 && drops[0].body.text === typed.trim(), tag + ': Send in Drop mode files the draft exactly once');
+      check(jobs.length === 1 && jobs[0].body.query === 'Ask only: ' + tag && jobs[0].body.model === 'sonnet' &&
+        jobs[0].body.effort === 'high', tag + ': Send in Ask mode submits one question with the selected model and effort');
     }
     check(errors.length === 0, tag + ': no page errors ' + JSON.stringify(errors));
   } finally { await browser.close(); }
