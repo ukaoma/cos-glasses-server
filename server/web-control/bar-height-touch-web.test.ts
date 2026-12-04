@@ -2,8 +2,9 @@
  * Round four (Codex, rendered on a wide touch screen, 951 and 1119): #/messages drew its content at y 62 before the COS
  * chat's buttons drew and at y 65 after. Kept from first paint, the bar was its plain 44 px with the workspace's 18 px
  * under it (62); drawn, it is the chat's row (--chat-nav-hit + 5 px: 52 + 5 = 57 px at 100 percent) with the inbox's 8 px
- * (65). A bar kept for actions (shell.js nav-acts-due) now has the drawn height and the inbox its 8 px from first paint,
- * and the bar's own height for pinned tops (--bar-h, --pin-top) is the real row too. Evaluated from the real rules.
+ * (65). On the Messages inbox only, a bar kept for actions (shell.js nav-acts-due) now has the drawn height and the inbox
+ * its 8 px from first paint. Every other route keeps rc.5's geometry: --bar-h 44 px and --pin-top 62 px plus safe-top
+ * (round five: Codex saw a wider bar hide a meeting reader's Ask panel top). Evaluated from the real rules.
  */
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -33,25 +34,26 @@ const px = (e: string, hit = 52) => Function('return (' + e.replace(/var\(--chat
 const TOUCH = block(CHAT, '(min-width: 860px) and (any-pointer: coarse)'), INBOX = block(CHAT, '(min-width: 860px) and (pointer: coarse)')
 
 describe('a bar kept for actions on a wide touch screen is the height it will be (round four)', () => {
-  it('kept and drawn bars are the same row: 57 px at 100 percent, 62 at the Duo’s 85 percent zoom', () => {
-    const drawn = decl(TOUCH, '.navbar:has(.nav-chat-actions:not([hidden]))', 'height'), kept = decl(TOUCH, '.navbar.nav-acts-due', 'height')
+  it('on the Messages inbox, kept and drawn bars are the same row: 57 px at 100 percent, 62 at the Duo’s 85 percent zoom', () => {
+    const drawn = decl(TOUCH, '.navbar:has(.nav-chat-actions:not([hidden]))', 'height'), kept = decl(TOUCH, 'html.messages-inbox:not(.focus) .navbar.nav-acts-due', 'height')
     expect(kept).toBe(drawn)
     expect([px(drawn), px(kept)]).toEqual([57, 57])
     expect(px(kept, 52 * 1.1)).toBeCloseTo(62.2, 1)
   })
   it('#/messages: content y is the same before the split draws and after (65 at 951 and 1119; it was 62 then 65)', () => {
-    const before = px(decl(TOUCH, '.navbar.nav-acts-due', 'height')) + px(decl(INBOX, 'html.messages-inbox:not(.focus) body.nav-acts-due .workspace', 'padding').split(' ')[0]!)
+    const before = px(decl(TOUCH, 'html.messages-inbox:not(.focus) .navbar.nav-acts-due', 'height')) + px(decl(INBOX, 'html.messages-inbox:not(.focus) body.nav-acts-due .workspace', 'padding').split(' ')[0]!)
     const after = px(decl(TOUCH, '.navbar:has(.nav-chat-actions:not([hidden]))', 'height')) + px(decl(INBOX, "html.messages-inbox:not(.focus) .workspace:has(#pane-messages > .msg-split:not([data-show='all']))", 'padding').split(' ')[0]!)
     expect([before, after]).toEqual([65, 65])
     expect(decl(INBOX, 'html.messages-inbox:not(.focus) body.nav-acts-due .workspace', 'padding')).toBe(decl(INBOX, "html.messages-inbox:not(.focus) .workspace:has(#pane-messages > .msg-split:not([data-show='all']))", 'padding'))
   })
-  it('the bar’s own height for pinned tops is the real row on touch, kept or drawn; with a mouse the 44 px rules are untouched', () => {
-    for (const sel of ['body.has-navbar.nav-acts-due .workspace', 'body.has-navbar:has(.navbar .nav-chat-actions:not([hidden])) .workspace']) {
-      expect(px(decl(TOUCH, sel, '--bar-h')), sel).toBe(57)
-      expect(px(decl(TOUCH, sel, '--pin-top')), sel).toBe(57 + 18)
-    }
-    // A mouse: no chat-sized row; the bar rules from 600 px keep 44 px (control.css), and nothing outside the touch block
-    // reads nav-acts-due.
+  it('every other route keeps rc.5: the kept bar is not resized outside the inbox, and --bar-h and --pin-top are only control.css’s', () => {
+    // Only the inbox's rule names nav-acts-due on the bar; a meeting reader, Work and the Memories graph reader keep
+    // the bar at its plain height until their own buttons draw, as on rc.5.
+    expect([...TOUCH.matchAll(/([^{}]*\.navbar\.nav-acts-due[^{}]*)\{/g)].map(m => m[1]!.trim())).toEqual(['html.messages-inbox:not(.focus) .navbar.nav-acts-due'])
+    // No rule in cos-chat.css sets --bar-h or --pin-top (it only reads them), so on touch they are control.css's:
+    // --bar-h 44 px and --pin-top 44 + 18 = 62 px plus safe-top, as on rc.5.
+    expect(CHAT).not.toMatch(/--(bar-h|pin-top)\s*:/)
+    for (const f of ['panes/meetings.css', 'panes/work.css', 'panes/memories.css', 'app.css']) expect(noComments(read(f)), f).not.toMatch(/--bar-h\s*:/)
     expect(CONTROL).toContain('--pin-top: calc(44px + var(--safe-top) + 18px); --bar-h: 44px; }')
     expect(CHAT.replace(TOUCH, '').replace(INBOX, '')).not.toContain('nav-acts-due')
     expect(CONTROL).not.toContain('nav-acts-due')

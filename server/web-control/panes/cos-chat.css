@@ -688,12 +688,11 @@ html.focus .cc-composer.chat-divider-dock[data-chat-size='full'] .cc-me { displa
     width: var(--chat-nav-hit); height: max(64px, var(--chat-nav-hit));
   }
   .navbar:has(.nav-chat-actions:not([hidden])) { height: calc(var(--chat-nav-hit) + var(--safe-top) + 5px); }
-  /* Round four (Codex: #/messages drew at y 62, then 65): a bar kept for actions before they draw (shell.js nav-acts-due)
-     already has that height, and the inbox its 8 px top; the bar's own height for pinned tops is the same row
-     (--chat-nav-hit + 5 px, 57 px at 100 percent), drawn or kept. */
-  .navbar.nav-acts-due { height: calc(var(--chat-nav-hit) + var(--safe-top) + 5px); }
-  body.has-navbar.nav-acts-due .workspace { --bar-h: calc(var(--chat-nav-hit) + 5px); --pin-top: calc(var(--chat-nav-hit) + 5px + var(--safe-top) + 18px); }
-  body.has-navbar:has(.navbar .nav-chat-actions:not([hidden])) .workspace { --bar-h: calc(var(--chat-nav-hit) + 5px); --pin-top: calc(var(--chat-nav-hit) + 5px + var(--safe-top) + 18px); }
+  /* Round four (Codex: #/messages drew at y 62, then 65): on the Messages inbox only, a bar kept for the chat's buttons
+     before they draw (shell.js nav-acts-due) already has their row's height, and the inbox its 8 px top (below). Every
+     other route, and --bar-h and --pin-top, keep rc.5's geometry (Codex: a wider bar on a meeting reader hid its Ask
+     panel's top). */
+  html.messages-inbox:not(.focus) .navbar.nav-acts-due { height: calc(var(--chat-nav-hit) + var(--safe-top) + 5px); }
   .nav-chat-actions:not([hidden]) { display: flex; align-items: center; gap: 8px; }
   .nav-chat-actions .nav-btn {
     height: var(--chat-nav-hit); min-width: var(--chat-nav-hit); padding-inline: 12px;
