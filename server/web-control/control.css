@@ -426,6 +426,16 @@ html, body { overscroll-behavior-y: none; }
    their content stops at 720 px instead of running lines to 137 characters; prose lines stop at about 68 characters. */
 #pane-settings, #pane-dictation { max-width: 720px; }
 .cx-set-desc, .cx-set-blurb, .wk-fine { max-width: 68ch; }
+/* Anand slide 14 (open Duo): their tinted header and its hairline ended with the 720 px column (842 px of a page that runs
+   to 936 at 951 wide). They now run on to the page's right edge. Painted as a border-image outset, which is ink overflow:
+   it never widens or scrolls the page, and the header's box, padding and content stay where they were (Refresh stays
+   over the cards' right edge). No fill, so the header's own background still paints its own box; the 1 px bottom slice
+   is its hairline, along the header and on into the outset. The two colours are .cx-hero's own; keep them in step. */
+@media (min-width: 600px) {
+  #pane-settings .cx-hero, #pane-dictation .cx-hero {
+    border-image: linear-gradient(to top, var(--hairline) 1px, color-mix(in srgb, var(--tint) 4.5%, transparent) 1px) 0 1 1 0 / 0 100vw 1px 0 / 0 100vw 0 0;
+  }
+}
 
 /* Duo tables: every markdown pipe table (Sessions reader, Today's session sheet, Meetings notes and Ask, Memories
    answers). app.js tableFit sets each column's floor; this keeps words whole. The panes' own text sets
