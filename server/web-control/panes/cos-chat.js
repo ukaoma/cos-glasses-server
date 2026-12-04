@@ -1699,6 +1699,7 @@
   function clipClose(focusBack) {
     var o = CLIP.open; if (!o) return;
     CLIP.open = null;
+    if (o.vv) { o.vv.removeEventListener('resize', clipPlace); o.vv.removeEventListener('scroll', clipPlace); }
     o.menu.hidden = true; o.btn.setAttribute('aria-expanded', 'false');
     if (focusBack && o.btn.focus) o.btn.focus();
   }
@@ -1721,7 +1722,11 @@
     var live = Array.prototype.some.call(menu.querySelectorAll('input[type="file"]'), function (i) { return !i.disabled; });
     if (!live) return false;
     menu.hidden = false; btn.setAttribute('aria-expanded', 'true');
-    CLIP.open = { btn: btn, menu: menu };
+    CLIP.open = { btn: btn, menu: menu, vv: null };
+    // QA review 5: on iOS the tap on the clip blurs the field, so the keyboard goes down after the menu is placed and only
+    // the visual viewport moves (no window resize): the menu follows it while open, and lets go when it closes.
+    var vv = window.visualViewport;
+    if (vv && vv.addEventListener) { vv.addEventListener('resize', clipPlace); vv.addEventListener('scroll', clipPlace); CLIP.open.vv = vv; }
     clipPlace();
     return true;
   }

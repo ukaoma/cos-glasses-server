@@ -54,7 +54,7 @@ function textWidth(text: string, px: number) {
 }
 
 type Listener = (e: any) => void
-function loadChat(coarse: boolean, o: { dropIt?: boolean; dom?: Record<string, any>; style?: Record<string, string>; canvas?: unknown } = {}) {
+function loadChat(coarse: boolean, o: { dropIt?: boolean; dom?: Record<string, any>; style?: Record<string, string>; canvas?: unknown; vv?: unknown } = {}) {
   const listeners: Record<string, Listener[]> = {}
   const posts: Array<{ path: string; body: any }> = []
   const inputs: Record<string, { value: string; focus: () => void }> = {}
@@ -78,7 +78,7 @@ function loadChat(coarse: boolean, o: { dropIt?: boolean; dom?: Record<string, a
     createElement: (tag: string) => (tag === 'canvas' && o.canvas ? { getContext: () => o.canvas } : { setAttribute() {}, classList: { add() {} } }),
   }
   const window = { COSWeb: W, matchMedia: media, scrollTo: (_x: number, y: number) => { scrolls.push(y) }, scrollY: 1240, innerWidth: 390, innerHeight: 760,
-    getComputedStyle: () => o.style || {}, localStorage: { getItem: () => null, setItem: () => {} }, navigator: { userAgent: 'test', maxTouchPoints: coarse ? 5 : 0 } }
+    getComputedStyle: () => o.style || {}, visualViewport: o.vv, localStorage: { getItem: () => null, setItem: () => {} }, navigator: { userAgent: 'test', maxTouchPoints: coarse ? 5 : 0 } }
   const ctx = vm.createContext({ window, document, navigator: window.navigator, setTimeout, clearTimeout, console, Date, JSON, Math, Promise, localStorage: window.localStorage, crypto: globalThis.crypto })
   vm.runInContext(CHAT, ctx)
   const chat = W.cosChat as any
@@ -739,5 +739,26 @@ describe('QA review 4: leaving the COS thread puts the line back on Ask, also wh
     a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
     a.route('messages', ['m', '42'])
     expect(a.chat._state.sendAs).toBe('ask')
+  })
+})
+
+describe('QA review 5: the clip menu follows the visual viewport while open', () => {
+  it('a keyboard going down (visual viewport resize, no window resize) moves the menu with the clip; closed, it stops listening', () => {
+    const vvl: Record<string, Array<() => void>> = {}
+    const vv = { addEventListener: (t: string, fn: () => void) => { (vvl[t] ??= []).push(fn) }, removeEventListener: (t: string, fn: () => void) => { vvl[t] = (vvl[t] || []).filter(x => x !== fn) } }
+    const a = loadChat(true, { vv }), d = clipDom({ top: 300 })
+    a.fire('click', { target: d.btn, detail: 1 })
+    expect(d.menu.style.top).toBe(300 - 140 - 6 + 'px')
+    expect([(vvl.resize || []).length, (vvl.scroll || []).length]).toEqual([1, 1])
+    // The keyboard goes down: the clip drops to the screen's foot.
+    d.btn.getBoundingClientRect = () => ({ top: 600, bottom: 644, left: 20, right: 64 })
+    vvl.resize!.forEach(fn => fn())
+    expect(d.menu.style.top, 'placed again above the clip').toBe(600 - 140 - 6 + 'px')
+    d.btn.getBoundingClientRect = () => ({ top: 560, bottom: 604, left: 20, right: 64 })
+    vvl.scroll!.forEach(fn => fn())
+    expect(d.menu.style.top).toBe(560 - 140 - 6 + 'px')
+    a.fire('pointerdown', { target: d.outside })
+    expect(d.menu.hidden).toBe(true)
+    expect([(vvl.resize || []).length, (vvl.scroll || []).length], 'listeners gone once closed').toEqual([0, 0])
   })
 })
