@@ -6,8 +6,9 @@
 .msg-split[data-show='chat'] > .msg-left { display: none; }
 @media (min-width: 860px) {
   /* Use the same bounds before, during and after a drag. The rail and page gutters
-     can leave much less room for these columns than the viewport width suggests. */
-  .msg-split { display: grid; grid-template-columns: clamp(240px, var(--split-list-share, 40%), calc(100% - 344px)) 24px minmax(0, 1fr); column-gap: 0; align-items: start; }
+     can leave much less room for these columns than the viewport width suggests. Anand slide 13: the list is a fixed
+     340 px (the Sessions list's width) until it is dragged; the chat has the rest. */
+  .msg-split { display: grid; grid-template-columns: clamp(240px, var(--split-list-share, 340px), calc(100% - 344px)) 24px minmax(0, 1fr); column-gap: 0; align-items: start; }
   .msg-split[data-show] > .msg-left, .msg-split[data-show] > .msg-right { display: block; min-width: 0; }
   .msg-split > .split-handle { display: flex; top: calc(56px + var(--safe-top, 0px)); height: calc(100dvh - 72px - var(--safe-top, 0px)); }
   /* The list column is narrower than the pane: its header's buttons go under the title instead of over it. */
@@ -644,7 +645,7 @@ html.focus .cc-composer.chat-divider-dock[data-chat-size='full'] .cc-me { displa
    and scrolls inside the same element across both layouts. */
 .nav-chat-actions { display: none; }
 @media (min-width: 860px) and (any-pointer: coarse) {
-  /* Widen the grab area around the visible grip. The rest of the gutter stays
+  /* Widen the grab area around the middle of the line. The rest of the gutter stays
      draggable without covering row controls along the full height of either pane. */
   .msg-split > .split-handle::before {
     content: ''; position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
