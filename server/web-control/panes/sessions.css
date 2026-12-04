@@ -1224,7 +1224,7 @@ html.short-screen #section-btn.is-switch { cursor: pointer; }
   width: 44px; min-height: 44px; padding: 0;
 }
 @media (min-width: 760px) {
-  .sx-split:not(.sx-full) .sx-head-line .sx-reader-start { display: none; }
+  html:not(.sx-reader-fullscreen) .sx-split:not(.sx-full) .sx-head-line .sx-reader-start { display: none; }
 }
 /* Keep the saved list width and the composer intact when the session fills the window. */
 html.sx-frame.sx-reader-fullscreen .app-shell { display: flex; flex-direction: column; }
@@ -1232,7 +1232,6 @@ html.sx-frame.sx-reader-fullscreen :is(.rail, .navbar, .topbar, #sessions-hero, 
 html.sx-reader-fullscreen #sessions-split > :is(.split-list, .sx-handle),
 html.sx-reader-fullscreen #session-reader .sx-full-btn { display: none; }
 html.sx-reader-fullscreen #sessions-split { grid-template-columns: minmax(0, 1fr); }
-html.sx-reader-fullscreen .sx-head-line .sx-reader-start { display: inline-flex; }
 html.sx-frame.sx-reader-fullscreen .main-col { width: 100%; }
 html.sx-frame.sx-reader-fullscreen .workspace {
   padding-top: max(8px, var(--safe-top)); padding-left: max(var(--gutter), env(safe-area-inset-left));

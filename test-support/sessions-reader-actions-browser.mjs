@@ -22,16 +22,16 @@ const answers = {
 for (const engine of [webkit, chromium]) {
   const browser = await engine.launch(engine === chromium ? { channel: 'chrome' } : {});
   try {
-    for (const [width, height, touch, right] of [[1119, 787, true, 84], [951, 539, true, 34], [390, 844, true, 0], [1440, 900, false, 0]]) {
-      const narrow = width < 760;
+    for (const [width, height, touch, right] of [[1119, 787, true, 84], [951, 539, true, 34], [548, 797, true, 0], [798, 548, true, 0], [390, 844, true, 0], [1440, 900, false, 0]]) {
+      const narrow = width < 760, duo = touch && width !== 390;
       const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, serviceWorkers: 'block',
         // A Duo keeps reporting its folded screen shape even with an open, much wider PWA viewport.
-        screen: touch && !narrow ? { width: 466, height: 678 } : { width, height } });
+        screen: duo ? { width: 466, height: 678 } : { width, height } });
       const submits = [];
       await context.addInitScript(duo => {
         Object.defineProperty(navigator, 'standalone', { value: true });
         if (duo) Object.defineProperty(visualViewport, 'scale', { value: 0.85 });
-      }, touch && !narrow);
+      }, duo);
       await context.route('**/*', async r => {
         const u = new URL(r.request().url());
         if (u.origin !== origin) return r.abort();
@@ -50,13 +50,18 @@ for (const engine of [webkit, chromium]) {
       });
       const page = await context.newPage();
       page.setDefaultTimeout(5000);
+      const launchers = page.locator('[data-sx="start-session"]:visible, #rail-start:visible');
+      await page.goto(route);
+      await launchers.first().waitFor();
+      assert.equal(await launchers.count(), 1, 'One active New session action on the index');
       await page.goto(detailRoute);
       await page.locator('#session-input').waitFor();
       await page.evaluate(right => {
         document.documentElement.style.setProperty('--safe-right', right + 'px');
         document.documentElement.style.setProperty('--safe-bottom', '34px');
       }, right);
-      if (touch && !narrow) assert.ok(await page.locator('html.short-screen').count());
+      assert.equal(await launchers.count(), 1, 'One active New session action while reading');
+      if (duo) assert.ok(await page.locator('html.short-screen').count());
       const list = page.locator('#sessions-list-col');
       const hide = page.getByRole('button', { name: 'Hide list', exact: true });
       const show = page.getByRole('button', { name: 'Show list', exact: true });
@@ -79,6 +84,25 @@ for (const engine of [webkit, chromium]) {
       }
       const field = page.locator('#session-input');
       await field.fill('Keep the current draft');
+      if (width === 1119 || width === 548) {
+        // The standalone device's panned software keyboard kept 380 CSS pixels visible starting at 407.
+        await page.evaluate(() => {
+          Object.defineProperties(visualViewport, {
+            height: { value: 380, configurable: true }, offsetTop: { value: 407, configurable: true },
+          });
+          visualViewport.dispatchEvent(new Event('resize'));
+        });
+        await page.locator('html.kb-up').waitFor();
+        const area = await field.boundingBox();
+        const button = await page.locator('[data-sx="reader-fullscreen"]').boundingBox();
+        assert.ok(area.y >= 407 && area.y + area.height <= 788, JSON.stringify(area));
+        assert.ok(button.y >= 407 && button.y + button.height < area.y, JSON.stringify(button));
+        await page.evaluate(() => {
+          delete visualViewport.height;
+          delete visualViewport.offsetTop;
+          visualViewport.dispatchEvent(new Event('resize'));
+        });
+      }
       await field.blur();
       const expand = page.getByRole('button', { name: 'Full screen', exact: true });
       await expand.click();
@@ -86,6 +110,7 @@ for (const engine of [webkit, chromium]) {
       await exit.waitFor();
       assert.equal(await list.isVisible(), false);
       assert.equal(await page.locator('.rail').isVisible(), false);
+      assert.equal(await launchers.count(), 1, 'One active New session action in full screen');
       const top = (await exit.boundingBox()).y;
       await page.locator('#session-body').evaluate(el => { el.scrollTop = 0; });
       await page.locator('#session-body').evaluate(el => { el.scrollTop = el.scrollHeight; });
