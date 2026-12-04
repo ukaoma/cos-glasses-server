@@ -831,8 +831,8 @@
   }
   function webAppCheck() {
     if (WEBAPP.state === 'checking') return;
-    if (typeof fetch !== 'function' || typeof DOMParser !== 'function') { WEBAPP.state = 'unavailable'; render(); return; }
-    WEBAPP.state = 'checking'; render();
+    if (typeof fetch !== 'function' || typeof DOMParser !== 'function') { WEBAPP.state = 'unavailable'; webAppPaint(); return; }
+    WEBAPP.state = 'checking'; webAppPaint();
     var mine = webAppFiles(document);
     fetch('/control/', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
       if (!r || !r.ok) throw new Error('not read');
@@ -840,9 +840,20 @@
     }).then(function (html) {
       var theirs = webAppFiles(new DOMParser().parseFromString(String(html || ''), 'text/html'));
       WEBAPP.state = !mine || !theirs ? 'unavailable' : theirs !== mine ? 'ready' : 'current';
-    }, function () { WEBAPP.state = 'failed'; }).then(function () { WEBAPP.at = Date.now(); render(); });
+    }, function () { WEBAPP.state = 'failed'; }).then(function () { WEBAPP.at = Date.now(); webAppPaint(); });
   }
-  function webAppGroup() {
+  // The check runs by itself when Settings opens, so its start and its answer redraw this one row in place, never the
+  // pane: a field being typed in elsewhere on Settings keeps its words, caret, selection and focus (Codex, WebKit, 12/04).
+  // Focus inside the row (its own button) moves to the new row's button. No row on screen: the next render draws it.
+  function webAppPaint() {
+    var box = pane && pane.querySelector ? pane.querySelector('#set-webapp') : null;
+    if (!box) return;
+    var had = !!(document.activeElement && box.contains && box.contains(document.activeElement));
+    box.innerHTML = webAppRows();
+    if (had) { var b = box.querySelector('button'); if (b && b.focus) b.focus({ preventScroll: true }); }
+  }
+  function webAppGroup() { return '<div id="set-webapp">' + webAppRows() + '</div>'; }
+  function webAppRows() {
     if (WEBAPP.state === 'ready') {
       return group('This web app', '', row('Update ready', 'A new version of COS Control is ready. Reload to start using it.',
         '<button type="button" class="cx-btn primary" data-set="webapp-reload">Reload</button>'));

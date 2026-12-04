@@ -85,7 +85,7 @@ function page(o: { mq?: boolean; still?: boolean; modal?: string; route?: string
     ;(on.touchend || []).forEach(fn => fn({ target, touches: [] }))
     return moves
   }
-  return { api, on, opts, pull, fire, row, btn, pane, timers, ind: () => ind, clicks: () => clicks }
+  return { api, on, opts, pull, fire, row, btn, pane, doc, timers, ind: () => ind, clicks: () => clicks }
 }
 const DOWN: Array<[number, number]> = [[100, 120], [101, 126], [102, 150], [102, 210]]
 
@@ -115,6 +115,12 @@ describe('the pull, wired (sliced from app.js)', () => {
     const desk = page({ mq: false }); desk.pull(DOWN); expect(desk.clicks()).toBe(0)
     const modal = page({ modal: 'ask' }); modal.pull(DOWN); expect(modal.clicks()).toBe(0)
     const field = page(); field.row.isField = true; field.pull(DOWN); expect(field.clicks()).toBe(0)
+  })
+  it('never while something is being typed: a focused field anywhere on the page (the keyboard is up)', () => {
+    const typing = page(); typing.doc.activeElement = { matches: (sel: string) => sel.includes('textarea') }
+    typing.pull(DOWN); expect(typing.clicks()).toBe(0)
+    const button = page(); button.doc.activeElement = { matches: () => false }
+    button.pull(DOWN); expect(button.clicks()).toBe(1)
   })
   it('a page with no Refresh of its own (the COS thread, a reader) or a disabled one is never pulled', () => {
     const none = page(); none.pane.querySelectorAll = () => []; none.pull(DOWN); expect(none.clicks()).toBe(0)
@@ -243,15 +249,22 @@ describe('Settings: the web app’s own row (slide 19)', () => {
     const loc = { href: 'https://mac.tail.ts.net:3143/control/#/settings', hash: '#/settings', replace: (u: string) => { replaced.push(u) }, reload() {} }
     // theme.js's own tryAgain, run as it is written, against this address.
     const tryAgain = new Function('location', 'URL', THEME_TRY + '\nreturn tryAgain;')(loc, URL)
-    const api = new Function('document', 'window', 'fetch', 'DOMParser', 'S', 'render', 'group', 'row', 'esc', 'location', BLOCK + '\nreturn { check: webAppCheck, group: webAppGroup, reload: webAppReload, files: webAppFiles, W: WEBAPP };')(
-      doc(mine), { CosLoad: { tryAgain } }, fetcher, FakeParser, { data: { health } }, () => { renders++ }, group, row, esc, loc)
-    return { api, calls, loc, replaced, renders: () => renders }
+    // The row's own box on screen: the check redraws it, never the pane (webAppPaint).
+    const box = { innerHTML: '', writes: 0, contains: () => false, querySelector: () => null }
+    const paneEl = { querySelector: (sel: string) => (sel === '#set-webapp' ? new Proxy(box, { set: (o: any, k, v) => { if (k === 'innerHTML') o.writes++; o[k] = v; return true } }) : null) }
+    const api = new Function('document', 'window', 'fetch', 'DOMParser', 'S', 'render', 'group', 'row', 'esc', 'location', 'pane', BLOCK + '\nreturn { check: webAppCheck, group: webAppRows, wrap: webAppGroup, reload: webAppReload, files: webAppFiles, W: WEBAPP };')(
+      { ...doc(mine), activeElement: null }, { CosLoad: { tryAgain } }, fetcher, FakeParser, { data: { health } }, () => { renders++ }, group, row, esc, loc, paneEl)
+    return { api, calls, loc, replaced, box, renders: () => renders }
   }
   const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
   it('the same files from the Mac: up to date, with the server’s real version; it asks for a fresh copy of the page', async () => {
     const k = kit(html())
-    k.api.check(); expect(k.api.group()).toContain('Checking for an update.'); await flush()
+    k.api.check(); expect(k.api.group()).toContain('Checking for an update.'); expect(k.box.innerHTML).toContain('Checking for an update.'); await flush()
     expect(k.calls).toEqual(['/control/ {"cache":"no-store","credentials":"same-origin"}'])
+    // The row redraws itself at the start and at the answer; the pane is never re-rendered (a field being typed keeps).
+    expect([k.box.writes, k.renders()]).toEqual([2, 0])
+    expect(k.box.innerHTML).toContain('Up to date.')
+    expect(k.api.wrap()).toBe('<div id="set-webapp">' + k.api.group() + '</div>')
     expect(k.api.W.state).toBe('current')
     expect(k.api.group()).toBe('<g>This web app|<r>COS Control web app|Version 7.0.123. Up to date.|<button type="button" class="cx-btn quiet" data-set="webapp-check">Check for update</button></r></g>')
   })
