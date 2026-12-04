@@ -276,7 +276,8 @@
     // Round four: a bar kept for actions is drawn at the height it will have once they draw (panes/cos-chat.css).
     bar.classList.toggle('nav-acts-due', due);
     document.body.classList.toggle('nav-acts-due', due);
-    crumbs.innerHTML = nameOnly ? '' : (now.steps || []).map(function (s) {
+    var sessionList = r.pane === 'sessions' && (!r.args.length || (r.args[0] === 't' && r.args[1] === 'sessions'));
+    crumbs.innerHTML = nameOnly && !sessionList ? '' : (now.steps || []).map(function (s) {
       return '<li class="crumb dim"><a href="' + esc(s.hash) + '" data-trail-back="' + s.back + '">' + esc(s.label) + '</a></li>';
     }).join('') + '<li class="crumb current' + (detail ? ' detail' : '') + '" aria-current="page">' + esc(now.here) + '</li>';
     $('nav-back').disabled = onToday;

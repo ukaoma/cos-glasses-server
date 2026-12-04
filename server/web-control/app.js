@@ -831,7 +831,20 @@
     var st = navState();
     if (navOverlay(st) || !st || !st.cosNav || !st.cosNav.back || !st.cosNav.trail || !st.cosNav.trail.length) return null;
     var t = st.cosNav.trail;
-    return t.map(function (s, i) { return { label: trailName(s.h, s.t), hash: s.h, back: t.length - i }; });
+    var steps = t.map(function (s, i) { return { label: trailName(s.h, s.t), hash: s.h, back: t.length - i }; });
+    var r = parseRoute();
+    if (r.pane === 'sessions' && r.args.length && !isTabRoute(r.args)) {
+      // Choosing neighboring sessions changes the reader, not its parent. Keep the most recent list
+      // and its real history offset, so selecting a crumb and pressing browser Back both land correctly.
+      var start = steps.length, list = null;
+      while (start > 0 && /^#\/sessions(?:\/|$)/.test(steps[start - 1].hash)) {
+        var entry = steps[--start];
+        if (!list && /^#\/sessions(?:\/t\/sessions)?\/?$/.test(entry.hash)) list = entry;
+      }
+      steps = steps.slice(0, start);
+      if (list) steps.push(list);
+    }
+    return steps.length ? steps : null;
   }
   // 7.0.33 A11: a step is named by what it shows, its title (a meeting's, a session's, "Message #2", a day's date), cut
   // to TRAIL_NAME_MAX characters with an ellipsis; a list is its pane. Only while the title is not loaded does the kind
@@ -7458,6 +7471,10 @@
       html = v.reason === 'native_target_fenced'
         ? refusalBox(SX_FENCE_PAUSED, sxSupplement(v.reason), checkDelivery)
         : refusalBox(v.reasonCopy, sxSupplement(v.reason), /fork/i.test(v.reasonCopy) ? forkBtn : '');
+      // An initial availability check can offer a fork before anyone has tried to send. Keep
+      // the explanation and its action together, without filling the idle reader with a refusal.
+      if (v.reason !== 'native_target_fenced' && /fork/i.test(v.reasonCopy))
+        html = '<details class="sx-availability"><summary>Reply unavailable · Fork options</summary>' + html + '</details>';
     }
     // Activity refreshes must leave an open confirmation and its focused button in place.
     if (box.__verdictHtml !== html) {

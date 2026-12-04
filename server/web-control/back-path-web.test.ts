@@ -180,6 +180,17 @@ describe('Back stays in reach on a tall phone', () => {
 // steps; the last step is always where Back goes. The browser check is W1_evidence/7030/items_check.cjs (T1 to T4).
 describe('the trail row: how he got here, from Back\'s own marks', () => {
   const fakeDoc = () => { const el: any = { hidden: true, innerHTML: '', clientWidth: 0, querySelectorAll: () => [], querySelector: () => null, classList: { add() {}, remove() {} } }; return { el, doc: { getElementById: (id: string) => (id === 'nav-trail' ? el : null) } } }
+  it('peer Sessions have one list crumb while Back still visits the previous reader', () => {
+    const b = browser('#/today')
+    b.link('#/sessions/t/sessions'); b.link('#/sessions/claude/a'); b.name('First reader')
+    b.link('#/sessions/claude/b'); b.name('Second reader')
+    expect(b.k.navTrail().map((s: any) => [s.hash, s.back])).toEqual([['#/today', 3], ['#/sessions/t/sessions', 2]])
+    b.k.goBack(); expect(b.location.hash).toBe('#/sessions/claude/a')
+    b.link('#/sessions'); b.link('#/sessions/claude/a')
+    const trail = b.k.navTrail()
+    expect(trail.map((s: any) => s.label)).toEqual(['Today', 'Sessions'])
+    b.history.go(-trail[1].back); expect(b.location.hash).toBe('#/sessions')
+  })
   it('Anand\'s case: Today, Speakers, a review, Open meeting: each step by its title (7.0.33 A11; "Naming voices" until 7.0.32)', () => {
     const f = fakeDoc(), b = browser('#/today', { document: f.doc })
     b.link('#/speakers'); b.link('#/speakers/review/m1'); b.name('Pricing review with Gina')

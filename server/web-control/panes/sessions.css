@@ -699,6 +699,8 @@ html.sx-frame .sx-docked .sx-dock { max-height: none; padding-top: 0; }
 /* The working line: the state, its time and what it is doing, then the chat bubble and expand. No Stop here. */
 .sx-docked .sx-wline { display: flex; align-items: center; gap: 8px; flex: none; min-height: 44px; }
 html.sx-frame .sx-docked .sx-wline > .sx-activity { flex: 1 1 auto; min-width: 0; min-height: 0; max-height: none; overflow: hidden; }
+.sx-docked[data-dock='middle'] .sx-wline > .sx-activity { margin-bottom: 0; padding-block: 0; }
+.sx-docked .sx-availability > summary { box-sizing: border-box; min-height: 44px; padding: 12px 8px; cursor: pointer; font: 600 14px/20px var(--body); color: var(--ink); }
 .sx-docked .sx-act-label, .sx-docked .sx-act-prompt, .sx-docked .sx-act-stop, .sx-docked .sx-act-tail { display: none; }
 .sx-docked .sx-act-state { height: 44px; margin-top: 0; }
 .sx-docked .sx-act-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

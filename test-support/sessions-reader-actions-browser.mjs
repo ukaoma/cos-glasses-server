@@ -7,15 +7,19 @@ const origin = 'https://studio.fixture.ts.net';
 const assets = new URL('../server/web-control/', import.meta.url);
 const route = origin + '/control/#/sessions';
 const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml' };
-const sample = { id: 'session-fixture', provider: 'claude', display_label: 'Morning review', recent_turns:
+const sample = { id: 'session-fixture', provider: 'claude', display_label: 'Morning review', pinned: true, alive: true, modified: new Date().toISOString(), recent_turns:
   Array.from({ length: 50 }, (_, i) => ({ role: 'assistant', text: 'Transcript line ' + i + '. '.repeat(20) })) };
+const question = { ...sample, id: 'waiting-fixture', display_label: 'Question fixture', agent_state: 'waiting',
+  waiting_source: 'turn_end', waiting_kind: 'question', waiting_detail: 'Run the review now?', waiting_choices: ['Run review', 'Later'] };
 const detailRoute = route + '/claude/' + sample.id;
 const answers = {
   '/api/web-session/status': { authenticated: true, serverName: 'Fixture' },
-  '/api/agent-sessions': { sessions: [sample] },
+  '/api/agent-sessions': { sessions: [sample, question] },
   ['/api/agent-sessions/claude/' + sample.id]: sample,
+  ['/api/agent-sessions/claude/' + question.id]: question,
   '/api/agent-sessions/claude/new-fixture': { ...sample, id: 'new-fixture', display_label: 'New fixture session' },
   '/api/health': { status: 'ok', features: { durableQueryJobs: true, durableQueryJobsProtocol: 1, claude: true } },
+  ['/api/agent-sessions/claude/' + sample.id + '/attachability']: { attachable: false, reason: 'unverifiable_liveness_socket', reasonCopy: 'COS could not confirm the owning app is still live, so it will not continue this thread. Fork it instead.' },
   '/api/models': { options: [] },
   '/api/message-counter': { era: 'fixture-era' },
 };
@@ -64,6 +68,7 @@ for (const engine of [webkit, chromium]) {
       const listNav = isSplit ? await nav.boundingBox() : null;
       if (isSplit) {
         assert.ok(listNav && listNav.height > 0, 'The bare list keeps the reader toolbar');
+        assert.equal(await nav.locator('#crumbs').innerText(), 'Sessions');
         assert.ok(await nav.getByRole('button', { name: 'Start a session' }).isVisible());
       }
       if (duo && width < 600) {
@@ -76,8 +81,20 @@ for (const engine of [webkit, chromium]) {
         await page.locator('#sessions-view-menu').getByRole('menuitem', {name: 'Usage',exact: true}).waitFor();
         await page.keyboard.press('Escape');
       }
-      await page.goto(detailRoute);
+      await page.locator('button[data-session="claude|' + sample.id + '"]').click();
       await page.locator('#session-input').waitFor();
+      const options = page.locator('#session-verdict .sx-availability');
+      await options.waitFor();
+      const dock = await page.locator('#session-dock').boundingBox();
+      const thread = await page.locator('#session-body').boundingBox();
+      assert.ok(dock.height <= 182 && thread.height >= dock.height, JSON.stringify({ width, dock, thread }));
+      const summary = options.locator('summary');
+      await summary.focus(); await page.keyboard.press('Enter');
+      const fork = options.getByRole('button', { name: 'Fork with this message' });
+      assert.ok(await fork.isVisible());
+      await fork.focus(); assert.ok(await fork.evaluate(el => el === document.activeElement));
+      await summary.click();
+      assert.equal(await fork.isVisible(), false);
       if (isSplit) {
         const navBox = await nav.boundingBox();
         assert.ok(Math.abs(navBox.height - listNav.height) < 1);
@@ -164,6 +181,18 @@ for (const engine of [webkit, chromium]) {
       assert.equal(await field.inputValue(), 'Keep the current draft');
       await page.getByRole('link', { name: 'Open session' }).click();
       await page.getByRole('heading', { name: 'New fixture session' }).waitFor();
+      const crumbs = page.locator(width < 600 ? '#nav-trail' : '#crumbs');
+      assert.doesNotMatch(await crumbs.textContent(), /Morning review/, 'A peer session is never the parent');
+      if (isSplit) {
+        await page.goto(route);
+        const first = page.locator('button[data-session="claude|' + sample.id + '"]');
+        await first.click(); await page.getByRole('heading', { name: sample.display_label }).waitFor();
+        await page.goto(route);
+        await first.click(); await page.getByRole('heading', { name: sample.display_label }).waitFor();
+        assert.deepEqual(await crumbs.locator('a').allTextContents(), ['Sessions']);
+        await crumbs.locator('a').click(); await launchers.first().waitFor();
+        assert.equal(page.url(), route);
+      }
       // Start directly from the bare list too. The Open session receipt must only take one row in the frame.
       await page.goto(route);
       await page.reload();
@@ -200,7 +229,19 @@ for (const engine of [webkit, chromium]) {
         assert.ok(body.y >= 407 && body.height >= 44 && body.y + body.height <= composer.y + 1 && composer.y + composer.height <= 788,
           JSON.stringify({ body, composer }));
       }
-      console.log(engine.name(), width, height, 'PASS');
+      await page.goto(route); await page.reload();
+      await page.locator('button[data-session="claude|' + question.id + '"]').click();
+      const card = page.locator('#session-mac-q');
+      await card.getByText('Run the review now?', { exact: true }).waitFor();
+      for (const choice of question.waiting_choices) {
+        const button = card.getByRole('button', { name: choice });
+        await button.click({ trial: true });
+        assert.ok(await button.isEnabled());
+        assert.ok(await button.evaluate(el => {
+          const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }), 'Question action tap target is reachable: ' + choice);
+      }
+      console.log(engine.name(), width, height, 'PASS', JSON.stringify({ idleDock: dock.height, idleTranscript: thread.height, questionChoices: question.waiting_choices.length }));
       await context.close();
     }
   } finally { await browser.close(); }
