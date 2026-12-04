@@ -1011,7 +1011,9 @@
       { label: 'Filters', icon: 'filter', go: '#wk-filter-btn', bar: true, rail: false }] },
     meetings: { when: function (r) { return r.args.length > 0; }, acts: [
       { label: 'Ask about this meeting', icon: 'ask', field: '.mt-ask-input', bar: true }] },
-    memories: { acts: [{ label: 'Ask the graph', icon: 'ask', field: '#mm-ask-q', bar: true }] }
+    // due (navActsDue only): the route on which the action is sure to draw. Ask the graph is drawn in the Knowledge
+    // graph reader (#/memories/k, #/memories/k/graph), not on the index, so the bare index keeps no empty bar.
+    memories: { acts: [{ label: 'Ask the graph', icon: 'ask', field: '#mm-ask-q', bar: true, due: function (r) { return r.args[0] === 'k' && r.args[1] !== 'sources' && r.args[1] !== 'setup'; } }] }
   };
   function railPaneKey(r) {
     var t = Object.prototype.hasOwnProperty.call(RAIL_TABLE, r.pane) && r.pane !== 'usage' ? RAIL_TABLE[r.pane] : null;
@@ -1024,8 +1026,11 @@
   function navActsDue(r) {
     r = r || parseRoute();
     var key = railPaneKey(r), acts = key ? RAIL_TABLE[key].acts : [];
-    for (var i = 0; i < acts.length; i++) if (acts[i].bar) return true;
-    return r.pane === 'messages' && !r.args.length && typeof openChatFits === 'function' && openChatFits();
+    for (var i = 0; i < acts.length; i++) if (acts[i].bar && (!acts[i].due || acts[i].due(r))) return true;
+    // Messages' list: only beside a COS chat (round two: no chat, no Jump to latest or Full screen, no bar).
+    var chat = typeof window !== 'undefined' && window.COSWeb ? window.COSWeb.cosChat : null;
+    return r.pane === 'messages' && !r.args.length && typeof openChatFits === 'function' && openChatFits() &&
+      !!(chat && chat.known && chat.known() && chat.on && chat.on());
   }
   function railPaneButton(cls, words, key) {
     return function (a, i) {
@@ -5802,12 +5807,12 @@
       }
       receipt.textContent = job.status === 'completed' ? 'Session finished.' : 'Session requested. Waiting for the assistant…';
       if (job.status === 'completed') return;
-      if (pass >= 8) { receipt.textContent = 'Session requested. ' + refreshWords('the list to check its progress') + '.'; return; }
+      if (pass >= 8) { receipt.textContent = 'Session requested. ' + (pullOn() ? 'Pull down to check its progress' : 'Refresh the list to check its progress') + '.'; return; }
       setTimeout(function () {
         if (lastJob !== id) return;
         api('/api/query-jobs/by-client/' + id + '?generation=1').then(function (data) {
           showJob(data.job, id, pass + 1);
-        }, function () { if (lastJob === id) receipt.textContent = 'Session requested. ' + refreshWords('the list to check its progress') + '.'; });
+        }, function () { if (lastJob === id) receipt.textContent = 'Session requested. ' + (pullOn() ? 'Pull down to check its progress' : 'Refresh the list to check its progress') + '.'; });
       }, Math.min(1000 * (pass + 1), 5000));
     }
     // What Start would send now. The key is the admission's identity: the same key re-sends the same clientJobId.
@@ -12138,8 +12143,8 @@
   window.COSWeb.pane = function (name) { return PANES[name] || null; };
   // S1: shell.js's pane shortcuts ask the same question Cmd/Ctrl+K does: is a layer on screen?
   window.COSWeb.modalLayer = modalLayer;
-  window.COSWeb.apiReadTimeoutMs = API_READ_TIMEOUT_MS;
-  window.COSWeb.navActsDue = navActsDue;   // shell.js paintNavbar: the bar shows from the first paint where it will act   // a pane's own read gives up when api()'s reads do (settings.js)
+  window.COSWeb.apiReadTimeoutMs = API_READ_TIMEOUT_MS;   // a pane's own read gives up when api()'s reads do (settings.js)
+  window.COSWeb.navActsDue = navActsDue;   // shell.js paintNavbar: the bar shows from the first paint where it will act
   window.COSWeb.plainMessage = plainMessage; window.COSWeb.notSetUp = notSetUp;
   // Tap, then tap again (Today's Dismiss, Stop and Send anyway; a question card's Allow, Deny and Send): the second tap
   // counts only once the first has been on screen ARM_CONFIRM_MS, so a double tap or a finger bounce arms and never
@@ -12783,16 +12788,17 @@
   }
   function pullOn() { try { return !!(window.matchMedia && window.matchMedia(PULL_MQ).matches); } catch (_e) { return false; } }
   /** QA review: the words for Refresh on this device. Where the page is pulled (the icon is not drawn) they say so:
-   *  refreshWords() "Pull down to refresh", refreshWords('to try again') "Pull down to try again", refreshWords('Work')
-   *  "Pull down to refresh Work"; elsewhere the header's Refresh: "Refresh", "Refresh to try again", "Refresh Work".
-   *  mid: lower case first, for the middle of a sentence. Read each time it is drawn, so a fold changes it. */
-  function refreshWords(rest, mid) {
+   *  refreshHintWords() "Pull down to refresh", refreshHintWords('to try again') "Pull down to try again",
+   *  refreshHintWords('Work') "Pull down to refresh Work"; elsewhere the header's Refresh: "Refresh", "Refresh to try
+   *  again", "Refresh Work". mid: lower case first, for the middle of a sentence. Read each time it is drawn, so a fold
+   *  changes it. Not refreshWords: that is Today's summary-answer helper above (round two blocker, 12/04). */
+  function refreshHintWords(rest, mid) {
     var r = rest ? String(rest) : '', out;
     if (!pullOn()) out = 'Refresh' + (r ? ' ' + r : '');
     else out = /^(to|for) /.test(r) ? 'Pull down ' + r : 'Pull down to refresh' + (r ? ' ' + r : '');
     return mid ? out.charAt(0).toLowerCase() + out.slice(1) : out;
   }
-  if (typeof window !== 'undefined' && window.COSWeb) window.COSWeb.refreshWords = refreshWords;
+  if (typeof window !== 'undefined' && window.COSWeb) window.COSWeb.refreshHintWords = refreshHintWords;
   // QA review: the hidden icon tells a sighted touch user nothing, so Today says it once, quietly, under its header, until
   // the first pull that refreshes on this device (remembered in this browser, never shown again). The slide draws only
   // the arrow while pulling; this one muted line is the first-open cue.
@@ -12816,12 +12822,20 @@
     var se = document.scrollingElement || document.documentElement;
     return !!(se && se.scrollTop > 0) || (window.scrollY || 0) > 0;
   }
-  /** The finger is on something that scrolls sideways (a tab strip, a row of chips): its swipe is never a pull. */
+  /** The finger is on something that scrolls sideways (a tab strip, a row of chips): its swipe is never a pull. Round two:
+   *  exactly a sideways scroller: overflow-x auto or scroll and at least 16 px wider than its box, and not a vertical
+   *  scroller. A vertical scroller (Sessions' list, the folded Duo's framed workspace; overflow-y auto makes overflow-x
+   *  compute to auto) must never count, or the page could not be pulled at all. "Not a vertical scroller" reads its
+   *  height too, not overflow-y alone: a strip that sets only overflow-x: auto has overflow-y computed to auto as well
+   *  (CSS turns the other axis's visible into auto), so overflow-y alone would never let a tab strip count. */
   function pullSideways(node) {
     for (var el = node; el && el.nodeType === 1; el = el.parentElement) {
-      if (!(el.scrollWidth > el.clientWidth + 1)) continue;
-      var ox = ''; try { ox = String(window.getComputedStyle(el).overflowX || ''); } catch (_e) { ox = ''; }
-      if (ox === 'auto' || ox === 'scroll') return true;
+      if (!(el.scrollWidth - el.clientWidth >= 16)) continue;
+      var cs = null; try { cs = window.getComputedStyle(el); } catch (_e) { cs = null; }
+      var ox = cs ? String(cs.overflowX || '') : '', oy = cs ? String(cs.overflowY || '') : '';
+      if (ox !== 'auto' && ox !== 'scroll') continue;
+      if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight - el.clientHeight > 1) continue;   // it scrolls up and down
+      return true;
     }
     return false;
   }
@@ -12840,8 +12854,9 @@
     el.style.transform = 'translateY(' + y + 'px)' + (busy || still ? '' : ' rotate(' + Math.round(dist * 3) + 'deg)');
   }
   /** Press the page's own Refresh; the arrow turns at least 600 ms, and longer only while that control stays disabled
-   *  (8 s at most). Only Today, Work, Meetings, Speakers and Sessions disable theirs while reading; on the other pages the
-   *  arrow stops at 600 ms whether or not the read has finished: there is no shared "still reading" signal to wait on. */
+   *  (8 s at most). Only Today, Work, Meetings, Speakers and Sessions' header (not its list head's icon) disable theirs
+   *  while reading; on the other pages the arrow stops at 600 ms whether or not the read has finished: there is no
+   *  shared "still reading" signal to wait on. */
   function pullRun(btn) {
     var started = Date.now();
     PULL.running = true;
@@ -12896,7 +12911,9 @@
       if (pullScrolled(t)) return no('scrolled');
       if (pullSideways(t)) return no('sideways');
       // Never while something is being typed (a field has focus, the keyboard is up): a refresh could redraw under it.
-      var ae = document.activeElement; if (ae && ae.matches && ae.matches(PULL_EDIT)) return no('field');
+      // Round two: only a field on screen in this page counts: WebKit can keep focus on a field in a pane a route hid.
+      var ae = document.activeElement, cur = $('pane-' + parseRoute().pane);
+      if (ae && ae.matches && ae.matches(PULL_EDIT) && ae.getClientRects && ae.getClientRects().length && (!cur || !cur.contains || cur.contains(ae) || !(ae.closest && ae.closest('.pane')))) return no('field');
       var btn = pullTarget(); if (!btn) return;
       PULL.g = { x0: e.touches[0].clientX, y0: e.touches[0].clientY, lock: '', scrolled: false, btn: btn, ready: false };
       document.addEventListener('touchmove', move, { passive: false });

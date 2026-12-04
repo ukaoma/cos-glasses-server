@@ -1,6 +1,6 @@
 /**
  * QA review (2026-12-04): on the phone and the folded Duo the Refresh icon is not drawn (the page is pulled), yet many
- * lines told the person to "Refresh". One helper (app.js refreshWords, W.refreshWords) gives this device's words: where
+ * lines told the person to "Refresh". One helper (app.js refreshHintWords, W.refreshHintWords) gives this device's words: where
  * the pull applies "Pull down to refresh" and its sentence forms, elsewhere the header's Refresh, as before. The routed
  * lines read it each time they are drawn. Today also says once, quietly, under its header, that the page pulls, until the
  * first pull on this device. The helper and the cue run sliced from app.js; three routed lines run sliced from their panes.
@@ -25,7 +25,7 @@ function app(pulls: boolean, store: Record<string, string> = {}) {
   const cue = { hidden: true }
   const win: any = { matchMedia: (q: string) => ({ matches: q === PULL_MQ ? pulls : false }), localStorage: { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v } },
     COSWeb: {}, addEventListener() {} }
-  const api = new Function('window', 'document', '$', 'parseRoute', 'modalLayer', 'setTimeout', 'layoutCrumb', PULL_SRC + '\nreturn { words: refreshWords, cueSync: pullCueSync, run: pullRun };')(
+  const api = new Function('window', 'document', '$', 'parseRoute', 'modalLayer', 'setTimeout', 'layoutCrumb', PULL_SRC + '\nreturn { words: refreshHintWords, cueSync: pullCueSync, run: pullRun };')(
     win, { addEventListener() {}, body: { appendChild() {} }, createElement: () => ({ classList: { toggle() {} }, style: {}, setAttribute() {} }) },
     (id: string) => (id === 'today-pull-cue' ? cue : null), () => ({ pane: 'today', args: [] }), () => '', () => 0, () => true)
   return { ...api, cue, store, win }
@@ -40,21 +40,21 @@ describe('one helper for the Refresh words', () => {
       .toEqual(['Refresh', 'Refresh to try again', 'Refresh for a current forecast', 'Refresh Work', 'Refresh in a moment', 'refresh'])
   })
   it('is handed to the panes, and each routed pane falls back to the same desk words without it', () => {
-    expect(app(true).win.COSWeb.refreshWords).toBeTypeOf('function')
+    expect(app(true).win.COSWeb.refreshHintWords).toBeTypeOf('function')
     for (const f of ['messages', 'settings', 'plan-ruler', 'speakers', 'work', 'today-actions', 'memories']) {
       const src = read('panes/' + f + '.js'), line = /\n(  function rw\(rest, mid\) \{[^\n]*\})\n/.exec(src)
       expect(line, f).toBeTruthy()
       const rw = (W: Record<string, unknown>) => new Function('W', line![1] + '\nreturn rw;')(W)
       expect(rw({})('to try again'), f).toBe('Refresh to try again')
       expect(rw({})('', true), f).toBe('refresh')
-      expect(rw({ refreshWords: (r: string) => 'Pull down ' + r })('to try again'), f).toBe('Pull down to try again')
+      expect(rw({ refreshHintWords: (r: string) => 'Pull down ' + r })('to try again'), f).toBe('Pull down to try again')
     }
   })
 })
 
 describe('the routed lines change with it (three of them, run from their panes)', () => {
-  const PULLW = { refreshWords: app(true).words }, DESKW = { refreshWords: app(false).words }
-  const rwOf = (W: any) => (rest?: string, mid?: boolean) => W.refreshWords(rest, mid)
+  const PULLW = { refreshHintWords: app(true).words }, DESKW = { refreshHintWords: app(false).words }
+  const rwOf = (W: any) => (rest?: string, mid?: boolean) => W.refreshHintWords(rest, mid)
   it('Messages’ archive error, Speakers’ held audio, Memories’ count age', () => {
     const msg = slice(read('panes/messages.js'), '  function archiveBody() {', '\n  }\n') + '\n  }\n'
     const archive = (W: any) => new Function('S', 'esc', 'rw', msg + 'return archiveBody();')({ q: '', daysState: 'error' }, (s: string) => s, rwOf(W))
@@ -71,7 +71,43 @@ describe('the routed lines change with it (three of them, run from their panes)'
   it('no routed line still says Refresh in its own words', () => {
     for (const [f, s] of [['panes/messages.js', 'Refresh to load'], ['panes/messages.js', 'then refresh.'], ['panes/settings.js', 'checked. Refresh to try again'], ['panes/plan-ruler.js', 'Refresh to read'],
       ['panes/plan-ruler.js', 'Refresh for a current forecast'], ['panes/speakers.js', 'Refresh in a moment'], ['panes/work.js', 'Intake. Refresh.'], ['panes/today-actions.js', 'Intake. Refresh.'],
-      ['panes/memories.js', 'ago. Refresh to check again'], ['app.js', 'Session requested. Refresh the list']]) expect(read(f), f + ': ' + s).not.toContain(s)
+      ['panes/memories.js', 'ago. Refresh to check again'], ['app.js', "Session requested. Refresh the list"]]) expect(read(f), f + ': ' + s).not.toContain(s)
+  })
+  it('the Sessions start receipt: “Pull down to check its progress.” where the page is pulled, the desk words elsewhere (round two)', () => {
+    const fn = (name: string) => { const a = APP.indexOf('  function ' + name + '('); let i = APP.indexOf('{', a), d = 0; for (; i < APP.length; i++) { if (APP[i] === '{') d++; else if (APP[i] === '}' && --d === 0) break } return APP.slice(a, i + 1) }
+    const lines = APP.split('\n').filter(l => l.includes("receipt.textContent = 'Session requested. '"))
+    expect(lines).toHaveLength(2)
+    for (const l of lines) expect(l).toContain("(pullOn() ? 'Pull down to check its progress' : 'Refresh the list to check its progress')")
+    const say = (pulls: boolean) => new Function('window', 'PULL_MQ', fn('pullOn') + "\nreturn 'Session requested. ' + (pullOn() ? 'Pull down to check its progress' : 'Refresh the list to check its progress') + '.';")(
+      { matchMedia: () => ({ matches: pulls }) }, PULL_MQ)
+    expect([say(true), say(false)]).toEqual(['Session requested. Pull down to check its progress.', 'Session requested. Refresh the list to check its progress.'])
+  })
+})
+
+describe('round two: a Refresh instruction saved into state is put in words when drawn, so a fold after the error changes it', () => {
+  const kit = (f: string) => {
+    const src = read('panes/' + f + '.js')
+    const lines = ['  function rw(', '  function rwLater(', '  function rwNow('].map(m => { const i = src.indexOf(m); expect(i, f + m).toBeGreaterThan(0); return src.slice(i, src.indexOf('\n', i)) })
+    let pulls = true
+    const W = { refreshHintWords: (rest?: string, mid?: boolean) => { const o = pulls ? (rest && /^(to|for) /.test(rest) ? 'Pull down ' + rest : 'Pull down to refresh' + (rest ? ' ' + rest : '')) : 'Refresh' + (rest ? ' ' + rest : ''); return mid ? o[0]!.toLowerCase() + o.slice(1) : o } }
+    const api = new Function('W', lines.join('\n') + '\nreturn { later: rwLater, now: rwNow };')(W)
+    return { ...api, src, fold: (p: boolean) => { pulls = p } }
+  }
+  it('Settings’ phone pings, Usage’s plan read and Work’s board and handoff: saved as a marker, drawn in this device’s words', () => {
+    for (const [f, saves, draws] of [
+      ['settings', ["PUSH.error = 'Phone pings could not be checked. ' + rwLater('to try again') + '.'", "PUSH.error = 'Delivery has stopped if the device was removed. ' + rwLater("], ['esc(rwNow(PUSH.error))']],
+      ['plan-ruler', ["S.error = 'Plan use could not be read. ' + rwLater('to try again') + '.'"], ["esc(rwNow(S.error) || 'Plan use was not read.')", 'esc(rwNow(S.error)) + \' Showing previous readings.', "rwNow(S.error) || 'No plan readings yet.'"]],
+      ['work', ["S.boardError = err.message || 'Work board is unavailable. ' + rwLater('before trying again') + '.'", "h.pollStopped = 'Stopped checking: COS on your Mac did not answer. ' + rwLater('to check again') + '.'"], ['esc(rwNow(S.boardError))', 'esc(rwNow(r.pollStopped))']],
+    ] as const) {
+      const k = kit(f)
+      for (const s of saves) expect(k.src, f + ': ' + s).toContain(s)
+      for (const s of draws) expect(k.src, f + ': ' + s).toContain(s)
+      const saved = 'Plan use could not be read. ' + k.later('to try again') + '.'
+      k.fold(true); expect(k.now(saved)).toBe('Plan use could not be read. Pull down to try again.')
+      k.fold(false); expect(k.now(saved)).toBe('Plan use could not be read. Refresh to try again.')   // unfolded after the error
+      expect(k.now('Plain words, no marker.')).toBe('Plain words, no marker.')
+      expect(k.now('')).toBe('')
+    }
   })
 })
 

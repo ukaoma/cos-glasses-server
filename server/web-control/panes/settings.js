@@ -9,8 +9,12 @@
 (function () {
   'use strict';
   var W = window.COSWeb;
-  // QA review: the Refresh instruction in this device's words (app.js refreshWords: "Pull down to ..." where the page is pulled).
-  function rw(rest, mid) { if (W.refreshWords) return W.refreshWords(rest, mid); var o = 'Refresh' + (rest ? ' ' + rest : ''); return mid ? 'r' + o.slice(1) : o; }
+  // QA review: the Refresh instruction in this device's words (app.js refreshHintWords: "Pull down to ..." where the page is pulled).
+  function rw(rest, mid) { if (W.refreshHintWords) return W.refreshHintWords(rest, mid); var o = 'Refresh' + (rest ? ' ' + rest : ''); return mid ? 'r' + o.slice(1) : o; }
+  // Round two: a Refresh instruction saved into state (an error kept until the next read) is stored as a marker and put
+  // in this device's words when drawn (rwNow), so a fold or unfold after the error shows the new device's words.
+  function rwLater(rest, mid) { return '\u0001' + (mid ? '1' : '0') + (rest || '') + '\u0001'; }
+  function rwNow(text) { return String(text || '').replace(/\u0001([01])([^\u0001]*)\u0001/g, function (_m, mid, rest) { return rw(rest, mid === '1'); }); }
   var $ = W.$, esc = W.esc, api = W.api;
   var pane = $('pane-settings');
   var S = { data: null, state: 'idle', refreshing: false, refreshAt: 0, loadedAt: 0, failedAt: 0 };
@@ -219,7 +223,7 @@
       });
     }).catch(function () {
       if (!current()) return;
-      PUSH.reading = false; PUSH.error = 'Phone pings could not be checked. ' + rw('to try again') + '.'; render();
+      PUSH.reading = false; PUSH.error = 'Phone pings could not be checked. ' + rwLater('to try again') + '.'; render();
     });
   }
   function pushBody() {
@@ -241,7 +245,7 @@
       rows += row(d.label, 'Added ' + String(d.addedAt || '').slice(0, 10) + (current && current.id === d.id ? ' · This phone' : ''),
         '<button type="button" class="btn cx-push-action" data-set="push-remove" data-device="' + esc(d.id) + '"' + (PUSH.busy ? ' disabled' : '') + '>Remove</button>');
     });
-    if (PUSH.error) rows += '<p role="status" class="cx-set-blurb">' + esc(PUSH.error) + '</p>';
+    if (PUSH.error) rows += '<p role="status" class="cx-set-blurb">' + esc(rwNow(PUSH.error)) + '</p>';
     return group('Phone pings', 'The Mac sends encrypted notifications through Apple. Apple sees delivery timing, not the words. The Mac must be awake and online.', rows);
   }
   function pushFinish() { ++PUSH.generation; PUSH.busy = false; PUSH.reading = false; render(); }
@@ -257,7 +261,7 @@
         if (!ok) throw new Error('unsubscribe');
         PUSH.subscription = null;
       }, function () { throw new Error('unsubscribe'); });
-    }).then(function () { PUSH.error = 'Device removed. COS will send no more pings to it.'; pushFinish(); }, function () { PUSH.error = 'Delivery has stopped if the device was removed. ' + rw('to check and finish turning off this phone') + '.'; pushFinish(); });
+    }).then(function () { PUSH.error = 'Device removed. COS will send no more pings to it.'; pushFinish(); }, function () { PUSH.error = 'Delivery has stopped if the device was removed. ' + rwLater('to check and finish turning off this phone') + '.'; pushFinish(); });
   }
   function pushClick(act, button) {
     if (!pushOn() || PUSH.busy || !PUSH.known) return;
@@ -665,7 +669,7 @@
     }
     // F1 (A4): Refresh keeps the settings on screen; the new values swap in when they arrive.
     if (act && act.indexOf('push-') === 0) { pushClick(act, t); return; }
-    if (act === 'webapp-check') return webAppCheck();   // Anand slide 19
+    if (act === 'webapp-check') return webAppCheck(true);   // Anand slide 19: a check the person started
     if (act === 'webapp-reload') return webAppReload();
     if (act === 'refresh') {
       ++PUSH.generation; PUSH.loaded = false; PUSH.error = '';
@@ -811,7 +815,7 @@
   // page's lists are missing or malformed, or a listed file has no hash, the check says it is unavailable.
   // Checked once when Settings opens (a minute apart at most) and on Check for update; never polled. Reload loads a fresh
   // address on #/settings. The version is the server's own.
-  var WEBAPP = { state: 'idle', at: 0 };
+  var WEBAPP = { state: 'idle', at: 0, byHand: false };
   var WEBAPP_LISTS = ['boot-scripts', 'boot-styles', 'amber-style', 'lazy-panes', 'memories-graph-assets'];
   var WEBAPP_REF = /^(\/control\/[A-Za-z0-9_./-]+)\?v=([0-9a-f]+)/;
   /** Every versioned file a page declares, sorted, one per line; '' when its lists are missing or malformed. */
@@ -858,8 +862,9 @@
     var v = el && el.getAttribute ? String(el.getAttribute('content') || '') : '';
     return /^[0-9a-f]{16}$/.test(v) ? v : '';
   }
-  function webAppCheck() {
-    if (WEBAPP.state === 'checking') return;
+  function webAppCheck(byHand) {
+    if (WEBAPP.state === 'checking') return;   // a press while it checks does nothing (the button stays focusable)
+    WEBAPP.byHand = !!byHand;
     if (typeof fetch !== 'function' || typeof DOMParser !== 'function') { WEBAPP.state = 'unavailable'; webAppPaint(); webAppCrumb('unavailable', 0); return; }
     WEBAPP.state = 'checking'; webAppPaint();
     var mine = webAppFiles(document), mineStamp = webAppStamp(document);
@@ -896,8 +901,11 @@
   // so a screen reader hears it without focus moving. Checking is not said.
   var WEBAPP_SAID = { current: 'Up to date.', ready: 'Update ready. Reload to start using the new version.', unavailable: 'The update check is unavailable here.', failed: 'Could not check for an update.' };
   function webAppGroup() { return '<div id="set-webapp">' + webAppRows() + '</div><p id="set-webapp-said" class="sr-only" role="status" aria-live="polite"></p>'; }
+  // Round two: the automatic check on open is said only when it finds an update or fails, so a screen reader does not
+  // hear "Up to date" on every Settings open; a check the person started is always said.
   function webAppSay() {
     var el = pane && pane.querySelector ? pane.querySelector('#set-webapp-said') : null, text = WEBAPP_SAID[WEBAPP.state] || '';
+    if (!WEBAPP.byHand && WEBAPP.state !== 'ready' && WEBAPP.state !== 'failed') text = '';
     if (el && text) { el.textContent = ''; el.textContent = text; }
   }
   function webAppRows() {
@@ -908,7 +916,8 @@
     var h = S.data && S.data.health, ver = h && h.server_version ? 'Version ' + h.server_version + '. ' : '';
     var said = { checking: 'Checking for an update.', failed: 'Could not check for an update.', unavailable: 'The update check is unavailable here.', current: 'Up to date.' }[WEBAPP.state] || '';
     return group('This web app', '', row('COS Control web app', (ver + said).trim(),
-      '<button type="button" class="cx-btn quiet" data-set="webapp-check"' + (WEBAPP.state === 'checking' ? ' disabled' : '') + '>Check for update</button>'));
+      // Round two: aria-disabled, not disabled, while it checks, so the button keeps keyboard focus through the redraw.
+      '<button type="button" class="cx-btn quiet" data-set="webapp-check"' + (WEBAPP.state === 'checking' ? ' aria-disabled="true"' : '') + '>Check for update</button>'));
   }
   /** theme.js's fresh address (a normal load takes unchanged files from the cache; it keeps the route, #/settings, since
    *  this row is drawn only on Settings). No pane replaces the address itself (back-path-web.test.ts). */

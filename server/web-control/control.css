@@ -116,9 +116,9 @@
   /* Anand slide 15: a bar that would only name the page (no Back, no way you came, no actions) is not drawn, and the
      page keeps its own top padding. Shown means: not name-only, or Back shows, or it carries actions. */
   html.nav-back-off .navbar.nav-name-only:not(:has(.nav-chat-actions:not([hidden]))) { display: none; }
-  body.has-navbar:not(.nav-name-only) .workspace, html:not(.nav-back-off) body.has-navbar .workspace { padding-top: 18px; --pin-top: calc(44px + var(--safe-top) + 18px); }
+  body.has-navbar:not(.nav-name-only) .workspace, html:not(.nav-back-off) body.has-navbar .workspace { padding-top: 18px; --pin-top: calc(44px + var(--safe-top) + 18px); --bar-h: 44px; }
   /* Its own rule: a browser without :has() drops a whole selector list that holds one (the second review). */
-  body.has-navbar:has(.navbar .nav-chat-actions:not([hidden])) .workspace { padding-top: 18px; --pin-top: calc(44px + var(--safe-top) + 18px); }
+  body.has-navbar:has(.navbar .nav-chat-actions:not([hidden])) .workspace { padding-top: 18px; --pin-top: calc(44px + var(--safe-top) + 18px); --bar-h: 44px; }
 }
 @media (min-width: 600px) and (max-width: 759px) {
   .nav-btn span { display: none; }
@@ -181,7 +181,7 @@
 /* Quiet bordered button (Control's .bordered small). */
 .cx-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--radius); border: 1px solid var(--btn-border); background: var(--btn-bg); color: var(--ink); font: 500 13.5px/1 var(--body); white-space: nowrap; }
 .cx-btn .icon { width: 15px; height: 15px; stroke-width: 1.8; }
-.cx-btn:disabled { opacity: 0.45; }
+.cx-btn:disabled, .cx-btn[aria-disabled='true'] { opacity: 0.45; }   /* aria-disabled: still focusable (Settings' update check) */
 .cx-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .cx-btn.quiet { border-color: var(--panel-border); }
 @media (max-width: 599px) { .cx-btn { font-size: 14.5px; } }

@@ -31,9 +31,18 @@ function harness() {
       setSelectionRange: (a: number, b: number) => { el.selectionStart = a; el.selectionEnd = b }, closest: () => null }
     return el
   }
-  // The row's own box: writing it touches nothing else in the pane (as a real child node).
-  const box = { innerHTML: '', writes: 0, contains: (e: unknown) => e === box, querySelector: () => null }
-  const boxProxy = new Proxy(box, { set: (o: any, k, v) => { if (k === 'innerHTML') o.writes++; o[k] = v; return true } })
+  // The row's own box: writing it touches nothing else in the pane (as a real child node). Its button is a new node on
+  // every write; a disabled one cannot take focus (as in a browser), and a write drops the old one's focus.
+  const box: any = { innerHTML: '', writes: 0, btn: null as any, contains: (e: unknown) => !!e && e === box.btn,
+    querySelector: (s: string) => (s === 'button' ? box.btn : null) }
+  const boxProxy = new Proxy(box, { set: (o: any, k, v) => {
+    if (k === 'innerHTML') {
+      o.writes++
+      if (doc.activeElement === o.btn) doc.activeElement = null
+      const m = /<button[^>]*>/.exec(String(v)), disabled = !!m && /\sdisabled[\s>]/.test(m[0])
+      o.btn = m ? { html: m[0], disabled, focus: () => { if (!disabled) doc.activeElement = o.btn } } : null
+    }
+    o[k] = v; return true } })
   const pane: any = {
     get innerHTML() { return html },
     set innerHTML(h: string) {
@@ -72,6 +81,24 @@ function harness() {
     click: (act: string) => listeners.click({ target: { closest: (sel: string) => (sel === '[data-set]' ? { getAttribute: (k: string) => (k === 'data-set' ? act : null) } : null) } }),
   }
 }
+
+describe('round two: Check for update keeps keyboard focus through the check', () => {
+  it('pressed with the keyboard: focus is on the button while it checks and after the result', async () => {
+    const h = harness()
+    await h.open(); h.fetches[0]('<html></html>'); await h.flush()
+    h.box.btn.focus()
+    expect(h.doc.activeElement).toBe(h.box.btn)
+    h.click('webapp-check')
+    expect(h.box.btn.html).toContain('aria-disabled="true"')
+    expect(h.box.btn.disabled).toBe(false)
+    expect(h.doc.activeElement, 'focus stays on the (new) button while it checks').toBe(h.box.btn)
+    h.click('webapp-check')                          // a press while it checks does nothing
+    expect(h.fetches).toHaveLength(2)
+    h.fetches[1]('<html></html>'); await h.flush()
+    expect(h.doc.activeElement, 'and is on the button after the result').toBe(h.box.btn)
+    expect(h.box.btn.html).not.toContain('aria-disabled')
+  })
+})
 
 describe('the web app check never redraws the pane under someone typing (slide 19 review fix)', () => {
   it('typed words, caret and selection in Extra folders survive the check’s start and its answer', async () => {

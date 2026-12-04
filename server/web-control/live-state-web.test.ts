@@ -57,7 +57,10 @@ function el(id = ''): El {
 const sxState = (s: { agent_state?: string; state_source?: string; running_active?: boolean }) =>
   s.agent_state === 'waiting' ? 'waiting' : s.running_active || s.agent_state === 'running' ? 'running' : s.agent_state === 'ended' ? 'stale' : 'recent'
 
-interface Opts { probe?: { status: number; type?: string } | 'network'; list?: () => unknown[]; hidden?: boolean; brief?: (body: Record<string, any>) => unknown; realList?: boolean }
+interface Opts { probe?: { status: number; type?: string } | 'network'; list?: () => unknown[]; hidden?: boolean; brief?: (body: Record<string, any>) => unknown; realList?: boolean; withLater?: boolean }
+// Round two blocker: everything in app.js after the live state block that declares functions in the same scope, so a
+// later declaration with an earlier name (c230551b's refreshWords) wins here as it does in the page.
+const LATER = between(APP, '  // ── Anand slides 18 and 19: Refresh is one way, in one place ──', '  // Every pane module is a plain script after this one')
 const SLSRC = between(APP, '  var SL = { data: null', '  function sessionListCached')
 function harness(o: Opts = {}) {
   FakeES.all = []
@@ -118,7 +121,7 @@ function harness(o: Opts = {}) {
     Promise, JSON, Math, Number, String, Object, Array, isFinite, encodeURIComponent,
   }
   if (o.realList) { delete deps.SL; delete deps.sessionList; deps.noteWaiting = () => {} }
-  const src = 'with (deps) {\n' + SPLIT + TODATE + (o.realList ? SLSRC : '') + CORE + PET + VIEW +
+  const src = 'with (deps) {\n' + SPLIT + TODATE + (o.realList ? SLSRC : '') + CORE + PET + VIEW + (o.withLater ? LATER : '') +
     '\nvar __realRepaint = liveRepaint; liveRepaint = function (r, s) { deps.__calls.repaint.push({ rows: r, structural: s }); return __realRepaint(r, s); };' +
     '\nreturn { LIVE: LIVE, liveOpen: liveOpen, liveStart: liveStart, liveResume: liveResume, liveHide: liveHide, liveFrame: liveFrame, liveAge: liveAge, liveClock: liveClock, liveElapsed: liveElapsed,' +
     ' liveTickOnce: liveTickOnce, liveTickStart: liveTickStart, liveOn: liveOn, liveSince: liveSince, todayRefresh: todayRefresh, liveNoteText: liveNoteText, liveNoteTick: liveNoteTick, petPose: petPose, petCaption: petCaption, TR: TR, LIVE_TICK: LIVE_TICK,' +
@@ -381,6 +384,27 @@ describe('7.0.1: Today Refresh', () => {
     expect(h.calls.brief.length).toBe(2)
     expect('force' in h.calls.brief[1]).toBe(false)
     expect(h.kit.liveNoteText()).toBe('Updated just now')
+  })
+  it('round two blocker: with the rest of app.js’s functions in scope, the line says Updated just now and each answer’s own words', async () => {
+    const plain = harness({ withLater: true })
+    await plain.kit.todayRefresh()
+    expect(plain.kit.liveNoteText()).toBe('Updated just now')
+    const words: Array<[Record<string, unknown>, string]> = [
+      [{ state: 'stale', text: 'Old.', at: null, reason: 'daily_cap' }, 'Updated just now. Daily summary limit reached'],
+      [{ state: 'stale', text: 'Old.', at: null, reason: 'recording' }, 'Updated just now. No new summary while a meeting records'],
+      [{ state: 'stale', text: 'Old.', at: null, reason: 'maintenance' }, 'Updated just now. No new summary while COS updates'],
+      [{ state: 'stale', text: 'Old.', at: null, reason: 'paused' }, 'Updated just now. The summary is paused for now. Try again later'],
+      [{ state: 'stale', text: 'Old.', at: null, reason: 'failed' }, 'Updated just now. The summary did not update'],
+      [{ state: 'stale', text: 'Old.', at: null, reason: 'interval' }, 'Updated just now. The summary updated recently. Try again in a few minutes'],
+      [{ state: 'stale', text: 'Old.', at: null, message: 'The Mac said so.' }, 'Updated just now. The Mac said so.'],
+      [{ state: 'stale', text: 'Old.', at: null, reason: 'refresh_throttled', retryAfterMs: 20000 }, 'Updated just now. Try again in 20 s'],
+    ]
+    for (const [answer, line] of words) {
+      const h = harness({ withLater: true, brief: () => answer })
+      await h.kit.todayRefresh()
+      expect(h.kit.liveNoteText(), JSON.stringify(answer)).toBe(line)
+      expect(h.kit.liveNoteText()).not.toContain('[object')
+    }
   })
   it('a second tap while one runs does nothing', async () => {
     const h = harness()

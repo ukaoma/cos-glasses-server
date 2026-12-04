@@ -53,7 +53,7 @@ describe('the pull rule (pure)', () => {
 
 // ── the wiring, against a fake page ─────────────────────────────────────────────────────────────────────────────────
 type Fn = (e: any) => void
-function page(o: { mq?: boolean; still?: boolean; modal?: string; route?: string; scrolledAt?: number; pageY?: number; disabled?: boolean; strip?: boolean } = {}) {
+function page(o: { mq?: boolean; still?: boolean; modal?: string; route?: string; scrolledAt?: number; pageY?: number; disabled?: boolean; strip?: boolean; vlist?: number } = {}) {
   const on: Record<string, Fn[]> = {}, opts: Record<string, any> = {}
   let clicks = 0
   const btn: any = { disabled: !!o.disabled, isConnected: true, getClientRects: () => [1], click: () => { clicks++ } }
@@ -62,7 +62,12 @@ function page(o: { mq?: boolean; still?: boolean; modal?: string; route?: string
   // A finger on a row inside a list inside the page: the list's scrollTop is o.scrolledAt (0 at its top).
   const root: any = { nodeType: 1, scrollTop: 0, parentElement: null, closest: () => null }
   // o.strip: the list scrolls sideways (a tab strip under 600 px): wider than its box, overflow-x auto.
-  const list: any = { nodeType: 1, scrollTop: o.scrolledAt || 0, parentElement: root, closest: () => null, scrollWidth: o.strip ? 640 : 300, clientWidth: 300, overflowX: o.strip ? 'auto' : 'visible' }
+  // o.vlist: the list is a vertical scroller (Sessions' list, the folded framed workspace): overflow-y auto, which makes
+  // overflow-x compute to auto, with o.vlist px of stray horizontal overflow.
+  // Computed as a browser does: a strip that sets only overflow-x: auto has overflow-y auto too, with no height to scroll.
+  const list: any = { nodeType: 1, scrollTop: o.scrolledAt || 0, parentElement: root, closest: () => null,
+    scrollWidth: o.strip ? 640 : 300 + (o.vlist || 0), clientWidth: 300, scrollHeight: o.vlist != null ? 2400 : 48, clientHeight: o.vlist != null ? 600 : 48,
+    overflowX: o.strip || o.vlist != null ? 'auto' : 'visible', overflowY: o.strip || o.vlist != null ? 'auto' : 'visible' }
   const row: any = { nodeType: 1, scrollTop: 0, parentElement: list, closest: (sel: string) => (sel.includes('input') && row.isField ? row : null) }
   let ind: any = null
   const doc: any = {
@@ -73,7 +78,7 @@ function page(o: { mq?: boolean; still?: boolean; modal?: string; route?: string
     createElement: () => ({ classList: mk(), style: {} as Record<string, string>, setAttribute() {}, innerHTML: '' }),
   }
   const win: any = { scrollY: o.pageY || 0, matchMedia: (q: string) => ({ matches: q.includes('reduced-motion') ? !!o.still : o.mq !== false }),
-    getComputedStyle: (el: any) => ({ overflowX: el.overflowX || 'visible' }) }
+    getComputedStyle: (el: any) => ({ overflowX: el.overflowX || 'visible', overflowY: el.overflowY || 'visible' }) }
   const timers: Function[] = [], crumbs: Array<[string, Record<string, unknown>]> = []
   const api = new Function('document', 'window', '$', 'parseRoute', 'modalLayer', 'setTimeout', 'layoutCrumb', PULL_SRC + '\nreturn { hook: pullHook, PULL: PULL, MQ: PULL_MQ, target: pullTarget, scrolled: pullScrolled, crumb: pullCrumb };')(
     doc, win, (id: string) => (id === 'pane-' + (o.route || 'work') ? pane : id === 'pull-ind' ? ind : null),
@@ -128,6 +133,13 @@ describe('the pull, wired (sliced from app.js)', () => {
     expect(m2.map(m => m.prevented)).toEqual([false, true])
     expect(plain.clicks()).toBe(1)
   })
+  it('a vertical scroller with stray sideways width (Sessions’ list, the framed workspace) never switches the pull off (round two)', () => {
+    for (const stray of [2, 15, 40]) { const p = page({ vlist: stray }); p.pull(DOWN); expect(p.clicks(), stray + ' px').toBe(1) }
+    // A real sideways strip still blocks; one only 15 px wider than its box does not count as one.
+    const strip = page({ strip: true }); strip.pull(DOWN); expect(strip.clicks()).toBe(0)
+    const thin = page(); Object.assign((thin as any).row.parentElement, { scrollWidth: 315, overflowX: 'auto', overflowY: 'auto' })
+    thin.pull(DOWN); expect(thin.clicks()).toBe(1)
+  })
   it('a list under the finger not at its top, or the page scrolled, is a scroll, never a pull', () => {
     const list = page({ scrolledAt: 40 }); list.pull(DOWN); expect(list.clicks()).toBe(0)
     const pg = page({ pageY: 12 }); pg.pull(DOWN); expect(pg.clicks()).toBe(0)
@@ -138,10 +150,23 @@ describe('the pull, wired (sliced from app.js)', () => {
     const field = page(); field.row.isField = true; field.pull(DOWN); expect(field.clicks()).toBe(0)
   })
   it('never while something is being typed: a focused field anywhere on the page (the keyboard is up)', () => {
-    const typing = page(); typing.doc.activeElement = { matches: (sel: string) => sel.includes('textarea') }
+    const typing = page(); typing.doc.activeElement = { matches: (sel: string) => sel.includes('textarea'), getClientRects: () => [1], closest: () => null }
     typing.pull(DOWN); expect(typing.clicks()).toBe(0)
     const button = page(); button.doc.activeElement = { matches: () => false }
     button.pull(DOWN); expect(button.clicks()).toBe(1)
+  })
+  it('only a field on screen in this page refuses it: a focus WebKit kept in a pane a route hid does not (round two)', () => {
+    const field = (o: { rects: boolean; mine: boolean; inPane?: boolean }) => ({ matches: () => true, getClientRects: () => (o.rects ? [1] : []),
+      closest: (s: string) => (s === '.pane' && o.inPane !== false ? {} : null), mine: o.mine })
+    const here = page(); here.pane.contains = (el: any) => !!el.mine; here.doc.activeElement = field({ rects: true, mine: true })
+    here.pull(DOWN); expect(here.clicks()).toBe(0)
+    const hidden = page(); hidden.pane.contains = (el: any) => !!el.mine; hidden.doc.activeElement = field({ rects: false, mine: false })
+    hidden.pull(DOWN); expect(hidden.clicks()).toBe(1)
+    const other = page(); other.pane.contains = (el: any) => !!el.mine; other.doc.activeElement = field({ rects: true, mine: false })
+    other.pull(DOWN); expect(other.clicks()).toBe(1)
+    // A field outside every pane (a sheet's, the top bar's) on screen still counts.
+    const loose = page(); loose.pane.contains = () => false; loose.doc.activeElement = field({ rects: true, mine: false, inPane: false })
+    loose.pull(DOWN); expect(loose.clicks()).toBe(0)
   })
   it('a route change during the pull (the pane hidden, its button still in the page) presses nothing', () => {
     const p = page()
@@ -183,7 +208,7 @@ describe('the pull, wired (sliced from app.js)', () => {
     const fired = page(); fired.pull(DOWN)
     expect(fired.crumbs).toEqual([['pull', { pane: 'work', dist: 90 }]])
     const cases: Array<[string, ReturnType<typeof page>]> = [['scrolled', page({ scrolledAt: 40 })], ['sideways', page({ strip: true })], ['modal', page({ modal: 'ask' })]]
-    const field = page(); field.doc.activeElement = { matches: () => true }; cases.push(['field', field])
+    const field = page(); field.doc.activeElement = { matches: () => true, getClientRects: () => [1], closest: () => null }; cases.push(['field', field])
     const skip = page(); skip.row.isField = true; cases.push(['skip', skip])
     for (const [why, p] of cases) { p.pull(DOWN); expect(p.crumbs, why).toEqual([['pull-no', { pane: 'work', dist: 90, why }]]) }
     // A short or sideways refused gesture (an ordinary scroll) leaves nothing.
@@ -192,7 +217,7 @@ describe('the pull, wired (sliced from app.js)', () => {
     // The caps: 2 of a kind, 6 in all, a page load.
     const many = page({ scrolledAt: 40 }); for (let i = 0; i < 5; i++) many.pull(DOWN)
     expect(many.crumbs).toHaveLength(2)
-    many.doc.activeElement = { matches: () => true }; (many as any).row.parentElement.scrollTop = 0
+    many.doc.activeElement = { matches: () => true, getClientRects: () => [1], closest: () => null }; (many as any).row.parentElement.scrollTop = 0
     for (let i = 0; i < 5; i++) many.pull(DOWN)
     many.doc.activeElement = null
     for (let i = 0; i < 5; i++) many.pull(DOWN)
@@ -213,6 +238,9 @@ describe('the pull, wired (sliced from app.js)', () => {
     // And the arrow's comments say what it does: it waits only on a disabled Refresh (no shared "still reading" signal).
     expect(APP_CSS).not.toContain('It turns while the page reads.')
     expect(APP_CSS).toContain('so there it stops at\n   600 ms whether or not the read has finished (app.js pullRun).')
+    // Round two: only Sessions' header button disables while it reads; the list head's icon from 600 px never does.
+    expect(APP_CSS).toContain("and Sessions only its header's (the list under 600 px, Usage, COS cost; the list head's icon\n   from 600 px never is)")
+    expect(INDEX).not.toMatch(/sx-list-refresh"[^>]*disabled/)
   })
 })
 
@@ -498,15 +526,22 @@ describe('Settings: the web app’s own row (slide 19)', () => {
   it('the result is said in a polite live region beside the row when the check ends; Checking is not said; focus stays', async () => {
     const k = kit(html())
     expect(k.api.wrap()).toContain('</div><p id="set-webapp-said" class="sr-only" role="status" aria-live="polite"></p>')
-    k.api.check()
+    k.api.check(true)   // the person pressed Check for update
     expect(k.said.said).toEqual([])
     await flush()
     expect(k.said.said).toEqual(['Up to date.'])
     for (const [theirs, words] of [[html({ ...LISTS, 'boot-scripts': LISTS['boot-scripts'].replace('c1', 'c9') }), 'Update ready. Reload to start using the new version.'],
       [html({ ...LISTS, 'lazy-panes': null }), 'The update check is unavailable here.'], [new TypeError('x'), 'Could not check for an update.']] as const) {
-      const r = kit(theirs as any); r.api.check(); await flush()
+      const r = kit(theirs as any); r.api.check(true); await flush()
       expect(r.said.said).toEqual([words])
     }
+    // Round two: the automatic check on open says only an update or a failure, never "Up to date" on every visit.
+    for (const [theirs, words] of [[html(), []], [html({ ...LISTS, 'lazy-panes': null }), []],
+      [html({ ...LISTS, 'boot-scripts': LISTS['boot-scripts'].replace('c1', 'c9') }), ['Update ready. Reload to start using the new version.']], [new TypeError('x'), ['Could not check for an update.']]] as const) {
+      const r = kit(theirs as any); r.api.check(); await flush()
+      expect(r.said.said).toEqual(words)
+    }
+    expect(SETTINGS).toContain("if (act === 'webapp-check') return webAppCheck(true);")
     expect(BLOCK).not.toMatch(/set-webapp-said[^\n]*focus\(/)
   })
   it('a failed read says it could not check; a 503 too', async () => {
@@ -533,7 +568,7 @@ describe('Settings: the web app’s own row (slide 19)', () => {
     expect(browser.indexOf("group('Experiments'")).toBeLessThan(browser.indexOf('webAppGroup()'))
     expect(browser.indexOf('webAppGroup()')).toBeLessThan(browser.indexOf("group('Sign-in'"))
     expect(SETTINGS).toContain("if (WEBAPP.state !== 'ready' && Date.now() - WEBAPP.at > 60000) webAppCheck();")
-    expect(SETTINGS).toContain("if (act === 'webapp-check') return webAppCheck();")
+    expect(SETTINGS).toContain("if (act === 'webapp-check') return webAppCheck(true);")
     expect(SETTINGS).toContain("if (act === 'webapp-reload') return webAppReload();")
   })
 })
