@@ -285,7 +285,7 @@ describe('slide 5: only the clip and send stay in the box; Ask | Drop and the mo
     expect(CMP).toContain(":is(form, div).cmp-shell.cc-composer:not([data-chat-size='full']) > .cc-foot { display: none; }")
     expect(CMP).toContain('.cc-pick { position: relative; display: inline-flex; flex: none; align-items: center; min-width: 0; min-height: 44px; }')
     expect(CMP).toMatch(/\.cc-pick-sel \{ position: absolute; inset: 0;[^}]*opacity: 0; font-size: 16px;/)
-    expect(CMP).toContain(':is(form, div).cmp-shell.cc-composer > .cmp-field { min-width: min(160px, calc(100% - 92px));')
+    expect(CMP).toContain('grid-template-columns: 44px minmax(0, 1fr) 44px;')
   })
 })
 
@@ -300,7 +300,7 @@ describe('slide 6: the reply row on a phone', () => {
     expect(CMP).toContain(':is(form, div).cmp-shell {\n  display: flex; flex-wrap: wrap; align-items: flex-end;')
     expect(CMP).toContain(':is(form, div).cmp-shell :is(.cc-attach, .cc-camera) {\n  order: 1; flex: none; display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 0;')
     expect(CMP).toContain(':is(form, div).cmp-shell .cmp-go {\n  order: 4; flex: none; position: relative; width: 44px; height: 44px; min-height: 44px; min-width: 0; padding: 0; margin: 0;')
-    expect(CMP).toContain('padding-block: calc((44px - 1.4em) / 2); }')
+    expect(CMP).toContain('padding-block: calc((44px - 1.4em) / 2);')
     expect(CMP, 'the clip in its light circle, as drawn').toContain(':is(form, div).cmp-shell.cc-composer .cc-attach { background: var(--qopen); }')
     expect(CHAT, 'no icon besides the clip and send in the row').not.toMatch(/cmp-icon cmp-i-(?:tune|drop)/)
   })

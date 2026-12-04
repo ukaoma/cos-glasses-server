@@ -1,5 +1,5 @@
 /** Messages reply box, Anand slides 3–6. Real WebKit serves local fixture responses only.
- * Checks the attachment chooser, the row at rest and while typing, Ask/Drop routing, model/effort, and collapsing a draft.
+ * Checks native attachment selection, photo staging, single- and multi-line drafts, resizing, Ask/Drop routing and queued answers.
  * PLAYWRIGHT_MODULE points at an installed Playwright entry. QA_SOURCE selects a checkout or unpacked package.
  * QA_OUTPUT saves screenshots. --report collects failures for comparison with a baseline.
  */
@@ -52,11 +52,14 @@ async function run(size, height) {
     page.on('pageerror', (e) => errors.push(e.message));
     await ctx.route('**/*', async (route) => {
       const req = route.request(), u = new URL(req.url());
+      if ((u.protocol === 'blob:' && u.origin === base) || u.protocol === 'data:') return route.continue();
       if (u.origin !== base) return route.abort('blockedbyclient');
       if (u.pathname.startsWith('/api/')) {
+        if (u.pathname === '/api/media' && req.method() === 'POST') return route.fulfill({json:{attachments:[{id:'fixture-photo',kind:'photo'}]}});
+        if (u.pathname === '/api/query-jobs/fixture-job') return route.fulfill({json:{job:{jobId:'fixture-job',generation:1,status:'completed',response:'Fixture answer'}}});
         if (req.method() === 'POST' && !['/api/diag/client', '/api/inbox/read', '/api/cos-thread/turn'].includes(u.pathname)) writes.push({ path: u.pathname, body: req.postDataJSON() });
         if (u.pathname === '/api/drops' && req.method() === 'POST') return route.fulfill({ json: { ok: true, item: { id: 'fi_row', threadId: 'fi_row', kind: 'drop', line: 'x', createdAt: now } } });
-        if (u.pathname === '/api/query-jobs' && req.method() === 'POST') return route.fulfill({ json: { job: { jobId: 'fixture-job', generation: 1, status: 'completed', answer: 'Fixture answer' } } });
+        if (u.pathname === '/api/query-jobs' && req.method() === 'POST') return route.fulfill({ json: { job: { jobId: 'fixture-job', generation: 1, status: 'queued' } } });
         if (u.pathname === '/api/events') return route.fulfill({ status: 204 });
         return route.fulfill({ json: fixture[u.pathname] || {} });
       }
@@ -71,6 +74,15 @@ async function run(size, height) {
     const form = page.locator('form[data-cos-form="chat"]:visible').first();
     await form.waitFor();
     await page.waitForTimeout(600);
+    // Select the actual editor size after the page starts; a restored route can initially reset it.
+    const handle = form.locator('[data-chat-divider]');
+    await handle.press(height === 'full' ? 'End' : 'Home');
+    if (height === 'middle') await handle.press('ArrowUp');
+    check(await form.getAttribute('data-chat-size') === height, 'Editor restored to '+height);
+    if (size.width >= 860 && height === 'full') {
+      await page.locator('#navbar').getByRole('button', {name:'Full screen',exact:true}).click();
+      check(!(await page.locator('#msg-left').isVisible()), 'Full screen hides the inbox');
+    }
     const tag = size.width + 'x' + size.height + ' ' + height;
     const measure = () => form.evaluate((f) => {
       const vis = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
@@ -83,11 +95,13 @@ async function run(size, height) {
       const row = [...clip, field, send].filter(vis);
       return {
         camera: [...f.querySelectorAll('.cc-camera')].filter(vis).length,
-        clips: clip.length, clipLabel: clip[0]?.innerText || '', sendShown: vis(send),
+        clips: clip.length, clipLabel: clip[0]?.getAttribute('aria-label') || clip[0]?.innerText || '', sendShown: vis(send),
         tuneShown: vis(f.querySelector('[data-cos="menus"]')), modeInRow: vis(f.querySelector('[data-as]')),
         tops: row.map((el) => box(el).top), bottoms: row.map((el) => box(el).bottom),
         fieldWidth: Math.round(field.getBoundingClientRect().width * 10) / 10, placeholder: field.placeholder,
         placeholderPx: Math.round(ctx2.measureText(field.placeholder).width), room: Math.round(room),
+        entry: box(f.querySelector('.cc-entry') || f), grip: box(f.querySelector('[data-chat-divider]')),
+        field: box(field), draftOverflow: field.scrollWidth - field.clientWidth,
         shell: box(f), inner: Math.round(f.clientWidth - parseFloat(getComputedStyle(f).paddingLeft) - parseFloat(getComputedStyle(f).paddingRight)),
         overflow: document.documentElement.scrollWidth - innerWidth,
       };
@@ -98,7 +112,10 @@ async function run(size, height) {
     check(g.clips === 1, tag + ': one clip');
     check(/videos/.test(g.clipLabel || ''), tag + ': the clip says photos, videos or files');
     check(!g.modeInRow && !g.tuneShown && g.sendShown, tag + ': only the clip and Send flank the field');
-    check(Math.max(...g.tops) - Math.min(...g.tops) <= 2, tag + ': clip, field and Send share one top ' + JSON.stringify(g.tops));
+    check(g.grip.bottom <= g.entry.top + 1, tag + ': the resize handle sits outside the input pill');
+    check(Math.max(...g.bottoms) - Math.min(...g.bottoms) <= 2, tag + ': clip, field and Send share one bottom');
+    if (height === 'middle') check(g.entry.bottom - g.entry.top <= 58 && g.field.bottom - g.field.top <= 46, tag + ': the empty draft is one line');
+    else check(g.field.bottom - g.field.top > 46 && g.shell.bottom - g.shell.top < g.grip.bottom - g.grip.top + 180, tag + ': the expanded field adds writing space and leaves room for the conversation');
     // The two 44px controls stay usable when the field takes the remaining space.
     const floor = Math.min(160, g.inner - 96);
     check(g.fieldWidth >= floor - 0.5 && g.fieldWidth >= 120, tag + ': the field stays wide enough to type (' + g.fieldWidth + ' px)');
@@ -114,6 +131,13 @@ async function run(size, height) {
     // Typing: the words go in, and the row keeps one bottom while the field grows upward.
     const input = form.locator('textarea');
     await input.click();
+    await input.fill('Yes');
+    const short = await measure();
+    check(short.field.bottom - short.field.top <= g.field.bottom - g.field.top + 1, tag + ': short text stays in one line');
+    await input.fill('A'.repeat(420));
+    const long = await measure();
+    check(long.draftOverflow <= 2 && long.field.bottom - long.field.top > 46, tag + ': a long string wraps inside a growing field');
+    await input.fill('');
     await page.keyboard.type('Check the row on the folded Duo. '.repeat(4));
     const t = await measure();
     const typed = await input.inputValue();
@@ -122,23 +146,16 @@ async function run(size, height) {
     check(Math.max(...t.bottoms) - Math.min(...t.bottoms) <= 2, tag + ': typing keeps one row ' + JSON.stringify(t.bottoms));
     await input.blur();
     const clip = form.getByRole('button', { name: /attach photos/i });
-    check(await clip.count() === 1, tag + ': clip opens an attachment menu');
-    if (await clip.count()) {
-      await clip.click();
-      const menu = form.locator('[data-clip-menu]:visible');
-      check(await menu.count() === 1, tag + ': chooser opens above the clip');
-      if (await menu.count()) {
-        const choices = await menu.locator('input[type=file]').evaluateAll(inputs => inputs.map(i => ({
-          label: i.getAttribute('aria-label'), accept: i.accept, capture: i.getAttribute('capture'),
-        })));
-        check(choices.length === 3 && choices[0].label === 'Take a photo' && choices[0].capture === 'environment', tag + ': capture is available inside the clip');
-        check(choices[1]?.label === 'Choose a photo' && !choices[1].capture && choices[1].accept.includes('video/quicktime'), tag + ': photo library also accepts video');
-        check(choices[2]?.label === 'Choose a file' && !choices[2].capture && choices[2].accept.includes('.pdf'), tag + ': file chooser accepts documents');
-        if (output) await page.screenshot({ path: path.join(output, 'messages-menus-' + size.width + 'x' + size.height + '-' + height + '.png') });
-        await page.keyboard.press('Escape');
-        check(!(await menu.count()) && await input.inputValue() === typed, tag + ': dismissing attachments preserves the draft');
-      }
-    }
+    const choose = async () => {
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser', {timeout:2500}), clip.click()]);
+      return chooser;
+    };
+    check(await clip.count() === 1, tag + ': one accessible attachment button');
+    const chooser = await choose();
+    check(chooser.isMultiple(), tag + ': one tap opens the native multi-file picker');
+    check(await form.locator('[data-clip-menu]:visible').count() === 0, tag + ': no intermediate app menu');
+    await chooser.setFiles([]);
+    check(await input.inputValue() === typed, tag + ': dismissing attachments preserves the draft');
 
     const dock = form.locator('..');
     const mode = dock.getByRole('group', { name: 'Send as' });
@@ -168,12 +185,26 @@ async function run(size, height) {
       await page.waitForFunction(() => document.querySelector('[data-cos-form="chat"] textarea')?.value === '');
       await input.fill('Ask only: ' + tag);
       await ask.click();
+      const photoCase = size.width === 382 && size.height === 557 && height === 'middle' || size.width === 951 && size.height === 669 && height === 'full';
+      if (photoCase) {
+        const photo = await choose();
+        const png = await page.evaluate(() => document.createElement('canvas').toDataURL('image/png').split(',')[1]);
+        await photo.setFiles({name:'sample.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+        const chip = form.locator('[data-chip].ready'), thumbnail = chip.locator('img');
+        await thumbnail.waitFor();
+        await page.waitForFunction(() => document.querySelector('[data-chip].ready img')?.naturalWidth > 0);
+        const [tile, row] = await Promise.all([chip.boundingBox(), input.boundingBox()]);
+        check(tile.y + tile.height <= row.y + 1, tag + ': photo preview fits above the writing row');
+        check(await input.inputValue() === 'Ask only: ' + tag, tag + ': staging a photo preserves the draft');
+      }
       await send.click();
       await page.waitForFunction(() => document.querySelector('[data-cos-form="chat"] textarea')?.value === '');
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-ask-body]')].some(b => b.textContent.includes('Fixture answer')), null, {timeout:10000});
+      check(await form.locator('[data-chip]').count() === 0, tag + ': sent chips leave the draft');
       const drops = writes.filter(w => w.path === '/api/drops'), jobs = writes.filter(w => w.path === '/api/query-jobs');
       check(drops.length === 1 && drops[0].body.text === typed.trim(), tag + ': Send in Drop mode files the draft exactly once');
       check(jobs.length === 1 && jobs[0].body.query === 'Ask only: ' + tag && jobs[0].body.model === 'sonnet' &&
-        jobs[0].body.effort === 'high', tag + ': Send in Ask mode submits one question with the selected model and effort');
+        jobs[0].body.effort === 'high' && (!photoCase || jobs[0].body.attachmentIds?.includes('fixture-photo')), tag + ': Send in Ask mode submits one question with the selected model and effort');
     }
     check(errors.length === 0, tag + ': no page errors ' + JSON.stringify(errors));
   } finally { await browser.close(); }

@@ -66,12 +66,35 @@
    the keyboard help, shown with the reply expanded (the grip's third height). */
 :is(form, div).cmp-shell.cc-composer:not([data-chat-size='full']) > .cc-foot { display: none; }
 :is(form, div).cmp-shell.cc-composer > .cc-foot { order: 5; padding: 4px 6px 2px; flex-wrap: wrap; }
-/* 7.0.118, slide 5: the Messages row is three items: clip, words, Send. The row never wraps: beside two 44 px icons
-   and their gaps the words give way below 160 px rather than push a button onto a line of its own (the field is 246 px
-   at 382 without the rail, 196 with it: cos-chat.js FIELD WIDTHS). */
-/* One line of words is the icons' 44 px at any field size (16 px, or 18.8 px under his 0.85 Safari zoom), so the three
-   share one top; more lines grow the field upward with the icons at its foot. */
-:is(form, div).cmp-shell.cc-composer > .cmp-field { min-width: min(160px, calc(100% - 92px)); padding-block: calc((44px - 1.4em) / 2); }
+/* The grip belongs to the dock. Only the editable row and its staged files share the
+   Sessions-style field outline. Reserve one grid column per action even in a narrow pane. */
+form.cc-composer.cmp-shell {
+  flex-flow: column nowrap; align-items: stretch; gap: 0; margin: 0;
+  padding-block: 0; padding-inline: 0; border: 0; border-radius: 0; background: transparent;
+}
+form.cc-composer.cmp-shell > * { flex: none; }
+form.cc-composer.cmp-shell > .cc-entry {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px;
+  grid-template-areas: 'files files files' 'clip input send'; align-items: end; gap: 0 2px;
+  min-width: 0; padding: 5px; border: 1px solid var(--btn-border); border-radius: 26px; background: var(--panel);
+}
+form.cc-composer.cmp-shell > .cc-entry:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--btn-border)); }
+.cc-entry > .cc-chips { grid-area: files; min-width: 0; max-width: 100%; }
+.cc-entry .cc-attach { grid-area: clip; }
+.cc-entry .cc-ask { grid-area: send; }
+form.cc-composer.cmp-shell .cc-entry > .cmp-field {
+  grid-area: input; min-width: 0; width: 100%; box-sizing: border-box;
+  padding-block: calc((44px - 1.4em) / 2); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+form.cc-composer.cmp-shell[data-chat-size='full'] { height: auto; }
+form.cc-composer.cmp-shell[data-chat-size='full'] .cc-entry > .cmp-field {
+  /* The generic touch field has an important 44px minimum. Expand only on an explicit grip action. */
+  min-height: clamp(44px, calc(var(--chat-dock-limit, 75dvh) - 72px), 8em) !important;
+}
+form.cc-composer.cmp-shell > .cc-foot:empty { display: none; }
+@media (min-width: 860px) and (pointer: coarse) {
+  html.focus .msg-right .cc-reply-dock { padding-inline-end: var(--safe-right); }
+}
 /* Anand slide 4: Ask | Drop in words on the line under the Messages box (cos-chat.js lineHtml), outside the box: two
    words with a thin rule between, no border and no fill (a row of pills with one filled is the house's no). The chosen
    word is ink and semibold, the other muted; never orange (orange text is a link). Each word takes 44 px of tap height
