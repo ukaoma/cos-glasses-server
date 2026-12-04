@@ -69,7 +69,9 @@
 .cc-pin-glyph { background: #2b211a; color: var(--gold); }
 .cc-pinned { font: 500 11px/1.3 var(--body); color: var(--tertiary); }
 .cc-pin-status { font: 600 11.5px/1.3 var(--body); color: var(--sub); }
-.cc-pin-status.hot { color: var(--hot); }
+/* Anand slides 20 and 21: a warning keeps a small orange ring (as Work's Needs attention) and its words turn ink. */
+.cc-pin-status.hot { color: var(--ink); }
+.cc-pin-status.hot::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--hot); }
 .cc-pin-status:empty { display: none; }
 
 /* ── the chat ─────────────────────────────────────────── */
@@ -80,7 +82,10 @@
 .cc-title { font: 500 24px/1.1 var(--display); color: var(--ink); margin: 0; }
 .cc-sub { margin: 3px 0 0; font-size: 13px; line-height: 1.35; color: var(--sub); }
 .cc-head-acts { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-.cc-head-acts .link-btn { min-height: 36px; font-size: 14px; font-weight: 500; }
+/* Anand slide 20 (orange text is only a link): All messages and Mark all read are actions, so they are the page's
+   bordered button (.cx-btn quiet, as Copy handoff) with ink words; Jump to latest below too, at the same size. */
+.cc-head-acts .link-btn, .cc-latest { padding: 0 12px; border: 1px solid var(--panel-border); border-radius: 8px; background: var(--btn-bg); color: var(--ink); font-size: 14px; font-weight: 500; }
+.cc-head-acts .link-btn { min-height: 36px; }
 /* F1 Set D (Miles 2026-11-14): on touch, All messages and Mark all read take 44 px of tap height from an invisible layer
    centred on the 36 px link; the row keeps its height and look. */
 @media (any-pointer: coarse) {
@@ -94,8 +99,8 @@
 
 .cc-feed { padding: 14px 0 8px; min-height: 160px; }
 .cc-latest-row { flex: 1 1 100%; display: flex; justify-content: flex-end; }
-.cc-latest { min-height: 44px; padding: 0 8px; }
-.cc-latest:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.cc-latest { min-height: 44px; }
+.cc-latest:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 .cc-empty { color: var(--sub); font-size: 14px; text-align: center; padding: 28px 8px; margin: 0; }
 .cc-line { margin: 0 0 14px; }
 .cc-line.you { display: flex; flex-direction: column; align-items: flex-end; }

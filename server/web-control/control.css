@@ -262,7 +262,8 @@
 .cx-msgrow .cx-row-sub { margin-top: 4px; }
 .cx-facts { margin-top: 6px; gap: 2px 12px; }
 .cx-facts .cx-num { font: 500 11.5px/1.3 var(--body); color: var(--tertiary); }
-.cx-facts .cx-tag { font: 500 11.5px/1.3 var(--body); letter-spacing: 0; color: var(--gold); }
+/* Anand slides 20 and 21 (orange text is only a link): the Routine tag is muted grey, like the Sonnet beside it. */
+.cx-facts .cx-tag { font: 400 11.5px/1.3 var(--body); letter-spacing: 0; color: var(--tertiary); }
 .cx-facts .cx-model, .cx-facts .cx-att { font: 400 11.5px/1.3 var(--body); color: var(--tertiary); }
 .cx-msgrow .chev { margin-top: 8px; }
 .cc-pin .cx-time { font-family: var(--body); font-size: 12px; }
