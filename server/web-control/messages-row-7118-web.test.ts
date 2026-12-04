@@ -87,7 +87,10 @@ describe('7.0.118: the Messages composer is one row, as Sessions', () => {
     const a = loadChat(true)
     a.chat._chatSkeleton()
     a.inputs['cos-input'] = { value: 'Call the framer on Friday', focus() {} }
-    a.chat.onClick({ getAttribute: (n: string) => (n === 'data-cos' ? 'drop' : null), closest: () => ({ getAttribute: () => 'chat' }) })
+    // Anand slide 4 and QA review 8: Drop is chosen on the line under the box, then the round button sends it (no
+    // data-cos="drop" control exists any more).
+    a.chat.onClick({ getAttribute: (n: string) => (n === 'data-cos' ? 'send-as' : n === 'data-as' ? 'drop' : null), closest: () => null })
+    a.chat.onClick({ getAttribute: (n: string) => (n === 'data-cos' ? 'ask' : null), closest: () => ({ getAttribute: () => 'chat' }) })
     await flush()
     expect(a.posts.map(p => p.path)).toContain('/api/drops')
     expect(a.posts.find(p => p.path === '/api/drops')!.body).toMatchObject({ text: 'Call the framer on Friday', source: 'web' })

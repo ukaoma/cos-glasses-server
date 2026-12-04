@@ -58,8 +58,10 @@ function loadChat(opts: { ua?: string; answers?: Record<string, unknown> } = {})
   const chat = W.cosChat as any
   const k = (name: string) => chat._composer(name)
   const tap = (what: string, form = 'chat') => chat.onClick({ getAttribute: (a: string) => (a === 'data-cos' ? what : null), closest: () => ({ getAttribute: () => form }) })
+  // Anand slide 4, QA review 8: a drop is Drop chosen on the line under the box, then the round button (no data-cos="drop").
+  const drop = () => { chat.onClick({ getAttribute: (a: string) => (a === 'data-cos' ? 'send-as' : a === 'data-as' ? 'drop' : null), closest: () => null }); tap('ask') }
   const input = (id: string) => document.getElementById(id)
-  return { chat, k, tap, posts, inputs, input, answers, authShown: () => authShown }
+  return { chat, k, tap, drop, posts, inputs, input, answers, authShown: () => authShown }
 }
 const file = (name: string, size: number, type: string) => ({ name, size, type, lastModified: Date.UTC(2026, 10, 4, 23, 0) })
 
@@ -217,7 +219,7 @@ describe('the composer: Ask, Reply and Drop', () => {
     const k = h.k('chat')
     k.atts = [{ id: 'a1', name: 'Endcap.jpg', kind: 'photo', state: 'ready', mediaId: M(1) }, { id: 'a2', name: 'Q3 plan.pdf', kind: 'doc', state: 'ready', mediaId: M(2) }]
     h.input('cos-input').value = 'File this with the shelf photo'
-    h.tap('drop')
+    h.drop()
     await flush()
     const sent = h.posts.find(p => p.path === '/api/drops')!.body
     expect(sent).toMatchObject({ text: 'File this with the shelf photo', source: 'web', attachmentIds: [M(1), M(2)] })
@@ -233,7 +235,7 @@ describe('the composer: Ask, Reply and Drop', () => {
     const k = h.k('chat')
     k.atts = [{ id: 'a1', name: 'x.pdf', kind: 'doc', state: 'ready', mediaId: M(1) }]
     h.input('cos-input').value = 'File this'
-    h.tap('drop')
+    h.drop()
     await flush()
     expect(h.posts).toEqual([])
     expect(k.note).toBe('Drop takes words only on this Mac. Ask sends the files with your words, or remove them to drop.')
@@ -246,13 +248,13 @@ describe('the composer: Ask, Reply and Drop', () => {
     const k = h.k('chat')
     k.atts = [{ id: 'a1', name: 'x.pdf', kind: 'doc', state: 'ready', mediaId: M(1) }]
     h.input('cos-input').value = '  '
-    h.tap('drop')
+    h.drop()
     expect(k.note).toBe('Add a few words with the files so COS knows where they go.')
     h.input('cos-input').value = 'File this'
     k.atts = [{ id: 'a1', name: 'x.pdf', kind: 'doc', state: 'uploading', mediaId: '' }]
-    h.tap('drop')
+    h.drop()
     k.atts = [{ id: 'a1', name: 'x.pdf', kind: 'doc', state: 'failed', mediaId: '' }]
-    h.tap('drop')
+    h.drop()
     expect(k.note).toBe('A file did not upload. Retry it or remove it, then Drop.')
     await flush()
     expect(h.posts).toEqual([])
@@ -265,7 +267,7 @@ describe('the composer: Ask, Reply and Drop', () => {
     const k = h.k('chat')
     k.atts = [{ id: 'a1', name: 'x.pdf', kind: 'doc', state: 'ready', mediaId: M(1) }]
     h.input('cos-input').value = 'File this'
-    h.tap('drop')
+    h.drop()
     await flush(); await flush()
     expect(k.note).toBe('Not dropped: A file expired before it was dropped (uploads wait 4 hours). Add it again, then Drop. Your words and files are still here.')
     expect(k.atts).toHaveLength(1)
@@ -278,7 +280,7 @@ describe('the composer: Ask, Reply and Drop', () => {
     h.chat._setCaps(health(5))
     h.k('chat').atts = [{ id: 'a1', name: 'shelf.jpg', kind: 'photo', state: 'ready', mediaId: M(3) }]
     h.input('cos-input').value = 'what is on this shelf?'
-    h.tap('drop')
+    h.drop()
     await flush(); await flush()
     const ask = h.posts.find(p => p.path === '/api/query-jobs')!.body
     expect(ask).toMatchObject({ query: 'what is on this shelf?', attachmentIds: [M(3)] })

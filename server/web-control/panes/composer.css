@@ -71,9 +71,7 @@
 .cc-clip-item:has(.cc-file:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
 .cc-clip-item:has(.cc-file:disabled) { opacity: 0.45; cursor: default; }
 @media (hover: hover) { .cc-clip-item:hover { background: var(--qopen); } }
-/* The glyphs. */
-.cmp-i-drop { --cmp-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v10M8 10l4 4 4-4'/%3E%3Cpath d='M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3'/%3E%3C/svg%3E"); }
-.cmp-i-tune { --cmp-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h10M18 7h2M4 17h4M12 17h8'/%3E%3Ccircle cx='16' cy='7' r='2'/%3E%3Ccircle cx='10' cy='17' r='2'/%3E%3C/svg%3E"); }
+/* The glyphs. QA review 8: Drop's tray and the tune icon are gone with slides 4 and 5; only the close is drawn. */
 .cmp-i-x { --cmp-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E"); }
 :is(form, div).cmp-shell .keyboard-dismiss { display: none !important; }
 /* Anand slide 5: Model and Effort left the box for the line under it (no tune icon, no sheet). What stays in the foot is
@@ -115,7 +113,7 @@
 .cc-pick-sel { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 16px; cursor: pointer; -webkit-appearance: none; appearance: none; }
 .cc-pick:has(.cc-pick-sel:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
 .cc-pick-dot { flex: none; }
-.cc-pick-chev { flex: none; width: 14px; height: 14px; }
+.cc-pick-chev { flex: none; width: 14px; height: 14px; margin-left: 6px; }
 /* A close as an x in a sheet's corner (the Ask sheet's Cancel, Start a session's Cancel): a 44 px icon, its word its name. */
 .cmp-close { position: relative; display: inline-grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: transparent; font-size: 0; line-height: 0; flex: none; }
 .cmp-close::before { content: ''; width: 20px; height: 20px; background: var(--ink); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat; }

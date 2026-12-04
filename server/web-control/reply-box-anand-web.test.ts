@@ -355,8 +355,8 @@ describe('slide 5: only the clip and send stay in the box; Ask | Drop and the mo
     expect(line).toContain('<span class="cc-picks" data-cos-model-slot title="Model and effort: Claude Sonnet, default">')
     expect(line).toContain('<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="model" aria-hidden="true"><span class="cc-pick-brand">Claude </span>Sonnet</span><select class="cc-pick-sel" data-cos-model aria-label="Model for Ask">')
     expect(line).toContain('<span class="cc-pick-dot" aria-hidden="true">·</span>')
-    expect(line).toContain('<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="effort" aria-hidden="true">Default effort</span><select class="cc-pick-sel" data-cos-effort aria-label="Effort for Ask">')
-    expect(line).toContain('<svg class="icon cc-pick-chev" aria-hidden="true"><use href="#i-chev"/></svg>')
+    // QA review 8: the chevron inside the effort's picker, before its select.
+    expect(line).toContain('<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="effort" aria-hidden="true">Default effort</span><svg class="icon cc-pick-chev" aria-hidden="true"><use href="#i-chev"/></svg><select class="cc-pick-sel" data-cos-effort aria-label="Effort for Ask">')
   })
   it('Model and Effort are on the line before the Mac\'s list is read (Default), and with no Drop on this Mac', () => {
     const { chat } = loadChat(true, { dropIt: false })
@@ -784,5 +784,28 @@ describe('QA review 6: Escape in the clip menu closes only the menu', () => {
     // With the menu closed, the next Escape is the sheet's.
     dispatch([chatKeydown, ask], 'Escape')
     expect(sheetOpen).toBe(false)
+  })
+})
+
+describe('QA review 8: no dead wiring', () => {
+  it('the chevron is inside the effort\'s picker (its select covers it), so a tap on the chevron opens the effort list', () => {
+    const { chat } = loadChat(true)
+    const { line } = chatParts(chat._chatSkeleton())
+    expect(line).toMatch(/<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="effort" aria-hidden="true">[^<]*<\/span><svg class="icon cc-pick-chev" aria-hidden="true"><use href="#i-chev"\/><\/svg><select class="cc-pick-sel" data-cos-effort /)
+    expect(line.indexOf('cc-pick-chev'), 'not after the pickers').toBeLessThan(line.lastIndexOf('</select>'))
+    expect(CMP).toContain('.cc-pick { position: relative;')
+    expect(CMP).toMatch(/\.cc-pick-sel \{ position: absolute; inset: 0; width: 100%; height: 100%;/)
+    expect(CMP).toContain('.cc-pick-chev { flex: none; width: 14px; height: 14px; margin-left: 6px; }')
+  })
+  it('no control says data-cos="drop" and nothing routes it; Drop chosen and Option-Return are the ways to drop (tested above)', () => {
+    const { chat } = loadChat(true)
+    expect(chat._chatSkeleton()).not.toContain('data-cos="drop"')
+    expect(CHAT).not.toContain("what === 'drop'")
+    expect(CHAT).toContain('function sendNow(k) { return k === CHAT && sendAsDrop() ? doDrop() : doAsk(k); }')
+    expect(CHAT).toContain("if (e.altKey) { if (k === CHAT && dropOn()) doDrop(); return; }")
+  })
+  it('the tune and tray glyphs are not styled any more (nothing draws them)', () => {
+    expect(CMP).not.toMatch(/\.cmp-i-(?:tune|drop)\b/)
+    expect(CHAT).not.toMatch(/cmp-i-(?:tune|drop)/)
   })
 })

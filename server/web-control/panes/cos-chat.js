@@ -329,9 +329,10 @@
     return '<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="model" aria-hidden="true">' + pickHtml(picks.model) + '</span>' +
         '<select class="cc-pick-sel" data-cos-model aria-label="Model for Ask">' + opts.join('') + '</select></span>' +
       '<span class="cc-pick-dot" aria-hidden="true">·</span>' +
+      // QA review 8: the chevron sits inside the effort's picker, so a tap on it opens the effort list.
       '<span class="cc-pick"><span class="cc-pick-text" data-cos-pick="effort" aria-hidden="true">' + esc(picks.effort) + '</span>' +
-        '<select class="cc-pick-sel" data-cos-effort aria-label="Effort for Ask">' + efforts.join('') + '</select></span>' +
-      '<svg class="icon cc-pick-chev" aria-hidden="true"><use href="#i-chev"/></svg>';
+        '<svg class="icon cc-pick-chev" aria-hidden="true"><use href="#i-chev"/></svg>' +
+        '<select class="cc-pick-sel" data-cos-effort aria-label="Effort for Ask">' + efforts.join('') + '</select></span>';
   }
   // At 382 px with the side rail the line is about 300 px: there the model says its name without "Claude " (composer.css
   // .cc-pick-brand), so Ask | Drop, the model and the effort stay one row.
@@ -4093,7 +4094,6 @@
     var what = t.getAttribute('data-cos');
     if (/^prep-/.test(what || '')) return onPrepClick(t, what);
     if (what === 'ask') return sendNow(kOf(t));
-    if (what === 'drop') return doDrop();
     if (what === 'send-as') return setSendAs(t.getAttribute('data-as'));
     if (what === 'all') return W.go('messages', ['all']);
     if (what === 'latest') return latest();
