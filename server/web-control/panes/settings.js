@@ -168,6 +168,7 @@
       group('Experiments', '',
         row('Show result cards', 'Show file results and interactive session checklists on this device.',
           toggle(W.replyResultCardsOn && W.replyResultCardsOn(), 'data-set="reply-result-cards"', 'Show result cards'))) +
+      (typeof webAppGroup === 'function' ? webAppGroup() : '') +   // Anand slide 19
       group('Sign-in', '',
         '<button type="button" class="cx-set-row" id="device-code-btn"><span class="cx-set-text"><span class="cx-set-name">Use COS on another phone or browser</span><span class="cx-set-desc">A QR for your phone’s camera, and a code to type. This is not glasses pairing; pair glasses from COS Control on your Mac.</span></span><span class="chev"></span></button>' +
         '<div id="device-code-panel" class="device-code hidden" aria-live="polite"></div>' +
@@ -608,7 +609,8 @@
     pane.innerHTML = '<div class="cx">' +
       '<header class="cx-hero"><span class="cx-glyph"><svg class="icon"><use href="#i-settings"/></svg></span>' +
       '<div class="cx-hero-text"><h1 class="cx-title">Settings</h1><p class="cx-detail-line">COS on ' + esc(host) + '. Keys, permissions and glasses pairing change only on the Mac.</p></div>' +
-      '<div class="cx-actions"><button type="button" class="cx-btn quiet" data-set="refresh"><svg class="icon"><use href="#i-refresh"/></svg>Refresh</button></div></header>' +
+      // Anand slides 18 and 19: the header's one Refresh icon re-reads the settings from the Mac (a pull on a phone).
+      '<div class="cx-actions"><button type="button" class="cx-btn quiet pg-refresh" data-set="refresh" aria-label="Refresh" title="Refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button></div></header>' +
       browserGroup() + failLine() +
       (!S.data && S.state === 'error' ? coldFailure() :
       !S.data ? '<div class="cx-list" style="margin-top:18px">' + W.skeletonRows(4) + '</div>' :
@@ -653,6 +655,8 @@
     }
     // F1 (A4): Refresh keeps the settings on screen; the new values swap in when they arrive.
     if (act && act.indexOf('push-') === 0) { pushClick(act, t); return; }
+    if (act === 'webapp-check') return webAppCheck();   // Anand slide 19
+    if (act === 'webapp-reload') return webAppReload();
     if (act === 'refresh') {
       ++PUSH.generation; PUSH.loaded = false; PUSH.error = '';
       if (S.refreshing && Date.now() - S.refreshAt < REFRESH_STUCK_MS) return;
@@ -783,9 +787,81 @@
     });
   });
 
+  // ── Anand slide 19: this web app ────────────────────────
+  // Settings' old Refresh did two things. Re-reading the settings from the Mac is what the header's icon (a pull on a
+  // phone) does on every page; fetching a newer web app gets this row of its own. Every file the page declares carries
+  // its content hash (lib/web-control-static.ts rewrites each /control/ reference to ?v=<hash>): the boot lists, the
+  // lazily loaded panes, the Knowledge graph's files, and the page's own script and link tags (theme.js among them). A
+  // fresh copy of the page from the Mac that declares any other hash is a newer web app. If either page's lists are
+  // missing or malformed, or a listed file has no hash, the check says it is unavailable: never "Up to date" on a guess.
+  // Checked once when Settings opens (a minute apart at most) and on Check for update; never polled. Reload loads a fresh
+  // address on #/settings. The version is the server's own.
+  var WEBAPP = { state: 'idle', at: 0 };
+  var WEBAPP_LISTS = ['boot-scripts', 'boot-styles', 'amber-style', 'lazy-panes', 'memories-graph-assets'];
+  var WEBAPP_REF = /^(\/control\/[A-Za-z0-9_./-]+)\?v=([0-9a-f]+)/;
+  /** Every versioned file a page declares, sorted, one per line; '' when its lists are missing or malformed. */
+  function webAppFiles(doc) {
+    var seen = {}, ok = true, n = 0;
+    var take = function (u, must) {
+      u = String(u || '');
+      if (u.indexOf('/control/') !== 0) return;
+      var m = WEBAPP_REF.exec(u);
+      if (!m) { if (must) ok = false; return; }
+      if (!seen[m[1] + '?v=' + m[2]]) { seen[m[1] + '?v=' + m[2]] = 1; n++; }
+    };
+    var walk = function (v) {
+      if (typeof v === 'string') take(v, true);
+      else if (Array.isArray(v)) v.forEach(walk);
+      else if (v && typeof v === 'object') Object.keys(v).forEach(function (k) { walk(v[k]); });
+      else ok = false;
+    };
+    if (!doc || typeof doc.getElementById !== 'function' || typeof doc.querySelectorAll !== 'function') return '';
+    WEBAPP_LISTS.forEach(function (id) {
+      var el = doc.getElementById(id), v;
+      if (!el) { ok = false; return; }
+      try { v = JSON.parse(el.textContent); } catch (_e) { ok = false; return; }
+      if (v == null || (typeof v === 'object' && !Object.keys(v).length)) { ok = false; return; }
+      walk(v);
+    });
+    Array.prototype.forEach.call(doc.querySelectorAll('script[src], link[href]'), function (el) {
+      if (el.closest && el.closest('noscript')) return;
+      take(el.getAttribute(el.tagName === 'SCRIPT' ? 'src' : 'href'), false);
+    });
+    return ok && n ? Object.keys(seen).sort().join('\n') : '';
+  }
+  function webAppCheck() {
+    if (WEBAPP.state === 'checking') return;
+    if (typeof fetch !== 'function' || typeof DOMParser !== 'function') { WEBAPP.state = 'unavailable'; render(); return; }
+    WEBAPP.state = 'checking'; render();
+    var mine = webAppFiles(document);
+    fetch('/control/', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
+      if (!r || !r.ok) throw new Error('not read');
+      return r.text();
+    }).then(function (html) {
+      var theirs = webAppFiles(new DOMParser().parseFromString(String(html || ''), 'text/html'));
+      WEBAPP.state = !mine || !theirs ? 'unavailable' : theirs !== mine ? 'ready' : 'current';
+    }, function () { WEBAPP.state = 'failed'; }).then(function () { WEBAPP.at = Date.now(); render(); });
+  }
+  function webAppGroup() {
+    if (WEBAPP.state === 'ready') {
+      return group('This web app', '', row('Update ready', 'A new version of COS Control is ready. Reload to start using it.',
+        '<button type="button" class="cx-btn primary" data-set="webapp-reload">Reload</button>'));
+    }
+    var h = S.data && S.data.health, ver = h && h.server_version ? 'Version ' + h.server_version + '. ' : '';
+    var said = { checking: 'Checking for an update.', failed: 'Could not check for an update.', unavailable: 'The update check is unavailable here.', current: 'Up to date.' }[WEBAPP.state] || '';
+    return group('This web app', '', row('COS Control web app', (ver + said).trim(),
+      '<button type="button" class="cx-btn quiet" data-set="webapp-check"' + (WEBAPP.state === 'checking' ? ' disabled' : '') + '>Check for update</button>'));
+  }
+  /** theme.js's fresh address (a normal load takes unchanged files from the cache; it keeps the route, #/settings, since
+   *  this row is drawn only on Settings). No pane replaces the address itself (back-path-web.test.ts). */
+  function webAppReload() {
+    if (window.CosLoad && typeof window.CosLoad.tryAgain === 'function') window.CosLoad.tryAgain(); else location.reload();
+  }
+
   W.registerPane('settings', {
     load: function (args) {
       load(false); render();
+      if (WEBAPP.state !== 'ready' && Date.now() - WEBAPP.at > 60000) webAppCheck();   // Anand slide 19: once a minute at most
       // "Change pet" on Today opens Settings at the Pet section.
       if (args && args[0] === 'pet') {
         var tries = 0;

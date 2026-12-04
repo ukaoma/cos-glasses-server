@@ -260,12 +260,19 @@
         <!-- TODAY -->
         <section id="pane-today" class="pane" data-title="Today">
           <div class="pane-head with-ask">
-            <div>
-              <h1 class="pane-title">Today</h1>
-              <p id="today-date" class="today-date"></p>
+            <!-- Anand slides 15 and 16: the one header every page has (the icon, the place's name, one line). The line is
+                 the date, then what is happening in COS once Today has read it (app.js todayHeadPaint). -->
+            <header class="cx-hero today-hero" data-tint="today">
+              <span class="cx-glyph"><svg class="icon"><use href="#i-today"/></svg></span>
+              <div class="cx-hero-text">
+              <h1 class="cx-title">Today</h1>
+              <p class="cx-detail-line today-line"><span id="today-date"></span><span id="today-sum" class="today-sum"></span></p>
               <p id="today-weather" class="today-weather hidden"></p>
-              <div class="today-live"><button type="button" id="today-refresh" class="link-btn today-refresh" data-today-refresh>Refresh</button><span id="today-live-note" class="today-live-note" aria-hidden="true"></span><span id="today-live-status" class="sr-only" role="status" aria-live="polite"></span></div>
-            </div>
+              <div class="today-live"><span id="today-live-note" class="today-live-note" aria-hidden="true"></span><span id="today-live-status" class="sr-only" role="status" aria-live="polite"></span></div>
+              </div>
+              <!-- Anand slides 18 and 19: Refresh is the header's one icon (control.css .pg-refresh); on a phone, a pull. -->
+              <div class="cx-actions"><button type="button" id="today-refresh" class="cx-btn quiet pg-refresh today-refresh" data-today-refresh aria-label="Refresh" title="Refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button></div>
+            </header>
             <button type="button" class="ask-bar" data-open-ask>
               <svg class="icon"><use href="#i-ask"/></svg>
               <span class="ask-text">Ask COS or find a session</span>
@@ -343,11 +350,13 @@
                         <button type="button" role="menuitem" data-sx="view" data-view="sessions">Sessions</button>
                         <button type="button" role="menuitem" data-sx="view" data-view="usage">Usage</button>
                         <button type="button" role="menuitem" data-sx="view" data-view="cost">COS cost</button>
-                        <button type="button" role="menuitem" data-sx="refresh">Refresh</button>
                         <button type="button" role="menuitem" data-sx="sections" id="sessions-other-sections" hidden>Other sections</button>
                       </div>
                     </div>
                     <button type="button" class="cx-btn sx-start-session" data-sx="start-session">Start a session</button>
+                    <!-- Anand slide 18 (Miles: "remove refresh from the Sessions tab dropdown"): from 600 px the list's own head
+                         ends in the one Refresh icon; under 600 px the Sessions header carries it (panes/sessions.css). -->
+                    <button type="button" class="cx-btn quiet pg-refresh sx-list-refresh" data-sx="refresh" aria-label="Refresh" title="Refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
                   </div>
                   <div class="sx-tools">
                     <form class="cx-search sx-search" id="sessions-search-form" role="search">

@@ -389,10 +389,13 @@ describe('7.0.1: Today Refresh', () => {
     expect(h.calls.loadToday.length).toBe(1)
   })
   it('Today’s header carries the Refresh button with a 44 px target and a status line', () => {
-    expect(INDEX).toMatch(/<button type="button" id="today-refresh" class="link-btn today-refresh" data-today-refresh>Refresh<\/button>/)
+    // Anand slides 18 and 19: the header's one Refresh icon (control.css .pg-refresh, a cx-btn: 44 px on touch), not an
+    // orange word; on a phone the page is pulled down and the icon stays for a screen reader.
+    expect(INDEX).toMatch(/<button type="button" id="today-refresh" class="cx-btn quiet pg-refresh today-refresh" data-today-refresh aria-label="Refresh" title="Refresh">/)
+    expect(INDEX).not.toContain('class="link-btn today-refresh"')
     expect(INDEX).toMatch(/id="today-live-status"[^>]*role="status"/)
-    const css = readFileSync(join(HERE, 'panes/today-actions.css'), 'utf8')
-    expect(css).toMatch(/\.today-refresh \{[^}]*min-height: 44px/)
+    const css = readFileSync(join(HERE, 'control.css'), 'utf8')
+    expect(css).toMatch(/@media \(any-pointer: coarse\) \{ \.cx-btn\.pg-refresh \{ min-width: 44px; \} \}/)
   })
 })
 

@@ -998,22 +998,22 @@
   // pane's OWN control (go: a click on it; field: focus on it; focus: the focus mode's own handler), so nothing a pane
   // does changes. Messages' bar already carries Jump to latest and Full screen (#nav-chat-actions), so only Attach is
   // added there.
+  // Anand slide 11 (folded Duo, "the same buttons twice"): each button once, where it is on every other screen. The
+  // COS thread's Jump to latest and Full screen are its top bar's (focusSync), Attach is the reply box's, Work's Add task
+  // ("New task") and Filters are its page's, so neither has a copy at the rail's foot (rail: false); the open Duo's bar
+  // keeps Attach, Add task and Filters.
   var RAIL_TABLE = {
     messages: { when: function (r) { return r.args[0] === 'cos'; }, acts: [
-      { label: 'Jump to latest', icon: 'down', focus: 'newest' },
-      { label: 'Attach a file', icon: 'clip', go: '#pane-messages .cc-composer [data-clip-open]', bar: true },   // slide 3: opens the clip's menu
-      { label: 'Full screen', icon: 'expand', focus: 'toggle' }] },
+      { label: 'Attach a file', icon: 'clip', go: '#pane-messages .cc-composer [data-clip-open]', bar: true, rail: false }] },   // slide 3: opens the clip's menu
+    // Anand slide 18: Refresh is the header's own icon (or a pull), so no copy of it here.
     work: { acts: [
-      { label: 'Add task', icon: 'plus', go: '[data-wk="capture-toggle"]', bar: true },
-      { label: 'Refresh work', icon: 'refresh', go: '[data-wk="refresh"]', bar: true },
-      { label: 'Filters', icon: 'filter', go: '#wk-filter-btn', bar: true }] },
+      { label: 'Add task', icon: 'plus', go: '[data-wk="capture-toggle"]', bar: true, rail: false },
+      { label: 'Filters', icon: 'filter', go: '#wk-filter-btn', bar: true, rail: false }] },
     meetings: { when: function (r) { return r.args.length > 0; }, acts: [
       { label: 'Ask about this meeting', icon: 'ask', field: '.mt-ask-input', bar: true }] },
-    memories: { acts: [{ label: 'Ask the graph', icon: 'ask', field: '#mm-ask-q', bar: true }] },
-    usage: { acts: [{ label: 'Refresh plans', icon: 'refresh', go: '.up-refresh', bar: true }] }
+    memories: { acts: [{ label: 'Ask the graph', icon: 'ask', field: '#mm-ask-q', bar: true }] }
   };
   function railPaneKey(r) {
-    if (r.pane === 'sessions' && r.args.length === 0 && typeof SX === 'object' && SX.view === 'usage') return 'usage';
     var t = Object.prototype.hasOwnProperty.call(RAIL_TABLE, r.pane) && r.pane !== 'usage' ? RAIL_TABLE[r.pane] : null;
     return t && (!t.when || t.when(r)) ? r.pane : '';
   }
@@ -1037,7 +1037,7 @@
       var slot = $(id);
       if (!slot) return;
       var buttons = acts.map(function (a, index) {
-        if ((bar && !a.bar) || !(a.focus ? focusWhere(r) : railPaneTarget(a))) return '';
+        if ((bar && !a.bar) || (!bar && a.rail === false) || !(a.focus ? focusWhere(r) : railPaneTarget(a))) return '';
         return railPaneButton(bar ? 'nav-btn' : 'rail-act', bar, key)(a, index);
       }).join('');
       if (slot.__railButtons !== buttons) {
@@ -3573,6 +3573,7 @@
     setBadge('today', m.now.length > 0);
     if (typeof railCountsPaint === 'function') railCountsPaint();
     if (window.COSWeb && window.COSWeb.setStory) window.COSWeb.setStory('today', todayRailLine(m), m.now.length > 0);
+    if (typeof todayHeadPaint === 'function') todayHeadPaint(m);
   }
   // Memories C: the parts of the one Needs you number, in the words the Memories page uses (F1's pane).
   function memoriesWhy(ny) {
@@ -3593,6 +3594,14 @@
     else bits.push('Reading');
     if (TODAY.working.length) bits.push(TODAY.working.length + ' running');
     return bits.join(', ');
+  }
+  // Anand slides 15 and 16: Today's header line is the date, then the rail's own summary once Today has read what it
+  // lists (settled, or something already found). While it is still reading, or the Mac is not answering, the date alone.
+  function todayHeadPaint(m) {
+    var el = $('today-sum'); if (!el) return;
+    var known = !!(m && !TODAY.offline && (m.settled || m.now.length || m.later.length || m.failed.length));
+    var text = known ? todayRailLine(m) : '';
+    if (el.textContent !== text) el.textContent = text;
   }
   function needRowHtml(r, i) {
     // A Work row is dated by when it started waiting (7.0.1), not by the card's newest event.
@@ -4142,12 +4151,13 @@
     hero.innerHTML = '<span class="cx-glyph"><svg class="icon"><use href="#i-sessions"/></svg></span>' +
       // 7.0.33 A5: the heading names the view the top bar names (Usage, COS cost), not the place, so the page has one name.
       '<div class="cx-hero-text"><h1 class="cx-title">' + esc(SX_VIEWS[view] || 'Sessions') + '</h1><p class="cx-detail-line">' + esc(detail) + liveHeroNote(view) + '</p></div>' +
-      '<div class="cx-actions"><button type="button" class="cx-btn quiet" data-sx="refresh"' + (busy ? ' disabled' : '') + '><svg class="icon"><use href="#i-refresh"/></svg>' + (view === 'usage' ? 'Refresh usage and plans' : 'Refresh') + '</button></div>' +
+      // Anand slide 18: the header's one Refresh icon (control.css .pg-refresh). On Usage it reads usage and plans.
+      '<div class="cx-actions"><button type="button" class="cx-btn quiet pg-refresh" data-sx="refresh" aria-label="' + (view === 'usage' ? 'Refresh usage and plans' : 'Refresh') + '" title="' + (view === 'usage' ? 'Refresh usage and plans' : 'Refresh') + '"' + (busy ? ' disabled' : '') + '><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button></div>' +
       (stats.length ? '<div class="cx-stats">' + stats.map(function (s) { return '<span class="cx-stat"><b>' + esc(typeof s[0] === 'number' ? s[0].toLocaleString() : s[0]) + '</b><span>' + s[1] + '</span></span>'; }).join('') + '</div>' : '');
     var split = $('sessions-split'), usage = $('sessions-usage');
     if (split) split.classList.toggle('hidden', view !== 'sessions');
     if (usage) usage.classList.toggle('hidden', view === 'sessions');
-    hero.classList.toggle('hidden', view === 'sessions');
+    hero.classList.toggle('sx-hero-list', view === 'sessions');   // Anand slides 15 and 16 (panes/sessions.css)
     sxPlaceViewPicker();
     sxFrameSync();
   }
@@ -12704,9 +12714,111 @@
   window.COSWeb.onKeyboard = function (fn) { if (typeof fn === 'function') LR.hooks.push(fn); };
   // ── end layout reports
 
+  // ── Anand slides 18 and 19: Refresh is one way, in one place ──
+  // Miles (Dec 2 call): pull down is fine on a phone, "you wouldn't expect that on desktop". So where the pointer is coarse,
+  // the screen narrow and nothing hovers (the phone, the folded Duo) a page is pulled down to read it again; everywhere
+  // else its header ends in one Refresh icon (control.css .pg-refresh, the same query), a narrow window with a mouse too.
+  // A pull only presses that same icon, so each pane's own handler runs unchanged, and it works only on a page that has
+  // one on screen: the COS thread, a session or message reader and every pushed page have none and keep their own scroll.
+  // It never starts in a field, the rail, a divider, the graph, a dialog or a sheet, or while one is open (modalLayer), or
+  // while any scroller under the finger, or the page, is scrolled down. Sideways or upward, it is a swipe or a scroll.
+  var PULL_MQ = '(max-width: 599px) and (pointer: coarse) and (hover: none)';
+  var PULL = { slop: 10, threshold: 72, hooked: false, g: null, running: false };
+  var PULL_SKIP = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .rail, dialog, [aria-modal="true"], .sheet-backdrop, .mm-backdrop, .ta-layer, .rm-view, .split-handle, .sx-handle, .mm-graph, canvas, [data-no-pull]';
+  /** One pull, from where it started to where the finger is now. Pure. p: { x0, y0, x, y, scrolled (a scroller under the
+   *  finger, or the page, was scrolled down when it started), lock ('' undecided, 'pull', 'off'), slop, threshold }.
+   *  Returns { lock, dist, ready, hold }: hold is "take this move from the browser" (its overscroll and its own pull). */
+  function pullDecide(p) {
+    var off = { lock: 'off', dist: 0, ready: false, hold: false };
+    if (!p || p.lock === 'off' || p.scrolled) return off;
+    var dx = p.x - p.x0, dy = p.y - p.y0, lock = p.lock || '';
+    if (!lock) {
+      if (dy <= 0 && Math.abs(dx) < p.slop && Math.abs(dy) < p.slop) return { lock: '', dist: 0, ready: false, hold: false };
+      if (dy <= 0 || Math.abs(dx) > dy) return off;
+      if (dy < p.slop) return { lock: '', dist: 0, ready: false, hold: true };
+      lock = 'pull';
+    }
+    var dist = Math.max(0, dy);
+    return { lock: 'pull', dist: dist, ready: dist >= p.threshold, hold: true };
+  }
+  function pullOn() { try { return !!(window.matchMedia && window.matchMedia(PULL_MQ).matches); } catch (_e) { return false; } }
+  /** The open page's own Refresh, if it has one on screen (the phone keeps it for a screen reader: a 1 px box). */
+  function pullTarget() {
+    var pane = $('pane-' + parseRoute().pane);
+    if (!pane || (pane.classList && pane.classList.contains('hidden')) || !pane.querySelectorAll) return null;
+    var list = pane.querySelectorAll('.pg-refresh');
+    for (var i = 0; i < list.length; i++) if (!list[i].disabled && list[i].getClientRects && list[i].getClientRects().length) return list[i];
+    return null;
+  }
+  function pullScrolled(node) {
+    for (var el = node; el && el.nodeType === 1; el = el.parentElement) if (el.scrollTop > 0) return true;
+    var se = document.scrollingElement || document.documentElement;
+    return !!(se && se.scrollTop > 0) || (window.scrollY || 0) > 0;
+  }
+  function pullStill() { try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_e) { return false; } }
+  /** The round arrow: follows the finger and turns (still under Reduce Motion), and turns while the page reads. */
+  function pullShow(dist, ready, busy) {
+    var el = $('pull-ind');
+    if (!el) {
+      if (!dist && !busy) return;
+      el = document.createElement('div'); el.id = 'pull-ind'; el.className = 'pull-ind'; el.setAttribute('aria-hidden', 'true');
+      el.innerHTML = '<svg class="icon"><use href="#i-refresh"/></svg>';
+      document.body.appendChild(el);
+    }
+    var still = pullStill(), y = busy || still ? 0 : Math.round(Math.min(dist, PULL.threshold * 1.5) * 0.6);
+    el.classList.toggle('on', dist > 0 || !!busy); el.classList.toggle('ready', !!ready); el.classList.toggle('busy', !!busy);
+    el.style.transform = 'translateY(' + y + 'px)' + (busy || still ? '' : ' rotate(' + Math.round(dist * 3) + 'deg)');
+  }
+  /** Press the page's own Refresh; the arrow turns at least 600 ms, and while that control stays disabled (8 s at most). */
+  function pullRun(btn) {
+    var started = Date.now();
+    PULL.running = true;
+    pullShow(0, false, true);
+    btn.click();
+    var check = function () {
+      var waited = Date.now() - started, live = btn.isConnected ? btn : pullTarget();
+      if (waited < 600 || (live && live.disabled && waited < 8000)) { setTimeout(check, 150); return; }
+      PULL.running = false;
+      pullShow(0, false, false);
+    };
+    setTimeout(check, 150);
+  }
+  function pullIdle() { if (!PULL.running) pullShow(0); }
+  function pullHook() {
+    if (PULL.hooked || typeof document === 'undefined' || !document.addEventListener) return;
+    PULL.hooked = true;
+    // The move listener cannot be passive (a pull takes its moves from the browser), so it is attached only while a pull
+    // could be starting and taken off again: every other scroll on the page stays on passive listeners.
+    var clear = function () { PULL.g = null; if (document.removeEventListener) document.removeEventListener('touchmove', move, { passive: false }); };
+    var move = function (e) {
+      var g = PULL.g; if (!g || !e.touches || e.touches.length !== 1) { clear(); pullIdle(); return; }
+      var d = pullDecide({ x0: g.x0, y0: g.y0, x: e.touches[0].clientX, y: e.touches[0].clientY, scrolled: g.scrolled, lock: g.lock, slop: PULL.slop, threshold: PULL.threshold });
+      g.lock = d.lock; g.ready = d.ready;
+      if (d.lock === 'off') { clear(); pullIdle(); return; }
+      if (d.hold && e.cancelable) e.preventDefault();
+      if (d.lock === 'pull') pullShow(d.dist, d.ready, false);
+    };
+    document.addEventListener('touchstart', function (e) {
+      clear();
+      if (PULL.running || !e.touches || e.touches.length !== 1 || !pullOn() || modalLayer()) return;
+      var t = e.target;
+      if (t && t.closest && t.closest(PULL_SKIP)) return;
+      if (document.documentElement.classList.contains('focus') || pullScrolled(t)) return;
+      var btn = pullTarget(); if (!btn) return;
+      PULL.g = { x0: e.touches[0].clientX, y0: e.touches[0].clientY, lock: '', scrolled: false, btn: btn, ready: false };
+      document.addEventListener('touchmove', move, { passive: false });
+    }, { passive: true });
+    document.addEventListener('touchend', function () {
+      var g = PULL.g; clear(); if (!g) return;
+      if (g.lock === 'pull' && g.ready && !g.btn.disabled && g.btn.isConnected) pullRun(g.btn); else pullIdle();
+    }, { passive: true });
+    document.addEventListener('touchcancel', function () { var g = PULL.g; clear(); if (g) pullIdle(); }, { passive: true });
+  }
+
   // Every pane module is a plain script after this one; boot waits for all of them.
   function boot() {
     if (typeof railSync === 'function') railSync();   // 7.0.29: before the shell shows, so the rail never moves the page
+    if (typeof pullHook === 'function') pullHook();   // Anand slides 18 and 19: pull down to refresh on a phone
     // The open-time report's clock (ms since navigation start, -1 where there is none) and the two numbers boot gives it:
     // when boot started (every script had run) and the sign-in check's round trip. Kept inside boot, and FIRST_PAINT
     // looked up, never assumed, because the harnesses that run boot alone have neither.

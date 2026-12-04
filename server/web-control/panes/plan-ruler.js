@@ -59,7 +59,6 @@
       var t = ev.target && ev.target.closest ? ev.target.closest('button') : null;
       if (!t || !el.contains(t)) return;
       if (t.classList.contains('up-toggle')) { S.open = !S.open; save(KEY, S.open); selected = null; paint(true); }
-      else if (t.classList.contains('up-refresh')) read(true);
       else if (t.classList.contains('up-choice')) {
         selected = t.getAttribute('data-plan-provider'); paint();
         var back = el.querySelector('.up-back');
@@ -165,7 +164,8 @@
     if (p && p.readAt && !S.loading) fresh = 'Latest reading ' + esc(readWhen(p.readAt, Date.now())) + '. ';
     return '<div class="up-head"><button class="up-toggle" type="button" aria-expanded="' + (S.open ? 'true' : 'false') + '" aria-controls="usage-plan-rows">' +
       '<span class="up-chev" aria-hidden="true">›</span>Compare plans</button>' + '<span class="up-lead">' + lead + '</span>' +
-      '<span class="up-fresh">' + fresh + '<button class="up-refresh" type="button"' + (S.loading ? ' disabled' : '') + '>Refresh plans</button></span></div>' +
+      // Anand slide 18: no Refresh of its own; the Usage header's one icon (or a pull) reads usage and plans (read(true)).
+      '<span class="up-fresh">' + fresh + '</span></div>' +
       (S.error && p && !S.loading ? '<p class="up-status up-warn" role="status">' + esc(S.error) + ' Showing previous readings.</p>' : '');
   }
   function projected(line) {

@@ -925,7 +925,7 @@
     return '<header class="cx-hero mm-hero" data-tint="memories"><span class="cx-glyph">' + icon('memories') + '</span>' +
       '<div class="cx-hero-text"><h1 class="cx-title">Memories</h1><p class="cx-detail-line">One memory for the glasses, Mac meetings, sessions and the COS thread.</p></div>' +
       '<div class="cx-actions">' + btn('settings', 'Memory settings') +
-      '<button type="button" class="cx-btn quiet mm-icon-btn" data-mm="refresh" aria-label="Refresh memories" title="Refresh memories">' + icon('refresh') + '</button></div></header>';
+      '<button type="button" class="cx-btn quiet mm-icon-btn pg-refresh" data-mm="refresh" aria-label="Refresh memories" title="Refresh memories">' + icon('refresh') + '</button></div></header>';   // Anand slide 18
   }
   // The memory engine's health line, in dictation's Settings pattern (a mark, the engine's name, its state; plan section 1).
   // Every signal is read when the pane opens or on Refresh; nothing here runs a job. The thresholds are named here.
@@ -1085,8 +1085,7 @@
     return '<div class="mm-index">' + groupHead('Needs you', p.total != null ? fmt(p.total) : '') + needsAgeLine() + '<div class="cx-list">' + needs.join('') + '</div>' +
       groupHead('Learned') + '<div class="cx-list">' + learned.join('') + '</div>' +
       groupHead('Knowledge') + '<div class="cx-list">' + know.join('') + '</div>' +
-      groupHead('Is it working') + '<div class="cx-list">' + working.join('') + '</div>' +
-      '<p class="mm-index-foot mm-phone-only">' + textBtn('settings', 'Memory settings') + '<span class="mm-dot" aria-hidden="true"> · </span>' + textBtn('refresh', 'Refresh') + '</p></div>';
+      groupHead('Is it working') + '<div class="cx-list">' + working.join('') + '</div></div>';
   }
   // The job the index marks: the route's, else (wide, a reader or the bare index) the last one opened.
   function selectedJob() {

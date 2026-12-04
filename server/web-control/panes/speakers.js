@@ -342,7 +342,9 @@
     if (!b || route().view !== 'meetings' || W.parseRoute().args.length) return;
     b.classList.toggle('primary', !!S.refreshNeeded);
     b.classList.toggle('quiet', !S.refreshNeeded);
-    b.innerHTML = icon('refresh') + esc(refreshTitle());
+    b.classList.toggle('pg-said', !!S.refreshNeeded);   // Anand slide 18: words only when there is news
+    b.setAttribute('aria-label', refreshTitle()); b.setAttribute('title', refreshTitle());
+    b.innerHTML = icon('refresh') + (S.refreshNeeded ? esc(refreshTitle()) : '');
   }
   function refreshTitle() {
     if (!S.refreshNeeded) return 'Refresh';
@@ -1582,10 +1584,13 @@
     var loading = view === 'meetings' ? S.meetingsLoading : view === 'samples' ? !!(S.H && S.H.loading) : S.dirLoading;
     var title = view === 'meetings' ? refreshTitle() : 'Refresh';
     var prominent = view === 'meetings' && S.refreshNeeded;
+    // Anand slide 18: the header's one Refresh icon (control.css .pg-refresh; a pull on a phone). New recordings still
+    // say so in words, on every screen (pg-said), as before.
     return '<header class="cx-hero" data-tint="speakers"><span class="cx-glyph">' + icon('speakers') + '</span>' +
-      '<div class="cx-hero-text"><h1 class="cx-title">' + esc(viewOf(view).hero) + '</h1><p class="cx-detail-line">' + esc(heroDetail(view)) + '</p></div>' +
-      '<div class="cx-actions"><button type="button" class="cx-btn ' + (prominent ? 'primary' : 'quiet') + '" data-sp="refresh"' + (loading ? ' disabled' : '') + '>' +
-      icon('refresh') + esc(title) + '</button></div></header>';
+      // Anand slides 15 and 16: the header names the place; the view's own name stays on its tab.
+      '<div class="cx-hero-text"><h1 class="cx-title">Speakers</h1><p class="cx-detail-line">' + esc(heroDetail(view)) + '</p></div>' +
+      '<div class="cx-actions"><button type="button" class="cx-btn pg-refresh ' + (prominent ? 'primary pg-said' : 'quiet') + '" data-sp="refresh" aria-label="' + esc(title) + '" title="' + esc(title) + '"' + (loading ? ' disabled' : '') + '>' +
+      icon('refresh') + (prominent ? esc(title) : '') + '</button></div></header>';
   }
   function select(id, label, options, value) {
     return '<label class="sp-select"><select class="field" id="' + id + '" aria-label="' + esc(label) + '">' +

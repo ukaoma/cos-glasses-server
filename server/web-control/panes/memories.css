@@ -6,13 +6,8 @@
 .mm { min-width: 0; }
 .mm-dot { color: var(--tertiary); }
 .mm-icon-btn { width: 36px; justify-content: center; padding: 0; }
-/* On a phone the top bar already says Memories, and the index ends with Memory settings and Refresh, so the hero steps
-   aside and the health line and index start higher on the closed Duo (Control's page did the same for web phones). */
-.mm-phone-only { display: none; }
-@media (max-width: 599px) {
-  .mm-hero { display: none; }
-  .mm-phone-only { display: block; }
-}
+/* Anand slides 15 and 16: the header (the icon, Memories, one line, Memory settings) shows at every width, as every
+   page's does, so the phone's own foot line with Memory settings and Refresh is gone (panes/memories.js indexHtml). */
 
 /* ── the health line (direction C): a mark, the engine's name, its state; Details opens the reasons ── */
 .mm-hl { margin: 2px 2px 12px; }
@@ -137,9 +132,11 @@ body:has(#nav-trail:not([hidden])) .mm-trail { display: none; }
 }
 
 /* ── list ─────────────────────────────────────────────── */
-.mm-group { margin: 14px 4px 8px; align-items: baseline; }
+/* Anand slide 17: a section heading in ink at the one section size (.group-title's 600 15px). Only a count beside it is
+   smaller; a heading with no count ("Learned") was its own last span and drew at 13 px. */
+.mm-group { margin: 14px 4px 8px; align-items: baseline; color: var(--ink); }
 .mm-group:first-child { margin-top: 4px; }
-.mm-group span:last-child { font-weight: 500; font-size: 13px; }
+.mm-group span:last-child:not(:first-child) { font-weight: 500; font-size: 13px; color: var(--sub); }
 .mm-group .mm-link { font-size: 13px; }
 .mm-group-note { margin: -2px 4px 8px; font-size: 12.5px; line-height: 1.45; color: var(--sub); }
 .mm-row { display: grid; grid-template-columns: minmax(0, 1fr) 12px; gap: 10px; align-items: center; width: 100%; padding: 12px 14px; text-align: left; color: inherit; position: relative; }

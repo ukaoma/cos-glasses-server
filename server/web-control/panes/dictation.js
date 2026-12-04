@@ -53,6 +53,8 @@
       '<div class="cx-hero-text"><h1 class="cx-title">' + esc(title) + '</h1>' + (detail ? '<p class="cx-detail-line">' + esc(detail) + '</p>' : '') + '</div>' +
       '<div class="cx-actions">' + actions + '</div></header>';
   }
+  // Anand slide 18: the header's one Refresh icon (control.css .pg-refresh); on a phone, a pull.
+  function refreshIcon() { return '<button type="button" class="cx-btn quiet pg-refresh" data-dict="refresh" aria-label="Refresh" title="Refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>'; }
   function recentRows(list, limit) {
     if (S.recentError) return '<div class="cx-notice">' + esc(S.recentError) + '</div>';
     if (!list) return '<div class="cx-list">' + W.skeletonRows(3) + '</div>';
@@ -80,8 +82,7 @@
       '<div class="cx-notice" style="margin-top:16px"><svg class="icon" aria-hidden="true"><use href="#i-dictation"/></svg><span>Your dictations and the fixes Learn from my edits suggests are kept on your Mac, so they show in COS Control there. The dictionary is shared, so a word you add here applies to G2 meetings, Mac recordings and dictation from the next sentence.</span></div>';
     pane.innerHTML = '<div class="cx" data-tint="dictation">' +
       hero('Dictation', 'Your dictations, the corrections COS learned from your edits, and the dictionary.',
-        '<button type="button" class="cx-btn quiet" data-dict="dictionary">Dictionary</button>' +
-        '<button type="button" class="cx-btn quiet" data-dict="refresh"><svg class="icon"><use href="#i-refresh"/></svg>Refresh</button>') +
+        '<button type="button" class="cx-btn quiet" data-dict="dictionary">Dictionary</button>' + refreshIcon()) +
       body + '</div>';
   }
 
@@ -95,8 +96,7 @@
     var recent = (S.recent || []).filter(function (e) { return !q || String(e.heard).toLowerCase().indexOf(q) >= 0 || String(e.written).toLowerCase().indexOf(q) >= 0; });
     var shownVocab = vocab.slice(0, 60);
     pane.innerHTML = '<div class="cx" data-tint="dictation">' +
-      hero('Dictionary', 'One dictionary for G2 meetings, Mac recordings and dictation. A word you add or fix applies from the next sentence.',
-        '<button type="button" class="cx-btn quiet" data-dict="refresh"><svg class="icon"><use href="#i-refresh"/></svg>Refresh</button>') +
+      hero('Dictionary', 'One dictionary for G2 meetings, Mac recordings and dictation. A word you add or fix applies from the next sentence.', refreshIcon()) +
       '<div class="cx-controls"><div class="cx-search" style="max-width:420px"><input class="field" type="search" id="dict-q" placeholder="Search words and corrections" value="' + esc(S.q) + '" autocomplete="off" aria-label="Search words and corrections">' +
         (S.q ? '<button type="button" class="cx-clear" data-dict="clear">Clear</button>' : '') + '</div></div>' +
       failLine() +

@@ -154,7 +154,7 @@ describe('Compare plans on Control Web', () => {
     const t = load({ 'cos.usage.planOpen': '1' })
     void t.p.open(false); t.answer(PANE); await flush()
     const lanes = t.el().innerHTML.match(/class="up-lane"/g)?.length, est = t.el().innerHTML.match(/class="up-est"/g)?.length
-    t.click('up-refresh')
+    void t.p.open(true)   // Anand slide 18: the Usage header's Refresh (renderUsageView(true) calls open(true))
     expect(t.calls).toEqual(['/api/usage/plan', '/api/usage/plan?refresh=1'])
     const reading = t.el().innerHTML
     expect(reading).toContain('Reading…')
@@ -209,17 +209,18 @@ describe('Compare plans on Control Web', () => {
     t.p.mount(box, false)
     expect(box.children).toEqual([other])
   })
-  it('Q1 e3c3bb9e: one read at a time; Refresh is disabled and the read time hidden while reading', async () => {
+  it('Q1 e3c3bb9e: one read at a time, and the read time hidden while reading (slide 18: no Refresh in the card)', async () => {
     const t = load()
     void t.p.open(false); void t.p.open(false)
     expect(t.calls).toEqual(['/api/usage/plan'])
-    expect(t.el().innerHTML).toContain('<button class="up-refresh" type="button" disabled>Refresh plans</button>')
-    t.click('up-refresh')
+    // Anand slide 18: the card has no Refresh of its own; the Usage header's one icon (or a pull) calls open(true).
+    expect(t.el().innerHTML).not.toContain('up-refresh')
+    void t.p.open(true)
     expect(t.calls).toEqual(['/api/usage/plan'])
     t.answer(PANE); await flush()
     expect(t.el().innerHTML).toContain('Latest reading ')
-    expect(t.el().innerHTML).toContain('<button class="up-refresh" type="button">Refresh plans</button>')
-    t.click('up-refresh')
+    expect(t.el().innerHTML).not.toContain('Refresh plans')
+    void t.p.open(true)
     expect(t.el().innerHTML).not.toMatch(/Latest reading \d/)
     expect(t.calls).toEqual(['/api/usage/plan', '/api/usage/plan?refresh=1'])
   })
@@ -342,7 +343,7 @@ describe('Compare plans tap-through and Sessions companion', () => {
     void t.p.open(false); t.answer(pane); await flush()
     t.el().isConnected = true
     t.click('up-choice', 'codex'); expect(t.el().innerHTML).toContain('<svg')
-    t.click('up-refresh')
+    void t.p.open(true)   // Anand slide 18: the Usage header's Refresh
     expect(t.el().innerHTML).not.toMatch(/\d+%|<svg|class="up-projected"/)
     t.answer(pane); await flush()
     now += 26 * 60_000

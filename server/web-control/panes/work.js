@@ -582,8 +582,10 @@
     var line = S.tasks && !S.complete && !S.loading ? 'Showing available work. Task inventory is not confirmed complete.' : 'Your decisions, connected to the work.';
     return '<header class="cx-hero" data-tint="work"><span class="cx-glyph">' + icon('work') + '</span>' +
       '<div class="cx-hero-text"><h1 class="cx-title">Work</h1><p class="cx-detail-line">' + esc(line) + '</p></div>' +
-      '<div class="cx-actions"><button type="button" class="cx-btn quiet" data-wk="capture-toggle" aria-expanded="' + S.captureOpen + '">Add task</button>' +
-      '<button type="button" class="cx-btn quiet wk-icon-btn" data-wk="refresh" aria-label="Refresh work" title="Refresh work"' + (S.loading ? ' disabled' : '') + '>' + icon('refresh') + '</button></div></header>';
+      // Anand slide 11: on the folded Duo this is "+ New task" beside the title (panes/work.css); elsewhere Add task.
+      '<div class="cx-actions"><button type="button" class="cx-btn quiet wk-add" data-wk="capture-toggle" aria-expanded="' + S.captureOpen + '">' +
+      '<svg class="icon wk-new-plus" aria-hidden="true"><use href="#i-plus"/></svg><span class="wk-add-word">Add task</span><span class="wk-new-word">New task</span></button>' +
+      '<button type="button" class="cx-btn quiet wk-icon-btn pg-refresh" data-wk="refresh" aria-label="Refresh work" title="Refresh work"' + (S.loading ? ' disabled' : '') + '>' + icon('refresh') + '</button></div></header>';   // Anand slide 18
   }
   function sortTitle() {
     if (S.intakeError && !S.intake) return 'Intake · !';
@@ -796,7 +798,9 @@
     var res = boardSearch(cards), order = currentOrder(), phone = W.isPhone();
     var shown = kept(cards, res).length;
     var boardName = S.domain ? domainName(S.domain) : SCOPES.filter(function (s) { return s[0] === S.scope; })[0][1];
-    var head = '<div class="wk-board-head"><div><h2 class="wk-h2">' + esc(boardName) + '</h2>' +
+    // Anand slide 11: on the folded Duo the board's "All work" heading and its how-to line give way (the Board tab says
+    // it); a domain or another scope keeps its heading there (panes/work.css .wk-board-all).
+    var head = '<div class="wk-board-head' + (!S.domain && S.scope === 'all' ? ' wk-board-all' : '') + '"><div><h2 class="wk-h2">' + esc(boardName) + '</h2>' +
       '<p class="wk-muted">' + esc(countLabel(shown, cards.length, res.active) + ' tasks · Change a card’s stage from its menu, or use Start work to put a session on it') + '</p></div></div>';
     var search = '';
     if (res.active) {
