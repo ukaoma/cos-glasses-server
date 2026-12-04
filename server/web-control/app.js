@@ -1026,7 +1026,7 @@
   function railPaneTarget(a) {
     var nodes = document.querySelectorAll(a.go || a.field);
     for (var i = 0; i < nodes.length; i++) {
-      var el = nodes[i], surface = el.closest && el.closest('label.cc-attach') || el;
+      var el = nodes[i], surface = el.closest && el.closest('.cc-attach') || el;   // the clip button itself (slide 3)
       if (!el.disabled && surface.getClientRects().length) return el;
     }
     return null;

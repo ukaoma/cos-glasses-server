@@ -426,9 +426,12 @@ describe('slide 23: the Today Ask box is 44 px with an 8 px corner', () => {
     const all = rules('.ask-bar')
     expect(all.length).toBe(4)
     expect(all[0]).toMatch(/min-height: 44px;/)
-    expect(all[0]).toMatch(/border-radius: 8px;/)
+    // QA review 7: the one-corner token (8 px), not the literal.
+    expect(all[0]).toMatch(/border-radius: var\(--radius\);/)
+    expect(APP_CSS).toMatch(/--radius: 8px;/)
     for (const d of all.slice(1)) expect(d).not.toMatch(/height|border-radius/)
     expect(APP_CSS.match(/\.ask-bar[^{]*\{[^}]*(?:min-height: (?:46|52)px|border-radius: 14px)/g), 'the old 52, 46 and 14 are gone').toBeNull()
+    expect(CMP, 'the clip menu takes the same token').toMatch(/\.cc-clip-menu \{[^}]*border-radius: var\(--radius\);/)
   })
 })
 
@@ -620,5 +623,56 @@ describe('QA review 1: the line under the box has its own class, so no rule of t
     }
     expect(reach, 'composer.css selectors that can land on a thread message line').toEqual([])
     expect(classesOf(CMP).has('cc-line'), 'and none names .cc-line').toBe(false)
+  })
+})
+
+describe('QA review 2: the clip is a button, so its press ring, focus ring and old label selectors follow it', () => {
+  const CONTROL = read('control.css'), SX = read('panes/sessions.css')
+  /** The alternatives of the press rule's control list, as written. */
+  const pressAlternatives = () => {
+    const at = CONTROL.indexOf(':is(#session-send:enabled,')
+    const list = CONTROL.slice(at + 4, CONTROL.indexOf('):is(:active, [data-contact])', at))
+    const out: string[] = []; let depth = 0, cur = ''
+    for (const ch of list) { if (ch === '(') depth++; if (ch === ')') depth--; if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = '' } else cur += ch }
+    out.push(cur.trim())
+    return out
+  }
+  /** Just enough of a selector engine for the clip's alternative: classes, :not(.c), :enabled, and :is() of
+   *  button:enabled or label:has(input:enabled), against a tag, its classes, disabled, and its inputs. */
+  function matches(sel: string, el: { tag: string; classes: string[]; disabled: boolean; inputs: Array<{ disabled: boolean }> }): boolean {
+    const isList = /:is\(([^)]*\)[^)]*)\)/.exec(sel)
+    if (isList) {
+      const rest = sel.replace(isList[0], '')
+      const alts = isList[1]!.split(/,\s*/)
+      return matches(rest, el) && alts.some(a => matches(a, el))
+    }
+    const tag = /^([a-z]+)/.exec(sel); if (tag && tag[1] !== el.tag) return false
+    for (const m of sel.matchAll(/:not\(\.([\w-]+)\)/g)) if (el.classes.includes(m[1]!)) return false
+    const bare = sel.replace(/:not\([^)]*\)/g, '')
+    for (const m of bare.matchAll(/\.([\w-]+)/g)) if (!el.classes.includes(m[1]!)) return false
+    if (/:has\(input:enabled\)/.test(bare) && !el.inputs.some(i => !i.disabled)) return false
+    if (/:enabled/.test(bare.replace(/:has\([^)]*\)/g, '')) && (el.disabled || !['button', 'input', 'select', 'textarea'].includes(el.tag))) return false
+    return true
+  }
+  it('the press ring matches the real clip button (enabled, not full), and not a full or disabled one; a worded label still rings', () => {
+    const { kit } = loadChat(true)
+    const html = kit.clipHtml('data-cos-file')
+    const open = /<(button) type="button" class="([^"]+)" data-clip-open/.exec(html)!
+    const clip = { tag: open[1]!, classes: open[2]!.split(' '), disabled: false, inputs: [] }
+    const alt = pressAlternatives().filter(a => a.includes('.cc-attach'))
+    expect(alt).toEqual(['.cc-attach:is(button:enabled, label:has(input:enabled)):not(.full)'])
+    expect(matches(alt[0]!, clip), 'the clip as drawn').toBe(true)
+    expect(matches(alt[0]!, { ...clip, classes: [...clip.classes, 'full'] }), 'a full clip').toBe(false)
+    expect(matches(alt[0]!, { ...clip, disabled: true }), 'a disabled clip').toBe(false)
+    expect(matches(alt[0]!, { tag: 'label', classes: ['cx-btn', 'cc-prep-add', 'cc-attach'], disabled: false, inputs: [{ disabled: false }] }), 'Add file').toBe(true)
+    expect(APP, 'the touch handler marks the clip button too').toContain("!control.matches('button:enabled, label:not(.full):has(input:enabled)')")
+  })
+  it('one focus ring for the clip (cos-chat.css), none in the press list; the dead label.cc-attach selectors are gone', () => {
+    expect(CONTROL).toContain(':is(#session-send, .pa-go, .cc-ask, .cc-drop, #rr-send):is(:focus-visible, :has(input:focus-visible)) {')
+    expect(CONTROL, 'the ring list').not.toMatch(/#rr-send, \.cc-attach\):is\(:focus-visible/)
+    expect(CHAT_CSS).toContain('.cc-attach:focus-visible, .cc-attach:has(.cc-file:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }')
+    expect(SX).not.toContain('label.cc-attach')
+    expect(APP).not.toContain("closest('label.cc-attach')")
+    expect(APP).toContain("surface = el.closest && el.closest('.cc-attach') || el;")
   })
 })

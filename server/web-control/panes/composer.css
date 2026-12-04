@@ -62,7 +62,7 @@
    label over its own file input (.cc-file fills it, invisible). */
 .cc-clip { display: contents; }
 .cc-clip-menu { position: fixed; z-index: 40; display: grid; min-width: 184px; margin: 0; padding: 4px 0;
-  border: 1px solid var(--panel-border); border-radius: 8px; background: var(--panel); box-shadow: var(--shadow); }
+  border: 1px solid var(--panel-border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
 .cc-clip-menu[hidden] { display: none; }
 .cc-clip-item { position: relative; display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; padding: 0 14px;
   font: 500 14px/1.2 var(--body); color: var(--ink); cursor: pointer; }
