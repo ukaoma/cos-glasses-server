@@ -36,7 +36,7 @@ const samples = (ms: unknown): number | null => {
   return Number.isSafeInteger(rounded) && Math.abs(n - rounded) <= 1e-6 ? rounded : null
 }
 type Row = Record<string, unknown>
-function canProject(c: MacSpeakerLiveSourceChunk): boolean {
+export function canProjectMacSpeakerChunk(c: MacSpeakerLiveSourceChunk): boolean {
   if (!anonymous(c.speaker) || hasMacSpeakerProtectedRows(c)) return false
   const root = c as unknown as Row
   if (root.overlap === true || root.mixedSpeakers === true) return false
@@ -96,7 +96,7 @@ export function projectMacSpeakerLiveChunks<T extends MacSpeakerLiveSourceChunk>
   // namespace prevents a newly settled group from swallowing unsupported rows.
   for (const row of originals) if (labels.has(row.c.speaker)) {
     const p = spans.get(row.i)
-    if (!p || p.identityId !== labels.get(row.c.speaker) || !canProject(row.c)
+    if (!p || p.identityId !== labels.get(row.c.speaker) || !canProjectMacSpeakerChunk(row.c)
       || row.c.audioSha256 !== p.audioSHA256 || samples(row.c.elapsed) !== p.startSample
       || samples(row.c.audioDurationMs) !== p.endSample - p.startSample) throw Error('Mac live voice label collides with original')
   }
@@ -108,7 +108,7 @@ export function projectMacSpeakerLiveChunks<T extends MacSpeakerLiveSourceChunk>
     const start = samples(c.elapsed), count = samples(c.audioDurationMs)
     let reason: string | undefined
     if (c.audioSha256 !== p.audioSHA256 || start !== p.startSample || count === null || count !== p.endSample - p.startSample) reason = 'original_binding_changed'
-    else if (!canProject(c)) reason = 'protected_or_mixed_original'
+    else if (!canProjectMacSpeakerChunk(c)) reason = 'protected_or_mixed_original'
     if (reason) { withheld.push({ rawChunkIndex: i, reason }); return { i, c: next } }
     next.speaker = p.displayLabel
     for (const key of ['segments', 'finalSegments', 'words']) {

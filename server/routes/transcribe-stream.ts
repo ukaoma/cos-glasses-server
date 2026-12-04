@@ -61,6 +61,7 @@ import { emitDisplay } from '../lib/display-bus.js'
 import { errMsg } from '../lib/utils.js'
 import { transcribeLocal, applyCorrections, type WhisperWord } from '../lib/whisper-local.js'
 import { trimSilence, isSileroAvailable } from '../lib/vad-silero.js'
+import { confirmedMacReferences, macReferenceVote, referenceJournalFields, type ReferenceVote } from '../lib/mac-reference-speakers.js'
 import { identifySpeaker, extractEmbedding, isEmbeddingAvailable, autoEnroll, AUTO_ENROLL_CANDIDATE_SIMILARITY } from '../lib/speaker-embeddings.js'
 import { nemotronLive, resolveLiveLabels, resplitSegments, type ChunkSpeakerSegment } from '../lib/nemotron-live.js'
 import { VOICEPRINT_MIN_AUDIO_SEC } from '../lib/voiceprint-floor.js'
@@ -298,6 +299,7 @@ export const transcribeStreamRouter = Router()
 
 // Session accumulator: sessionId -> { chunks, startTime, title }
 export interface TranscriptChunk {
+  referenceVote?: ReferenceVote
   verifiedDigits?: VerifiedDigits
   text: string
   speaker: string
@@ -806,6 +808,9 @@ function persistSessionRequired(sessionId: string, certified?:MacSpeakerLivePrep
       // detection survives recovery. Recovery prefers chunksIndexed.
       chunks: chunksIndexed.map(e => e.c),
       chunksIndexed,
+      ...(!live && process.env.COS_MAC_REFERENCE_SPEAKERS === '1' && MAC_CAPTURE_ID.test(sessionId)
+        && !existsSync(dataPath('meeting-corrections', sessionId + '.jsonl'))
+        ? referenceJournalFields(chunksIndexed.map(({i,c}) => ({chunkIndex:i,chunk:c}))) : {}),
       receivedIndices: session.receivedIndices ?? [],
       asrCompletedIndices: session.asrCompletedIndices ?? [],
       emptyCompletions: session.emptyCompletions ?? {},
@@ -1621,6 +1626,16 @@ export function analyzeTranscriptGaps(sessionId: string): TranscriptGapReport | 
   return computeGapReport(session)
 }
 
+function sessionChunkRenderer(sessionId: string, session: TranscriptSession) {
+  const allowReferences = process.env.COS_MAC_REFERENCE_SPEAKERS === '1' && MAC_CAPTURE_ID.test(sessionId)
+    && !session.speakerIdentityPolicy && !existsSync(dataPath('meeting-corrections', sessionId + '.jsonl'))
+  const labels = allowReferences ? confirmedMacReferences(getSessionChunkEntries(sessionId) ?? []) : undefined
+  return (chunk: TranscriptChunk, index: number): string => {
+    const name = labels?.get(index) ?? chunk.speaker
+    return name ? `[${name}]: ${chunk.text}` : chunk.text
+  }
+}
+
 /** Get full accumulated transcript for a session (with speaker labels).
  *  With { withGaps: true }, walks the index sequence and inserts an explicit
  *  marker wherever one or more chunks were never received — so permanently
@@ -1628,7 +1643,7 @@ export function analyzeTranscriptGaps(sessionId: string): TranscriptGapReport | 
 export function getSessionTranscript(sessionId: string, opts: { withGaps?: boolean } = {}): string | null {
   const session = sessions.get(sessionId)
   if (!session) return null
-  const renderChunk = (c: TranscriptChunk): string => (c.speaker ? `[${c.speaker}]: ${c.text}` : c.text)
+  const renderChunk = sessionChunkRenderer(sessionId, session)
   if (!opts.withGaps) {
     return session.chunks.map(renderChunk).join('\n')
   }
@@ -1651,7 +1666,7 @@ export function getSessionTranscript(sessionId: string, opts: { withGaps?: boole
     if (missing.has(i)) { gapRun++; continue }
     flushGap()
     const c = session.chunks[i]
-    if (c && c.text) lines.push(renderChunk(c))
+    if (c && c.text) lines.push(renderChunk(c, i))
   }
   flushGap()
   return lines.join('\n')
@@ -1663,7 +1678,7 @@ export function getSessionTranscript(sessionId: string, opts: { withGaps?: boole
 export function getSessionTimedTranscriptLines(sessionId: string): Array<{ startMs: number; line: string }> | null {
   const session = sessions.get(sessionId)
   if (!session) return null
-  const renderChunk = (c: TranscriptChunk): string => (c.speaker ? `[${c.speaker}]: ${c.text}` : c.text)
+  const renderChunk = sessionChunkRenderer(sessionId, session)
   const report = computeGapReport(session)
   const missing = new Set(report.missingIndices)
   const lines: Array<{ startMs: number; line: string }> = []
@@ -1680,7 +1695,7 @@ export function getSessionTimedTranscriptLines(sessionId: string): Array<{ start
     if (missing.has(i)) { gapRun++; continue }
     flushGap()
     const c = session.chunks[i]
-    if (c && c.text) { last = Math.max(last, Number.isFinite(c.elapsed) ? c.elapsed : last); lines.push({ startMs: last, line: renderChunk(c) }) }
+    if (c && c.text) { last = Math.max(last, Number.isFinite(c.elapsed) ? c.elapsed : last); lines.push({ startMs: last, line: renderChunk(c, i) }) }
   }
   flushGap()
   return lines
@@ -2861,6 +2876,10 @@ async function processStreamChunk(opts: {
     recordAsrCompleted(session, chunkIndex, sessionId)
     persistSessionRequired(sessionId)
     return canonicalChunkResponse(finalExisting, sessionId, chunkIndex)
+  }
+  if (!nativeIdentity && MAC_CAPTURE_ID.test(sessionId) && process.env.COS_MAC_REFERENCE_SPEAKERS === '1') {
+    const vote = macReferenceVote(chunk, audioBuffer)
+    if (vote) chunk.referenceVote = vote
   }
   session.chunks[chunkIndex] = chunk
   if (nextMacLiveVoices !== undefined) session.macLiveVoices = nextMacLiveVoices

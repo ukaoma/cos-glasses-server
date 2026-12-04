@@ -1,3 +1,4 @@
+import { projectReferenceBatch } from '../lib/mac-reference-speakers.js'
 import { runQualifiedMacProfilePass } from '../lib/mac-speaker-profile-finalizer.js'
 import { localSentenceBeforePlayback } from '../lib/mac-mic-playback.js'
 import { readMacSpeakerMachineEvidence } from '../lib/mac-speaker-machine-evidence.js'
@@ -3804,6 +3805,9 @@ export async function finalizeBatch(options: {
   let persistedResult = result
 
   if (result.transcriptionQuality === 'batch' && result.batchTranscript) {
+    if (mac && process.env.COS_MAC_REFERENCE_SPEAKERS === '1' && result.batchSegments && !existsSync(dataPath('meeting-corrections', options.sessionId + '.jsonl'))) {
+      result.batchSegments = projectReferenceBatch(result.batchSegments, options.entries, options.audioDir)
+    }
     const selected = selectBatchTranscriptForPersistence(result.batchTranscript, result.batchSegments)
     const canonicalText = cleanFinalTranscript(selected.text)
     if (canonicalText.trim()) {
