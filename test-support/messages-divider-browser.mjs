@@ -638,38 +638,53 @@ async function run(engine, size, touch) {
       await sizeMode('focus');
       await handle.press('ArrowUp');
       await sizeMode('middle');
-      let box = await handle.boundingBox();
-      let x = box.x + box.width / 2,
-        y = box.y + box.height / 2;
-      const endY = Math.max(1, y - Math.max(85, expanded - natural + 16));
+      let latestGapAfterDrag;
+      async function dragOpen() {
+        const box = await handle.boundingBox();
+        const x = box.x + box.width / 2, y = box.y + box.height / 2;
+        const endY = Math.max(1, y - Math.max(85, expanded - natural + 16));
+        if (touch) {
+          // WebKit exposes native tap but no touch-drag API.
+          const pointer = {pointerId:3, pointerType:'touch', isPrimary:true, bubbles:true,
+            cancelable:true, clientX:x, clientY:y, button:0, buttons:1};
+          await handle.dispatchEvent('pointerdown', pointer);
+          await handle.dispatchEvent('pointermove', {...pointer, clientY:endY});
+          await handle.dispatchEvent('pointerup', {...pointer, clientY:endY, buttons:0});
+        } else {
+          await page.mouse.move(x, y);
+          await page.mouse.down();
+          await page.mouse.move(x, endY, {steps:8});
+          await page.mouse.up();
+        }
+        await sizeMode('full');
+      }
+      const tailGap = () => page.evaluate(() => {
+        const e = window.dividerQaScroller;
+        return Math.round(e.scrollHeight - e.clientHeight - e.scrollTop);
+      });
+      if (pinned) {
+        const latest = page.getByRole('button', {name:'Jump to latest', exact:true}).filter({visible:true}).first();
+        await press(latest);
+        await expect.poll(tailGap).toBeLessThan(3);
+        await dragOpen();
+        await frameTick();
+        await expect.poll(tailGap, {message:'An expanded editor must keep the newest line visible'}).toBeLessThan(3);
+        latestGapAfterDrag = await tailGap();
+        await handle.press('ArrowDown');
+        await sizeMode('middle');
+        await anchor.evaluate(el => {
+          el.dispatchEvent(new WheelEvent('wheel', {bubbles:true,deltaY:-350}));
+          const e = window.dividerQaScroller;
+          e.scrollTop = Math.floor((e.scrollHeight-e.clientHeight)*0.5);
+        });
+        await frameTick();
+        assert.ok(await tailGap() > 300);
+      }
       const beforeDrag = await atReadPosition();
-      let beforeResizeTop;
-      if (!touch) {
-        await page.mouse.move(x, y);
-        await page.mouse.down();
-        await page.mouse.move(x, endY, { steps: 8 });
-        await page.mouse.up();
-        await sizeMode('full');
-        beforeResizeTop = await atReadPosition();
-      } else {
-        // WebKit supports native tap but exposes no touch-drag API. Exercise the actual PointerEvent
-        // listener with touch coordinates; do not count this as a physical-device gesture.
-        const pointer = {
-          pointerId: 3,
-          pointerType: 'touch',
-          isPrimary: true,
-          bubbles: true,
-          cancelable: true,
-          clientX: x,
-          clientY: y,
-          button: 0,
-          buttons: 1,
-        };
-        await handle.dispatchEvent('pointerdown', pointer);
-        await handle.dispatchEvent('pointermove', { ...pointer, clientY: endY });
-        await handle.dispatchEvent('pointerup', { ...pointer, clientY: endY, buttons: 0 });
-        await sizeMode('full');
-        beforeResizeTop = await atReadPosition();
+      await dragOpen();
+      await frameTick();
+      const beforeResizeTop = await atReadPosition();
+      if (touch) {
         await page.setViewportSize({ width: 951, height: 539 });
         await expect(headerLatest).toHaveCount(0);
         await sizeMode('full');
@@ -733,6 +748,7 @@ async function run(engine, size, touch) {
         initialReader,
         naturalReader,
         collapsedReader,
+        ...(pinned ? {latestGapAfterDrag, readbackDragDelta:beforeResizeTop-beforeDrag} : {}),
         refreshes,
       });
       assert.equal(
