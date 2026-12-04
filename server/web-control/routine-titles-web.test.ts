@@ -6,7 +6,7 @@
  * Display only, from what the Mac already keeps (the routines' run records, matched by era and number); nothing stored
  * is rewritten. Runs the real panes/cos-chat.js in a vm, and panes/messages.js's own row code sliced out of the file.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,8 +22,10 @@ const SKILL_RUNS = '/api/routines/runs?limit=30'
 const ROUTINES = { protocolVersion: 1, routines: [{ id: 'morning-brief', kind: 'morning-brief', name: 'Morning brief', enabled: true }, { id: 'routine-0123456789', kind: 'skill', name: 'Weekly planner', enabled: true }] }
 
 type Call = { path: string; opts?: { method?: string; body?: unknown } }
-function load(answers: Record<string, unknown | ((p: string) => unknown)>) {
+/** `fake`: the page's timers and clock are the test's (vi fake timers), its timers are tracked, and visibility can change. */
+function load(answers: Record<string, unknown | ((p: string) => unknown)>, o: { fake?: boolean } = {}) {
   const calls: Call[] = [], toasts: string[] = []
+  const live = new Map<unknown, string>(), listeners: Record<string, Array<() => void>> = {}
   const W: Record<string, unknown> = {
     $: () => null, esc: (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), toast: (m: string) => { toasts.push(m) }, autoGrow: () => {},
     md: (s: unknown) => '<p>' + String(s) + '</p>', structureLensAnswer: (s: string) => s, skeletonRows: () => '<sk>',
@@ -42,16 +44,21 @@ function load(answers: Record<string, unknown | ((p: string) => unknown)>) {
   const host: any = { querySelector: (sel: string) => (sel === '[data-cos-feed]' ? feed : sel === '[data-cos-chat]' ? chatEl : null), innerHTML: '' }
   const window: any = { COSWeb: W, matchMedia: () => ({ matches: false, addEventListener: () => {} }), scrollTo: () => {}, scrollBy: () => {}, addEventListener: () => {},
     localStorage: { getItem: () => null, setItem: () => {} } }
-  const document: any = { addEventListener: () => {}, querySelectorAll: () => [], querySelector: () => null, getElementById: () => null, activeElement: null, hidden: false,
+  const document: any = { addEventListener: (t: string, fn: () => void) => { (listeners[t] ??= []).push(fn) }, querySelectorAll: () => [], querySelector: () => null, getElementById: () => null, activeElement: null, hidden: false,
     body: { scrollHeight: 0 }, scrollingElement: { scrollHeight: 2000, clientHeight: 800, scrollTop: 0 }, createElement: () => ({ setAttribute() {}, classList: { add() {} } }) }
-  const ctx = vm.createContext({ window, document, setTimeout: (fn: () => void) => setTimeout(fn, 0), clearTimeout, setInterval: () => 0, clearInterval: () => {},
+  const fakeSet = (fn: () => void, ms: number) => { const id = setTimeout(() => { live.delete(id); fn() }, ms); live.set(id, fn.name || 'anonymous'); return id }
+  const fakeClear = (id: unknown) => { live.delete(id); clearTimeout(id as ReturnType<typeof setTimeout>) }
+  const ctx = vm.createContext({ window, document, setTimeout: o.fake ? fakeSet : (fn: () => void) => setTimeout(fn, 0), clearTimeout: o.fake ? fakeClear : clearTimeout, setInterval: () => 0, clearInterval: () => {},
     console, Date, JSON, Math, Promise, localStorage: window.localStorage, crypto: globalThis.crypto })
   vm.runInContext(CHAT, ctx)
   const chat = W.cosChat as any
   chat._state.caps = { dropIt: true, jobs: true, steer: false, thread: true, history: true, threadOnly: true, timeline: true, dropFiles: 0 }
   chat._state.host = host; chat._state.items = []; chat._state.feedState = 'ready'
   const tap = (what: string, attrs: Record<string, string> = {}) => chat.onClick({ getAttribute: (a: string) => (a === 'data-cos' ? what : attrs[a] ?? null), closest: () => null })
-  return { chat, feed, calls, toasts, tap, W, RT: W.routineTitles as any }
+  /** The routines' timers alive now (the page's one timer is rtFire). */
+  const rtTimers = () => [...live.values()].filter(n => n === 'rtFire').length
+  const setHidden = (hidden: boolean) => { document.hidden = hidden; (listeners.visibilitychange || []).forEach(fn => fn()) }
+  return { chat, feed, calls, toasts, tap, W, RT: W.routineTitles as any, rtTimers, setHidden }
 }
 const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/[ \s]+/g, ' ').trim()
 const page = (entries: unknown[], older: string | null = null) => ({ protocol: 1, entries, older, newest: 'c3.1.0.1.0', more: false, updated: [] })
@@ -226,6 +233,7 @@ describe('slide 7: the COS thread', () => {
     let runs: unknown[] = []
     const h = load({ [HT]: page([]), [HT + '&after=c3.1.0.1.0']: { entries: [msgNote('j', nov27, 7)], updated: [], newest: 'c3.1.0.2.0', more: false },
       '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES, [BRIEF_RUNS]: () => ({ runs }), [SKILL_RUNS]: { runs: [] } })
+    h.RT._shown(true)   // the thread is on screen (mount)
     h.chat._loadHistory(); await flush()
     const reads = () => h.calls.filter(c => c.path === BRIEF_RUNS).length
     expect(reads()).toBe(1)
@@ -239,6 +247,7 @@ describe('slide 7: the COS thread', () => {
     const running = briefRun({ globalMsgNum: 7, firedAt: iso(new Date(Date.now() - 60000)), status: 'running' })
     const h = load({ [HT]: page([msgNote('k', new Date(Date.now() - 60000), 7)]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES,
       [BRIEF_RUNS]: () => (++n < 3 ? { runs: [running] } : { runs: [{ ...running, status: 'completed', completedAt: iso(new Date()), preview: 'CALENDAR Two meetings.' }] }), [SKILL_RUNS]: { runs: [] } })
+    h.RT._shown(true)
     h.chat._loadHistory(); await flush(40)
     expect(n).toBe(3)
     expect(words(h.feed.innerHTML)).toContain('Morning brief Two meetings. Open #7')
@@ -246,5 +255,105 @@ describe('slide 7: the COS thread', () => {
   it('the words are escaped', async () => {
     const h = await open([msgNote('i', nov27, 7)], [{ ...done, preview: 'CALENDAR <img src=x> at nine' }])
     expect(h.feed.innerHTML).not.toContain('<img')
+  })
+})
+
+describe('slide 7 review: failures that happen while the page is open (one timer, visibility, no endless schedule)', () => {
+  afterEach(() => { vi.useRealTimers() })
+  const tick = async (n = 60) => { for (let i = 0; i < n; i++) await Promise.resolve() }
+  const DAY = (h: number, m = 0) => new Date(2026, 11, 4, h, m)
+  const routinesAt = (next: Date) => ({ protocolVersion: 1, routines: [{ id: 'morning-brief', kind: 'morning-brief', name: 'Morning brief', enabled: true, nextRunAt: iso(next) }] })
+  const failedAt7 = briefRun({ globalMsgNum: 8, day: '2026-12-04', firedAt: iso(DAY(7)), status: 'failed' })
+  function openAt630() {
+    vi.useFakeTimers({ now: DAY(6, 30), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    let runs: unknown[] = [], next = DAY(7)
+    const h = load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': () => routinesAt(next), [BRIEF_RUNS]: () => ({ runs }), [SKILL_RUNS]: { runs: [] } }, { fake: true })
+    const reads = () => h.calls.filter(c => c.path === BRIEF_RUNS).length
+    const brief = (r: unknown[], n: Date) => { runs = r; next = n }
+    return { h, reads, brief }
+  }
+  it('open at 06:30, the 07:00 brief fails, nothing else arrives: its row and Run it now appear at 07:05 with no reload', async () => {
+    const { h, reads, brief } = openAt630()
+    h.RT._shown(true)
+    h.chat._loadHistory(); await tick()
+    expect(reads()).toBe(1)
+    expect(h.feed.innerHTML).not.toContain('cc-rt')
+    brief([failedAt7], new Date(2026, 11, 5, 7))   // 07:00: the brief fails; the next one is tomorrow
+    await vi.advanceTimersByTimeAsync(34 * 60000); await tick()
+    expect(reads(), 'nothing read before 07:05').toBe(1)
+    await vi.advanceTimersByTimeAsync(60000); await tick()
+    expect(reads(), 'one read at 07:05').toBe(2)
+    expect(words(h.feed.innerHTML)).toContain('Morning brief didn\u2019t run The 7:00 AM run failed, so there is no brief today. Run it now')
+    expect(h.rtTimers(), 'and one timer, for tomorrow').toBe(1)
+  })
+  it('a hidden page reads nothing when the timer fires, and reads once when it is visible again', async () => {
+    const { h, reads, brief } = openAt630()
+    h.RT._shown(true)
+    h.chat._loadHistory(); await tick()
+    brief([failedAt7], new Date(2026, 11, 5, 7))
+    h.setHidden(true)
+    await vi.advanceTimersByTimeAsync(3 * 3600000); await tick()
+    expect(reads(), 'hidden: no read').toBe(1)
+    expect(h.rtTimers(), 'and nothing set while it is hidden').toBe(0)
+    h.setHidden(false); await tick()
+    expect(reads(), 'visible again: the owed read, once').toBe(2)
+    expect(h.feed.innerHTML).toContain('Run it now')
+    h.setHidden(true); h.setHidden(false); await tick()
+    expect(reads(), 'visible again with a fresh read: no read').toBe(2)
+  })
+  it('shown again after more than 10 minutes reads once; under 10 minutes it does not', async () => {
+    const { h, reads } = openAt630()
+    h.RT._shown(true)
+    h.chat._loadHistory(); await tick()
+    h.RT._shown(false)
+    expect(h.rtTimers(), 'off screen: no timer').toBe(0)
+    await vi.advanceTimersByTimeAsync(5 * 60000)
+    h.RT._shown(true); await tick()
+    expect(reads(), '5 minutes on: no read').toBe(1)
+    expect(h.rtTimers(), 'but the timer is set again').toBe(1)
+    h.RT._shown(false); await vi.advanceTimersByTimeAsync(11 * 60000)
+    h.RT._shown(true); await tick()
+    expect(reads(), '11 minutes on: one read').toBe(2)
+  })
+  it('never more than one timer, after several reads, new notes and a run going', async () => {
+    vi.useFakeTimers({ now: DAY(6, 30), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    let n = 0, runs: unknown[] = []
+    const after = () => ({ entries: [msgNote('n' + (++n), new Date(), 100 + n, 'Anything else')], updated: [], newest: 'c3.1.0.' + (n + 1) + '.0', more: false })
+    const h = load({ [HT]: page([]), [HT + '&after=c3.1.0.1.0']: after, '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': routinesAt(DAY(7)),
+      [BRIEF_RUNS]: () => ({ runs }), [SKILL_RUNS]: { runs: [] } }, { fake: true })
+    const reads = () => h.calls.filter(c => c.path === BRIEF_RUNS).length
+    h.RT._shown(true)
+    h.chat._loadHistory(); await tick()
+    expect(h.rtTimers(), 'the 07:05 one').toBe(1)
+    for (let i = 0; i < 3; i++) {
+      h.chat._state.hist.newest = 'c3.1.0.1.0'
+      h.chat._loadNewer(); await tick()                         // a new note no run names: sooner, same timer
+      expect(h.rtTimers(), 'after note ' + i).toBe(1)
+      await vi.advanceTimersByTimeAsync(30000); await tick()   // it fires and reads
+      expect(h.rtTimers(), 'after read ' + i).toBe(1)
+    }
+    runs = [briefRun({ globalMsgNum: 7, firedAt: iso(new Date()), status: 'running' })]
+    await vi.advanceTimersByTimeAsync(31000); h.chat._state.hist.newest = 'c3.1.0.1.0'; h.chat._loadNewer(); await tick()
+    await vi.advanceTimersByTimeAsync(30000); await tick()
+    expect(h.rtTimers(), 'a run going: the poll, still one timer').toBe(1)
+    expect(reads()).toBeGreaterThanOrEqual(5)
+    h.RT._shown(false)
+    expect(h.rtTimers(), 'the thread left the screen: none').toBe(0)
+  })
+  it('the thread\u2019s own mount turns the timer off when the chat leaves the screen', async () => {
+    const { h } = openAt630()
+    h.RT._shown(true)
+    h.chat._loadHistory(); await tick()
+    expect(h.rtTimers()).toBe(1)
+    try { h.chat.mount(h.chat._state.host, false) } catch { /* the fake page has no composer to draw */ }
+    expect(h.rtTimers()).toBe(0)
+    expect(h.RT._state().shown).toBe(false)
+  })
+  it('a server with no scheduled routine and no run going sets no timer at all', async () => {
+    vi.useFakeTimers({ now: DAY(6, 30), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const h = load({ [HT]: page([]), '/api/message-counter': { max: 9, era: 'E1' }, '/api/routines': ROUTINES, [BRIEF_RUNS]: { runs: [] }, [SKILL_RUNS]: { runs: [] } }, { fake: true })
+    h.RT._shown(true)
+    h.chat._loadHistory(); await tick()
+    expect(h.rtTimers()).toBe(0)
   })
 })
