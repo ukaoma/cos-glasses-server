@@ -219,3 +219,27 @@ describe('slide 20: Sessions', () => {
     guard({ what: 'cx-btn', item: /^\.cx-btn(\.quiet)?$/, winner: ['control.css', '.cx-btn'], colour: INK })
   })
 })
+
+// ── Slide 22: the switch colour ─────────────────────────────────────────────────────────────────────────────────────
+// Decided on the Dec 2 call: the rust brown accent the app already uses (Amber #a8481a light, #f29a45 dark), not the
+// green #1f6b3d and not espresso. One variable, so another colour is a one-line change.
+describe('slide 22: an on switch is the accent, through one variable', () => {
+  it('--switch-on is the accent, and the on switch paints its track and edge with it, nothing else', () => {
+    expect(decls('app.css', ':root')['--switch-on']).toBe('var(--accent)')
+    const on = decls('app.css', ".switch[aria-checked='true']")
+    expect(on.background).toBe('var(--switch-on)')
+    expect(on['border-color']).toBe('var(--switch-on)')
+    const elsewhere = ALL().flatMap(r => r.selectors.filter(s => /\.switch\b/.test(s) && /aria-checked='true'/.test(s) && !/::after$/.test(s))
+      .filter(() => Object.entries(r.decl).some(([k, v]) => /background|border-color/.test(k) && !/var\(--switch-on\)/.test(v))).map(s => r.file + ': ' + s))
+    expect(elsewhere).toEqual([])
+    // the knob stays white and round: the switch is still a pill
+    expect(decls('app.css', '.switch::after').background).toBe('#fff')
+    expect(decls('app.css', '.switch')['border-radius']).toBe('15px')
+  })
+  it('the accent the switch takes is the rust brown in the default Amber look, light and dark', () => {
+    const light = parse('amber.css').find(r => r.selectors[0] === "html[data-look='amber'][data-theme='light']")!.decl
+    const dark = parse('amber.css').find(r => r.selectors[0] === "html[data-look='amber'][data-theme='dark']")!.decl
+    expect(light['--accent']).toBe('#a8481a')
+    expect(dark['--accent']).toBe('#f29a45')
+  })
+})
