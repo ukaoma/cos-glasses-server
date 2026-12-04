@@ -1,35 +1,10 @@
-## 7.0.122-rc.10 (private)
-
-Attach up to ten photos or files in one selection. In Sessions, use New session, show or hide the list, and enter or leave full screen, including from notifications. Messages keeps the reply box compact and leaves room to read the conversation with the keyboard open. This private update from 7.0.122-rc.7 retains Mac and G2 recording support.
-
-## 7.0.122-rc.9 (private)
-
-Attach up to ten photos or files in one selection. In Sessions, use New session, show or hide the list, and enter or leave full screen, including from notifications. Messages keeps the reply box compact and leaves room to read the conversation with the keyboard open. This private update from 7.0.122-rc.7 retains Mac and G2 recording support.
-
-## 7.0.122-rc.8 (private)
-
-Updates to actions in Sessions and the Messages composer. Includes the Mac and G2 recording pipeline from 7.0.122-rc.7.
-
-## 7.0.122-rc.7 (private)
-
-Today can generate its summary after a recording ends. Includes the Mac and G2 recording pipeline from 7.0.122-rc.6.
-
-## 7.0.122-rc.6 (private)
-
-Mobile Control interface fixes for phones and Surface Duo. Retains the Mac and G2 recording pipeline from 7.0.122-rc.5.
-
-## 7.0.122-rc.5 (private)
-
-Mobile Control interface fixes for phones and Surface Duo. Retains the Mac and G2 recording pipeline from 7.0.122-rc.4.
-
 ## 7.0.122
 
-- Mac microphone turns can show the configured owner’s name during recording and after save. Optional local microphone enrollment verifies clean speech acoustically, including when playback resumes mid-sentence.
-
-- Mac recordings can capture your microphone separately from system playback. When playback is idle, the microphone can still carry the meeting through save and recovery.
-- When both devices record a call, COS installations with the matching operations update can file one Mac + G2 transcript, recover microphone speech in gaps, and retain confirmed speaker names on repeat saves.
-- Full G2 recordings retry filing after a title or summary failure. Meetings now uses a separately recorded time when sorting by Newest.
-- The Messages composer keeps attachments, text, options, and Send on one row on narrow screens.
+- Attach up to ten photos or files per turn. One tap on the paperclip opens the system picker. Messages shows the attachment count, keeps thumbnails in a compact tray and leaves room to read while typing. Model and effort options sit below the reply field.
+- Start a session from the header, show or hide the list, and switch to full screen. Moving between sessions updates the title and preserves browser navigation. A compact idle reply area gives more space to the transcript.
+- Mac recordings capture the microphone on a separate track by default. macOS requests microphone access. Enrolled voices can be named during recording and after save. The matching COS operations update can combine a Mac and G2 call into one transcript, retain confirmed names on repeat saves and recover microphone speech during playback gaps.
+- G2 recordings retry unfinished summaries. Meetings uses the recording time when sorting by newest. Today can resume generating its bulleted summary after a recording ends.
+- Control Web pages use the available width. Touch-only phones support pull-to-refresh and enabled switches use the rust accent.
 
 ## 7.0.117
 
