@@ -71,7 +71,7 @@
 .sx-search { flex: 1 1 auto; max-width: none; min-width: 0; }
 .sx-search .field { width: 100%; }
 .sx-select {
-  min-height: 36px; height: 36px; padding: 0 30px 0 11px; font-size: 13.5px; border-radius: 9px;
+  min-height: 36px; height: 36px; padding: 0 30px 0 11px; font-size: 13.5px; border-radius: var(--radius);
   background-position: calc(100% - 16px) 15px, calc(100% - 11px) 15px; width: auto; max-width: 210px; flex: none; color: var(--ink);
 }
 .sx-hint { margin: 0 2px 8px; }
@@ -252,7 +252,7 @@
 /* ── Usage view ───────────────────────────────────────── */
 .sx-usage { margin-top: 2px; }
 .sx-ufilters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 6px; }
-.sx-link { font: 600 13px/1 var(--body); color: var(--accent); min-height: 36px; padding: 0 4px; }
+.sx-link { font: 600 var(--link-size)/1 var(--body); color: var(--accent); min-height: 36px; padding: 0 4px; }
 .sx-fresh { margin-left: auto; font-size: 12px; color: var(--sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sx-unote { margin: 6px 2px 0; }
 .sx-uempty { margin-top: 14px; padding: 22px 16px; border-radius: 10px; background: var(--qopen); color: var(--sub); font-size: 14px; line-height: 1.45; }
@@ -289,7 +289,10 @@
 .sx-cost-api { margin: 12px 0 0; font-size: 13px; color: var(--sub); }
 .sx-cost-status { margin-top: 10px; display: grid; gap: 6px; font-size: 13px; }
 .sx-cost-status p { margin: 0; color: var(--sub); }
-.sx-cost-status .warn { color: var(--amber); }
+/* Anand slides 20 and 21 (COS cost, "Usage is still reading N log files"): a plain note, so grey words with a small
+   orange dot, not an orange paragraph that reads as a warning. */
+.sx-cost-status .warn { display: flex; align-items: baseline; gap: 8px; color: var(--sub); }
+.sx-cost-status .warn::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); transform: translateY(-1px); }
 .sx-cost-rows { margin-top: 22px; border-bottom: 1px solid var(--hairline); }
 .sx-cost-row { display: grid; grid-template-columns: minmax(0, 340px) minmax(80px, 1fr) 170px; gap: 22px; align-items: center; padding: 13px 0; border-top: 1px solid var(--hairline); }
 .sx-cost-name { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
@@ -381,7 +384,7 @@
 .u-card-top { display: flex; align-items: center; gap: 4px; }
 .u-card-title { flex: 1; min-width: 0; margin: 0; font: 400 12.5px/1.3 var(--body); color: var(--sub); text-align: left; }
 .u-rangelink { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; color: var(--accent); font-weight: 600; flex: 1 1 auto; justify-content: flex-start; }
-.u-step { display: inline-grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 8px; border: 1px solid var(--panel-border); color: var(--ink); }
+.u-step { display: inline-grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: var(--radius); border: 1px solid var(--panel-border); color: var(--ink); }
 .u-step:disabled { opacity: 0.4; }
 .u-step svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .u-card-head { margin: 10px 0 0; font: 500 26px/1.15 var(--display); font-variant-numeric: tabular-nums; }
@@ -1080,7 +1083,9 @@ html.sx-frame.kb-up .sx-dock #session-files:has(#session-file-timing:not([hidden
 }
 
 .sx-lh-top { flex-wrap: wrap; }
-.cx-btn.sx-start-session { flex: none; min-height: 44px; border-color: currentColor; background: transparent; color: var(--accent); font-weight: 600; }
+/* Anand slide 20: Start a session was an orange-outlined button used nowhere else; it is the page's bordered button
+   (.cx-btn quiet) with ink words. */
+.cx-btn.sx-start-session { flex: none; min-height: 44px; border-color: var(--panel-border); }
 #session-start-dialog button { min-height: 44px; }
 #session-start-dialog {
   inset-block: var(--vv-top, 0px) var(--vv-below, 0px);
@@ -1109,7 +1114,7 @@ html.sx-frame.kb-up .sx-dock #session-files:has(#session-file-timing:not([hidden
 #session-start-form .session-start-clip label.cc-attach { display: inline-flex; min-height: 44px; }
 .session-start-skills { display: grid; gap: 6px; padding: 10px; border-radius: 9px; background: var(--page); }
 .session-start-skill-list { display: flex; flex-direction: column; gap: 4px; max-height: 12rem; overflow-y: auto; }
-.session-start-skill-list button, .session-start-picks button { min-height: 44px; padding: 6px 10px; border: 1px solid var(--panel-border); border-radius: 8px;
+.session-start-skill-list button, .session-start-picks button { min-height: 44px; padding: 6px 10px; border: 1px solid var(--panel-border); border-radius: var(--radius);
   background: var(--panel); color: var(--ink); text-align: start; overflow-wrap: anywhere; }
 .session-start-skill-list small { display: block; color: var(--sub); }
 .session-start-picks button { background: var(--page); max-width: 100%; }

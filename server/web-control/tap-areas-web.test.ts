@@ -108,7 +108,8 @@ describe('Set D: Work text buttons, Mentioned, the stage menu and the card foot'
     expect(d).toMatch(/border-width:\s*var\(--wk-tap\) 0/)
     expect(d).toMatch(/background-clip:\s*padding-box/)
     expect(d).toMatch(/box-shadow:\s*inset 0 0 0 1px var\(--panel-border\)/)
-    expect(d).toMatch(/border-radius:\s*7px \/ calc\(7px \+ var\(--wk-tap\)\)/)
+    // Anand slide 23: one 8 px corner (var(--radius)), was 7 px; the box still keeps it round at the visible edge.
+    expect(d).toMatch(/border-radius:\s*var\(--radius\) \/ calc\(var\(--radius\) \+ var\(--wk-tap\)\)/)
   })
   it('every base stage-menu height declares the same --wk-stage-h, so the box keeps that visible height and its row', () => {
     const bases = [rule(WORK, '.wk-stage', 'min-height'), rule(WORK, '.wk-stage-lg', 'min-height')]
@@ -149,6 +150,6 @@ describe('Set D: the Speakers tab strip does not clip its words\' hit layers', (
     const pad = d.match(/padding-block:\s*(\d+)px/), mar = d.match(/margin-block:\s*-(\d+)px/)
     expect(pad && mar).toBeTruthy()
     expect(mar![1]).toBe(pad![1])
-    expect(31 + 2 * Number(pad![1])).toBeGreaterThanOrEqual(44)   // the 31 px words' layer fits inside the strip
+    expect(32 + 2 * Number(pad![1])).toBeGreaterThanOrEqual(44)   // the 32 px words' layer fits inside the strip (Anand slide 8: 31 to 32 px)
   })
 })

@@ -969,7 +969,7 @@
     var st = healthState(), open = S.healthOpen;
     if (st === 'checking') return '<div class="mm-hl"><p><span class="mm-hl-mark" aria-hidden="true"></span><b>Memory</b><span>Checking…</span></p></div>';
     if (st === 'off') return '<div class="mm-hl"><p><span class="mm-hl-mark off" aria-hidden="true"></span><b>Memory</b><span>Not set up. COS answers without what you taught it.</span>' +
-      textBtn('settings', 'Set up memory') + '</p></div>';
+      btn('settings', 'Set up memory') + '</p></div>';
     var reasons = st === 'warn' ? healthReasons() : [], n = recalledCount();
     var line = st === 'ok' ? 'Working' + (n != null ? ' · recalled ' + fmt(n) + ' times in 90 days' : '') : 'Needs attention · ' + reasons.length + ' ' + plural(reasons.length, 'thing', 'things');
     var toggle = '<button type="button" class="mm-link" data-mm="health" aria-expanded="' + !!open + '" aria-controls="mm-hl-items">' + (open ? 'Hide' : 'Details') + '</button>';

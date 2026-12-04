@@ -331,6 +331,9 @@ describe('Memories C: the health line', () => {
     expect(h.t.healthState()).toBe('off')
     expect(h.html('mm-health')).toContain('Not set up. COS answers without what you taught it.')
     expect(h.html('mm-health')).toContain('Set up memory')
+    // Anand slides 20 and 21: an action is a bordered button with ink words (the page's cx-btn quiet), not orange text.
+    expect(h.html('mm-health')).toContain('<button type="button" class="cx-btn quiet" data-mm="settings">Set up memory</button>')
+    expect(h.html('mm-health')).not.toMatch(/class="mm-link"[^>]*>Set up memory/)
   })
 
   it('needs attention: each reason with what to do, counted in the line', async () => {

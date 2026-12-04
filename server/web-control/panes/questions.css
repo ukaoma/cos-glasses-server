@@ -22,7 +22,7 @@
 .sq-details { margin-top: 8px; font-size: 13px; color: var(--sub); }
 .sq-details summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
 .sq-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; }
-.sq-acts .cx-btn { height: 44px; padding: 0 18px; font-size: 15px; border-radius: 12px; }
+.sq-acts .cx-btn { height: 44px; padding: 0 18px; font-size: 15px; border-radius: var(--radius); }
 .sq-deny { background: transparent; border: 1.5px solid var(--accent); color: var(--accent); }
 .sq-leave { min-height: 44px; font-size: 14px; font-weight: 500; color: var(--ink); }
 .sq-note { margin: 8px 0 0; font-size: 13px; color: var(--hot); }

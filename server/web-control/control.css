@@ -99,7 +99,7 @@
     height: calc(44px + var(--safe-top)); padding: var(--safe-top) calc(var(--gutter) + var(--safe-right)) 0 var(--gutter);
     background: var(--page); border-bottom: 1px solid var(--rail-border);
   }
-  .nav-btn { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--panel-border); background: var(--btn-bg); color: var(--ink); font: 500 13px/1 var(--body); flex: none; }
+  .nav-btn { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border-radius: var(--radius); border: 1px solid var(--panel-border); background: var(--btn-bg); color: var(--ink); font: 500 13px/1 var(--body); flex: none; }
   .nav-btn .icon { width: 15px; height: 15px; stroke-width: 1.8; }
   .nav-btn:disabled { opacity: 0.4; }
   .crumbs { display: flex; align-items: center; min-width: 0; list-style: none; margin: 0 0 0 6px; padding: 0; font: 400 12.5px/1.2 var(--body); color: var(--sub); }
@@ -144,7 +144,7 @@
 }
 
 /* Quiet bordered button (Control's .bordered small). */
-.cx-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--btn-border); background: var(--btn-bg); color: var(--ink); font: 500 13.5px/1 var(--body); white-space: nowrap; }
+.cx-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--radius); border: 1px solid var(--btn-border); background: var(--btn-bg); color: var(--ink); font: 500 13.5px/1 var(--body); white-space: nowrap; }
 .cx-btn .icon { width: 15px; height: 15px; stroke-width: 1.8; }
 .cx-btn:disabled { opacity: 0.45; }
 .cx-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
@@ -212,7 +212,7 @@
 .cx-switch button[aria-pressed='true'] { color: var(--ink); font-weight: 600; }
 .cx-switch button[aria-pressed='true']::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 1px; background: var(--gold); }
 .cx-search { position: relative; flex: 1 1 220px; max-width: 320px; display: flex; align-items: center; gap: 8px; }
-.cx-search .field { min-height: 36px; padding: 0 12px; font-size: 14px; border-radius: 9px; }
+.cx-search .field { min-height: 36px; padding: 0 12px; font-size: 14px; border-radius: var(--radius); }
 .cx-search .cx-clear { font-size: 13px; color: var(--accent); font-weight: 600; flex: none; }
 .cx-check { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ink); margin-left: auto; }
 .cx-check input { width: 16px; height: 16px; accent-color: var(--gold); }
@@ -262,7 +262,8 @@
 .cx-msgrow .cx-row-sub { margin-top: 4px; }
 .cx-facts { margin-top: 6px; gap: 2px 12px; }
 .cx-facts .cx-num { font: 500 11.5px/1.3 var(--body); color: var(--tertiary); }
-.cx-facts .cx-tag { font: 500 11.5px/1.3 var(--body); letter-spacing: 0; color: var(--gold); }
+/* Anand slides 20 and 21 (orange text is only a link): the Routine tag is muted grey, like the Sonnet beside it. */
+.cx-facts .cx-tag { font: 400 11.5px/1.3 var(--body); letter-spacing: 0; color: var(--tertiary); }
 .cx-facts .cx-model, .cx-facts .cx-att { font: 400 11.5px/1.3 var(--body); color: var(--tertiary); }
 .cx-msgrow .chev { margin-top: 8px; }
 .cc-pin .cx-time { font-family: var(--body); font-size: 12px; }
@@ -329,9 +330,9 @@
 .cx-figure img { max-width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--panel-border); display: block; }
 .cx-figure figcaption { font-size: 12.5px; color: var(--sub); margin-top: 6px; }
 .cx-find { position: sticky; top: 52px; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 8px 0; background: var(--page); }
-.cx-find .field { min-height: 34px; font-size: 14px; padding: 0 10px; border-radius: 9px; max-width: 260px; }
+.cx-find .field { min-height: 34px; font-size: 14px; padding: 0 10px; border-radius: var(--radius); max-width: 260px; }
 .cx-find .cx-find-count { font: 400 11.5px/1 var(--mono); color: var(--sub); }
-.cx-find button { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--panel-border); display: grid; place-items: center; color: var(--ink); }
+.cx-find button { width: 30px; height: 30px; border-radius: var(--radius); border: 1px solid var(--panel-border); display: grid; place-items: center; color: var(--ink); }
 .cx-find button .icon { width: 14px; height: 14px; }
 .cx-turn.match .cx-said-bubble, .cx-turn.match .cx-said-text { background: color-mix(in srgb, var(--green) 7%, var(--panel)); }
 .cx-turn.match .cx-said-text { border-radius: 10px; }
@@ -365,7 +366,7 @@
 .cx-dict-cols { display: grid; gap: 4px 22px; }
 @media (min-width: 900px) { .cx-dict-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
 .cx-inline-form { display: flex; gap: 8px; margin-bottom: 10px; }
-.cx-inline-form .field { flex: 1; min-width: 0; min-height: 36px; font-size: 14px; padding: 0 10px; border-radius: 9px; }
+.cx-inline-form .field { flex: 1; min-width: 0; min-height: 36px; font-size: 14px; padding: 0 10px; border-radius: var(--radius); }
 .cx-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .cx-chip { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 4px 0 10px; border-radius: 14px; background: var(--panel); border: 1px solid var(--panel-border); font-size: 13px; color: var(--ink); }
 .cx-chip button, .cx-x { width: 24px; height: 24px; border-radius: 12px; color: var(--sub); font-size: 15px; line-height: 1; display: grid; place-items: center; }
@@ -398,7 +399,7 @@ button.cx-set-row:hover { background: var(--qopen); }
 .pf-add { flex-wrap: wrap; }
 .pf-add .cx-set-text { flex-basis: 100%; }
 .pf-add-line { display: flex; gap: 8px; width: 100%; min-width: 0; }
-.pf-add-line input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; font-size: 16px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--panel, transparent); color: var(--ink); box-sizing: border-box; }
+.pf-add-line input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; font-size: 16px; border: 1px solid var(--hairline); border-radius: var(--radius); background: var(--panel, transparent); color: var(--ink); box-sizing: border-box; }
 .pf-add-line .cx-btn { flex: none; min-height: 44px; }
 @media (max-width: 599px) {
   .cx-set-row:has(.cx-set-steer) { flex-wrap: wrap; }
