@@ -44,9 +44,29 @@ function maxWidths(css: string): Array<[string, string]> {
   }
   return out
 }
+/** Every width declaration the audit reads, as [selector, property, value]: max-width and max-inline-size in any form,
+ *  and width and inline-size (which only count when their value caps, see widthCap). */
+function widthDecls(css: string): Array<[string, string, string]> {
+  const out: Array<[string, string, string]> = []
+  let from = 0
+  for (let i = 0; i < css.length; i++) {
+    const c = css[i]
+    if (c === '{') {
+      const head = css.slice(from, i).replace(/\s+/g, ' ').trim()
+      if (head.startsWith('@')) { from = i + 1; continue }
+      const close = css.indexOf('}', i), body = css.slice(i + 1, close)
+      for (const m of body.matchAll(/(?:^|;)\s*(max-width|max-inline-size|width|inline-size)\s*:\s*([^;]+)/g)) out.push([head, m[1]!, m[2]!.trim()])
+      i = close; from = close + 1
+    } else if (c === '}') from = i + 1
+  }
+  return out
+}
+/** A width or inline-size that caps: a bare px length over 480, or min() or clamp() with a px argument. */
+const widthCap = (v: string) => { const m = /^(\d+(?:\.\d+)?)px$/.exec(v); return m ? Number(m[1]) > 480 : /\b(min|clamp)\(/.test(v) && /\d(?:\.\d+)?px/.test(v) }
 // The audit (QA review of slide 12, 2026-12-04): every max-width the page draws, each with why it may stay. A width cap
 // on a page or a card is not on this list: it is gone, or it reads --page-max. '100%' and 'none' are guards, not caps.
-type Why = 'switch' | 'reading measure' | 'form width' | 'media size' | 'bubble' | 'share of a row' | 'overlay' | 'not a pane'
+// Round two: max-inline-size counts as max-width and has no entry today; a capping width is on WIDTH_ALLOW.
+type Why = 'switch' | 'reading measure' | 'form width' | 'form page, held for Miles' | 'media size' | 'bubble' | 'share of a row' | 'overlay' | 'not a pane'
 const ALLOW: Array<[file: string, selector: string, value: string, why: Why, reason: string]> = [
   ['control.css', CAPPED, 'var(--page-max)', 'switch', 'the one-column pages, none unless --page-max is set (slide 12)'],
   ['control.css', CAPPED_HAS, 'var(--page-max)', 'switch', 'the Meetings list without its Ask panel: the same switch, in its own rule because of :has()'],
@@ -85,7 +105,7 @@ const ALLOW: Array<[file: string, selector: string, value: string, why: Why, rea
   ['panes/work.css', '.wk-pick-wide select.field', '520px', 'form width', 'a wide menu in a form'],
   ['panes/work.css', '.wk-stage-lg', '200px', 'form width', 'the stage menu, large'],
   ['panes/work.css', '.wk-stage', '132px', 'form width', 'the stage menu on a card'],
-  ['panes/work.css', '.wk-start, .wk-edit', '640px', 'form width', 'the start and edit forms'],
+  ['panes/work.css', '.wk-start, .wk-edit', '640px', 'form page, held for Miles', 'whole pages, Start work and Edit task, each with its own h1 (work.js renderStart and renderEdit); whether they go full width is his call'],
   ['panes/composer.css', ':is(form, div).cmp-shell > select.cmp-pick, :is(form, div).cmp-shell .cmp-row > select.cmp-pick', '40%', 'share of a row', "the reply box's menu"],
   ['control.css', '.cx-set-value', '55%', 'share of a row', "a Settings row's value beside its name"],
   ['app.css', '.pet-still', '220px', 'media size', 'the pet'],
@@ -107,6 +127,14 @@ const ALLOW: Array<[file: string, selector: string, value: string, why: Why, rea
   ['index.html', '.fp-lost p', '360px', 'not a pane', "the first paint's fallback line"],
   ['index.html', '.auth-card', '420px', 'not a pane', 'the sign-in card before app.css'],
 ]
+// Capping widths (width or inline-size with a px cap): [file, selector, property, value, reason]. Each is a box that floats
+// over the page, not a page or a card in it.
+const WIDTH_ALLOW: Array<[string, string, string, string, string]> = [
+  ['app.css', '.pet-card', 'width', 'min(250px, calc(100vw - 32px))', "overlay: the pet's card under its top-bar button"],
+  ['memories/graph-explorer.css', '.cgx-sheet-box', 'width', 'min(720px,100%)', "overlay: the graph explorer's sheet, over a dimmed backdrop"],
+  ['panes/sessions.css', '.u-range-back.pop .u-range', 'width', 'min(380px, calc(100vw - 32px))', "overlay: Usage's date range popover"],
+  ['panes/today-actions.css', '.ta-sheet', 'width', 'clamp(360px, 60vw, 480px)', "overlay: Today's session sheet"],
+]
 // Widths set from script: [file, value, how many, reason]. A new inline cap in any script fails here.
 const SCRIPT_ALLOW: Array<[string, string, number, string]> = [
   ['panes/dictation.js', '420px', 1, "form width: the dictionary's search field"],
@@ -120,17 +148,42 @@ const SCRIPT_ALLOW: Array<[string, string, number, string]> = [
 const guard = (v: string) => v === '100%' || v === 'none'
 function violations(css: Record<string, string>): string[] {
   const bad: string[] = []
-  for (const [f, text] of Object.entries(css)) for (const [sel, v] of maxWidths(text)) {
-    if (guard(v)) continue
-    if (!ALLOW.some(([af, as, av]) => af === f && as === sel && av === v)) bad.push(`${f}: ${sel} { max-width: ${v} }`)
+  for (const [f, text] of Object.entries(css)) for (const [sel, prop, v] of widthDecls(text)) {
+    if (prop === 'max-width' || prop === 'max-inline-size') {
+      if (guard(v)) continue
+      if (prop === 'max-width' && ALLOW.some(([af, as, av]) => af === f && as === sel && av === v)) continue
+    } else {
+      if (!widthCap(v)) continue
+      if (WIDTH_ALLOW.some(([af, as, ap, av]) => af === f && as === sel && ap === prop && av === v)) continue
+    }
+    bad.push(`${f}: ${sel} { ${prop}: ${v} }`)
   }
   return bad
 }
-function scriptWidths(): Record<string, string[]> {
+const SCRIPTS = [...readdirSync(HERE).filter(f => f.endsWith('.js')), ...['panes', 'memories'].flatMap(d => readdirSync(join(HERE, d)).filter(f => f.endsWith('.js') && !f.endsWith('.min.js')).map(f => d + '/' + f))]
+const SCRIPT_TEXT: Record<string, string> = Object.fromEntries(SCRIPTS.map(f => [f, read(f)]))
+/** max-width and max-inline-size written in a script's CSS text (a style attribute, a cssText, a style sheet string). */
+function scriptWidths(texts: Record<string, string> = SCRIPT_TEXT): Record<string, string[]> {
   const out: Record<string, string[]> = {}
-  const scripts = [...readdirSync(HERE).filter(f => f.endsWith('.js')), ...['panes', 'memories'].flatMap(d => readdirSync(join(HERE, d)).filter(f => f.endsWith('.js') && !f.endsWith('.min.js')).map(f => d + '/' + f))]
-  for (const f of scripts) for (const m of read(f).matchAll(/(^|[^(\w-])max-width\s*:\s*([^;'"}]+)/g)) (out[f] = out[f] || []).push(m[2]!.trim())
+  for (const [f, t] of Object.entries(texts)) for (const m of t.matchAll(/(^|[^(\w-])(max-width|max-inline-size)\s*:\s*([^;'"}]+)/g)) (out[f] = out[f] || []).push((m[2] === 'max-width' ? '' : m[2] + ' ') + m[3]!.trim())
   return out
+}
+/** What a script may not do to a page's width: write style.maxWidth or maxInlineSize (any value), call setProperty with
+ *  max-width or max-inline-size, set a style width over 480 px, or put a max width in CSS text that is not on SCRIPT_ALLOW. */
+function scriptViolations(texts: Record<string, string> = SCRIPT_TEXT): string[] {
+  const bad: string[] = []
+  for (const [f, t] of Object.entries(texts)) {
+    for (const m of t.matchAll(/\.style\s*(?:\.\s*(maxWidth|maxInlineSize)|\[\s*['"](maxWidth|maxInlineSize)['"]\s*\])\s*=(?!=)/g)) bad.push(`${f}: style.${m[1] || m[2]} =`)
+    for (const m of t.matchAll(/setProperty\(\s*['"](max-width|max-inline-size)['"]/g)) bad.push(`${f}: setProperty('${m[1]}')`)
+    for (const m of t.matchAll(/\.style\.(width|inlineSize)\s*=\s*['"](\d+(?:\.\d+)?)px['"]/g)) if (Number(m[2]) > 480) bad.push(`${f}: style.${m[1]} = ${m[2]}px`)
+  }
+  const got = scriptWidths(texts)
+  for (const [f, vals] of Object.entries(got)) for (const v of new Set(vals)) {
+    if (guard(v)) continue
+    const entry = SCRIPT_ALLOW.find(([af, av]) => af === f && av === v)
+    if (!entry || vals.filter(x => x === v).length !== entry[2]) bad.push(`${f}: max-width ${v} x${vals.filter(x => x === v).length}`)
+  }
+  return bad
 }
 
 describe('slide 12: every pane runs the full width of the main area', () => {
@@ -138,6 +191,11 @@ describe('slide 12: every pane runs the full width of the main area', () => {
     expect(violations(CSS), 'a page or card width cap: remove it or read --page-max').toEqual([])
     for (const [f, sel, v] of ALLOW) expect(maxWidths(CSS[f] || '').some(([s, x]) => s === sel && x === v), `stale: ${f} ${sel} ${v}`).toBe(true)
     for (const e of ALLOW) expect(e[4].length, e[1]).toBeGreaterThan(3)
+    for (const [f, sel, p, v, why] of WIDTH_ALLOW) {
+      expect(widthDecls(CSS[f] || '').some(([s, x, y]) => s === sel && x === p && y === v), `stale: ${f} ${sel} ${p} ${v}`).toBe(true)
+      expect(why).toMatch(/^overlay: /)
+    }
+    expect(ALLOW.find(e => e[1] === '.wk-start, .wk-edit')![3], 'two whole pages, held for Miles').toBe('form page, held for Miles')
   })
   it('the audit catches a cap in any form: the review\'s two, and Speakers\' three 980 px caps that were left', () => {
     for (const [f, add] of [['panes/work.css', '#pane-work > .cx { max-width: 720px; }'], ['panes/memories.css', '#pane-memories { max-width: min(100%, 900px); }'],
@@ -147,16 +205,31 @@ describe('slide 12: every pane runs the full width of the main area', () => {
     }
     // A media query's own max-width is not a declaration.
     expect(maxWidths('@media (max-width: 599px) { .x { color: red; } }')).toEqual([])
+    expect(widthDecls('@media (max-width: 599px) { .x { color: red; } }')).toEqual([])
   })
-  it('scripts set only the widths on their list', () => {
-    const got = scriptWidths()
-    for (const [f, vals] of Object.entries(got)) for (const v of new Set(vals)) {
-      if (guard(v)) continue
-      const entry = SCRIPT_ALLOW.find(([af, av]) => af === f && av === v)
-      expect(entry, `${f}: max-width ${v}`).toBeTruthy()
-      expect(vals.filter(x => x === v).length, `${f}: ${v}`).toBe(entry![2])
+  it('round two: max-inline-size in any form, and a width or inline-size that caps, fail the audit (the reviewer\'s two, and more)', () => {
+    for (const [f, add] of [['panes/work.css', '#pane-work > .cx { max-inline-size: 720px; }'], ['panes/work.css', '#pane-work > .cx { width: min(100%, 720px); }'],
+      ['panes/memories.css', '#pane-memories { max-inline-size: min(100%, 900px); }'], ['panes/speakers.css', '.sp-card { inline-size: clamp(300px, 80%, 980px); }'],
+      ['control.css', '#pane-settings > .cx { width: 720px; }']] as const) {
+      expect(violations({ ...CSS, [f]: CSS[f] + '\n' + add }), add).toHaveLength(1)
     }
+    // Not caps: a small fixed width, a share, a calc off the full width, a guard.
+    for (const ok of ['.x { width: 44px; }', '.x { width: 100%; }', '.x { inline-size: calc(100% - 32px); }', '.x { width: 55%; }', '.x { max-inline-size: 100%; }'])
+      expect(violations({ ...CSS, 'app.css': CSS['app.css'] + '\n' + ok }), ok).toEqual([])
+  })
+  it('scripts set only the widths on their list; none writes a max width onto a page', () => {
+    expect(scriptViolations()).toEqual([])
+    const got = scriptWidths()
     for (const [f, v] of SCRIPT_ALLOW) expect((got[f] || []).includes(v), `stale: ${f} ${v}`).toBe(true)
+  })
+  it('round two: a script that caps a page fails, however it writes it (the reviewer\'s maxWidth, and the other ways)', () => {
+    const w = SCRIPT_TEXT['panes/work.js']!
+    for (const add of ['pane.style.maxWidth = "720px";', "pane.style['maxInlineSize'] = '720px';", "pane.style.setProperty('max-width', '720px');",
+      "pane.style.cssText = 'max-inline-size:720px';", "pane.firstElementChild.style.cssText = 'padding:0;max-width:720px';", "pane.style.width = '720px';"]) {
+      expect(scriptViolations({ ...SCRIPT_TEXT, 'panes/work.js': w + '\n' + add }).length, add).toBeGreaterThan(0)
+    }
+    // Reading a width is not writing one.
+    expect(scriptViolations({ ...SCRIPT_TEXT, 'panes/work.js': w + '\nif (pane.style.maxWidth === "") {}' })).toEqual([])
   })
   it('the caps that were there are gone, by name (6.99.30\'s 720, the 760 px step\'s 1100 and 1240, Work 1400, Memories 1240, Speakers 980)', () => {
     for (const old of ['.pane { max-width: 880px; }', '.pane { max-width: 1100px; }', '.pane.wide { max-width: 1240px; }', '#pane-work { max-width: 1400px; }',
