@@ -1217,7 +1217,7 @@
       (!t.checked ? '<button type="button" class="cx-btn quiet" data-wk="start" data-id="' + esc(it.id) + '">Start work</button>' : '') + '</div></div>' +
       '<p class="wk-muted">' + esc(domainName(t.domain) + ' · ' + (t.checked ? 'Completed task' : STAGE_TITLE[it.stage])) + '</p>' +
       (S.pendingComplete === it.wid && !S.completeHere ? completeConfirm(it) : '<div class="wk-row wk-wrap">' + stageMenu(it, 'wk-stage-lg') +
-        '<button type="button" class="cx-btn quiet" data-wk="copy-id" data-id="' + esc(it.id) + '"' + (canExport(t) ? '' : ' disabled') + ' title="Copy this task’s canonical Work ID for another session.">Copy task ID</button>' +
+        '<button type="button" class="cx-btn quiet" data-wk="copy-id" data-id="' + esc(it.id) + '"' + (canExport(t) ? '' : ' disabled') + ' title="Copy this task’s canonical Work ID for another session.">' + icon('copy') + ' Copy task ID</button>' +
         '<button type="button" class="cx-btn quiet" data-wk="copy-context" data-id="' + esc(it.id) + '"' + (canExport(t) ? '' : ' disabled') + ' title="Copy the task, source references and instructions for linking a session and updating its stage.">Copy context</button>' +
         (S.busy ? '<span class="wk-muted">Saving…</span>' : '') + '</div>') +
       '<p class="wk-small wk-muted">' + esc(facts) + '</p>' + (t.workMetadataError ? '<p class="wk-error">' + esc(t.workMetadataError) + '</p>' : '') + '</header>';
@@ -2699,10 +2699,26 @@
         return renderList();
       case 'complete-yes': it = itemFor(id); if (it) moveStage(it, 'complete'); return;
       case 'complete-no': S.pendingComplete = null; S.completeHere = false; return render();
-      case 'copy-id': case 'copy-context':
+      case 'copy-id':
+        it = itemFor(id); if (!it || !canExport(it.task) || t.copyPending) return;
+        clearTimeout(t.copyReset);
+        t.copyPending = true;
+        t.textContent = 'Copying…';
+        W.copyText(workId(it.task)).then(function () {
+          t.copyPending = false;
+          t.textContent = '✓ Copied';
+          W.toast('Copied task ID: ' + workId(it.task));
+          t.copyReset = setTimeout(function () { t.innerHTML = icon('copy') + ' Copy task ID'; }, 5000);
+        }, function () {
+          t.copyPending = false;
+          t.textContent = 'Retry copy';
+          W.toast('Could not copy the task ID. Tap Retry copy to try again.');
+        });
+        return;
+      case 'copy-context':
         it = itemFor(id); if (!it || !canExport(it.task)) return;
-        W.copyText(act === 'copy-id' ? workId(it.task) : contextText(it.task)).then(function () {
-          W.toast(act === 'copy-id' ? 'Copied task ID: ' + workId(it.task) : 'Task context copied. Paste it into a session to resolve and link this task.');
+        W.copyText(contextText(it.task)).then(function () {
+          W.toast('Task context copied. Paste it into a session to resolve and link this task.');
         }, function (err) { W.toast(err.message || 'Could not copy to the clipboard. Try again.'); });
         return;
       case 'copy-session':

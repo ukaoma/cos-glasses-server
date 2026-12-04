@@ -116,7 +116,7 @@ class Dom {
 }
 
 type Answer = unknown | ((body: any, method: string) => unknown)
-function load(opts: { answers?: Record<string, Answer>; storage?: Record<string, string>; route?: string[] } = {}) {
+function load(opts: { copyText?: (text: string) => Promise<void>; answers?: Record<string, Answer>; storage?: Record<string, string>; route?: string[] } = {}) {
   const answers: Record<string, Answer> = { '/api/work/chat': (b: unknown, m: string) => (m === 'GET' ? CAPS : PLAN), [`/api/work-board/activity?domain=quilt&workIdentity=${ID}`]: ACTIVITY,
     '/api/work/chat/web-plans': WEB_PLANS, '/api/work/orchestrator/input': INPUT, '/api/work/chat/lens-rounds': RECORDED, [`/api/work/chat/lens-rounds/${ROUND}/send`]: { sendRequestId: 'ls_0123456789abcdef', state: 'send_requested' },
     '/api/work-board/activity/open': { items: [], available: true }, '/api/work-board': { tasks: [TASK], capabilities: {}, complete: true },
@@ -133,7 +133,7 @@ function load(opts: { answers?: Record<string, Answer>; storage?: Record<string,
     readStore: (k: string) => { try { const v = JSON.parse(storage[k] ?? '{}'); return v && typeof v === 'object' ? v : {} } catch { return {} } },
     writeStore: (k: string, v: unknown) => { storage[k] = JSON.stringify(v) },
     registerPane: (name: string, def: unknown) => { defs[name] = def }, parseRoute: () => route, go: (p: string, a?: string[]) => { route = { pane: p, args: a ?? [] } }, goBack: () => {},
-    setCrumb: () => {}, copyText: () => Promise.resolve(), domainLabel: (d: string) => d, sessionList: () => Promise.resolve({ sessions: [] }),
+    setCrumb: () => {}, copyText: opts.copyText ?? (() => Promise.resolve()), domainLabel: (d: string) => d, sessionList: () => Promise.resolve({ sessions: [] }),
     api: (path: string, o: { method?: string; body?: unknown; timeoutMs?: number } = {}) => {
       const method = o.method ?? 'GET'
       calls.push({ method, path, body: o.body === undefined ? undefined : JSON.parse(JSON.stringify(o.body)), timeoutMs: o.timeoutMs })
@@ -716,6 +716,29 @@ describe('the rest of the card, as on the Mac', () => {
   const slice = (html: string, from: string, to: string) => { const i = html.indexOf(from); return i < 0 ? '' : html.slice(i + from.length, html.indexOf(to, i)) }
   const side = (h: ReturnType<typeof load>) => h.dom.ids.get('wk-part-side')!.html || slice(h.dom.pane.html, 'id="wk-part-side">', '</aside>')
   const main = (h: ReturnType<typeof load>) => h.dom.ids.get('wk-part-main')!.html || slice(h.dom.pane.html, 'id="wk-part-main" class="wk-part">', '<section class="wk-section wk-chat"')
+  it('confirms a copied task ID on the tapped button and lets a failed copy retry', async () => {
+    const writes: string[] = []
+    let finish: () => void
+    const h = await opened({ copyText: text => {
+      writes.push(text)
+      return writes.length === 1 ? Promise.reject(new Error('Clipboard denied')) : new Promise<void>(resolve => { finish = resolve })
+    } })
+    expect(main(h)).toMatch(/data-wk="copy-id"[^>]+>[\s\S]*?#i-copy"[\s\S]*?Copy task ID/)
+    const button = {
+      disabled: false, textContent: 'Copy task ID', innerHTML: '',
+      getAttribute: (key: string) => key === 'data-wk' ? 'copy-id' : key === 'data-id' ? ID : null,
+    }
+    const tap = () => h.dom.fire('click', { closest: (s: string) => s === '[data-wk]' ? button : null })
+    tap(); await flush()
+    expect(button.textContent).toBe('Retry copy')
+    tap(); tap()
+    expect(writes).toEqual([WID, WID])
+    expect(button.textContent).toBe('Copying…')
+    finish!(); await flush()
+    expect(button.textContent).toBe('✓ Copied')
+    await h.tick(5000)
+    expect(button.innerHTML).toContain('Copy task ID')
+  })
   it('Connections: Agent workspace, and View progress shows that session\'s handoff until Latest handoff', async () => {
     const h = await opened({ answers: { [`/api/work-board/activity?domain=quilt&workIdentity=${ID}`]: two } })
     expect(side(h)).toContain('data-wk="show-workspace">Agent workspace</button>')
