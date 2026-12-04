@@ -470,7 +470,8 @@ describe('6.99.30: tap targets, dvh, the rail, [hidden], long lines', () => {
     }
     expect(CSS['panes/cos-chat.css']).toContain('height: calc(100dvh - 72px - var(--safe-top, 0px))')
     expect(CSS['panes/cos-chat.css']).toContain('min-height: calc(100dvh - 64px - var(--safe-top, 0px))')
-    expect(CSS['panes/meetings.css']).toContain('max-height: calc(100dvh - 80px - var(--safe-top, 0px))')
+    // The fourth review: the panel's top and height come from --pin-top (80 px was the bar's 62 plus 18 below).
+    expect(CSS['panes/meetings.css']).toContain('max-height: calc(100dvh - var(--pin-top, calc(62px + var(--safe-top, 0px))) - 18px)')
   })
   it('the full rail needs a tall screen too, the same clause as the desktop step', () => {
     const c = noComments(CSS['control.css']!)

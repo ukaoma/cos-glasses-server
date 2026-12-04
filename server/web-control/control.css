@@ -116,9 +116,9 @@
   /* Anand slide 15: a bar that would only name the page (no Back, no way you came, no actions) is not drawn, and the
      page keeps its own top padding. Shown means: not name-only, or Back shows, or it carries actions. */
   html.nav-back-off .navbar.nav-name-only:not(:has(.nav-chat-actions:not([hidden]))) { display: none; }
-  body.has-navbar:not(.nav-name-only) .workspace, html:not(.nav-back-off) body.has-navbar .workspace { padding-top: 18px; }
+  body.has-navbar:not(.nav-name-only) .workspace, html:not(.nav-back-off) body.has-navbar .workspace { padding-top: 18px; --pin-top: calc(44px + var(--safe-top) + 18px); }
   /* Its own rule: a browser without :has() drops a whole selector list that holds one (the second review). */
-  body.has-navbar:has(.navbar .nav-chat-actions:not([hidden])) .workspace { padding-top: 18px; }
+  body.has-navbar:has(.navbar .nav-chat-actions:not([hidden])) .workspace { padding-top: 18px; --pin-top: calc(44px + var(--safe-top) + 18px); }
 }
 @media (min-width: 600px) and (max-width: 759px) {
   .nav-btn span { display: none; }

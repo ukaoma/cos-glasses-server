@@ -609,7 +609,11 @@ html .toast { left: calc(50% + (var(--edge-left) - var(--edge-right)) / 2); max-
   .rail-sep { width: 30px; height: 1px; background: var(--rail-border); margin: 4px 0; flex: none; }
   .rail-spacer { flex: 1; min-height: 8px; }
   .rail .dot { margin-top: 8px; flex: none; }
-  .workspace { padding: calc(var(--safe-top) + 22px) calc(var(--gutter) + var(--safe-right)) calc(var(--safe-bottom) + 40px) var(--gutter); }
+  /* --pin-top (the fourth review): where the workspace's content starts below the top of the screen, so a column pinned
+     beside a list (Messages' chat and its divider, Meetings' Ask panel) lines up with the list's own header whether the
+     bar shows or not. It follows the workspace's top padding here and below; with the bar it is the bar's 44 px plus
+     its 18 px (control.css). The pinned rules read it (panes/cos-chat.css, panes/meetings.css). */
+  .workspace { padding: calc(var(--safe-top) + 22px) calc(var(--gutter) + var(--safe-right)) calc(var(--safe-bottom) + 40px) var(--gutter); --pin-top: calc(var(--safe-top) + 22px); }
   /* Anand slides 15 and 16: Today's header band runs the width, as every page's does; Ask sits under it. */
   .pane-head.with-ask .ask-bar { max-width: 400px; }
   .ask-bar .kbd { display: inline-block; }
@@ -636,7 +640,7 @@ html .toast { left: calc(50% + (var(--edge-left) - var(--edge-right)) / 2); max-
   .rail .mark { width: 26px; height: 26px; margin-bottom: 6px; }
   .rail-btn { min-height: 46px; padding: 5px 0 4px; }
   .rail-sep { margin: 2px 0; }
-  .workspace { padding-top: calc(var(--safe-top) + 16px); }
+  .workspace { padding-top: calc(var(--safe-top) + 16px); --pin-top: calc(var(--safe-top) + 16px); }
   .pane-title { font-size: 36px; }
   .story { font-size: max(17px, calc(22px * var(--story-k))); margin: 16px 2px 18px; }
 }
@@ -681,7 +685,7 @@ html .toast { left: calc(50% + (var(--edge-left) - var(--edge-right)) / 2); max-
 /* ── Desktop ─────────────────────────────────────────────── */
 @media (min-width: 1100px) and (min-height: 721px) {
   :root { --gutter: 40px; }
-  .workspace { padding-top: 36px; }
+  .workspace { padding-top: 36px; --pin-top: 36px; }
   .pane-title { font-size: 64px; }
   .story { font-size: max(17px, calc(31px * var(--story-k))); margin: 0 0 24px; }
   .pane-head.with-ask .ask-bar { max-width: 440px; }

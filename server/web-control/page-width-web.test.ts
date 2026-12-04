@@ -60,7 +60,7 @@ describe('slide 12: every pane runs the full width of the main area', () => {
   })
   it('the same left and right edges as the header: the bar and the workspace share the gutter from 600 px', () => {
     expect(CSS['control.css']).toContain('padding: var(--safe-top) calc(var(--gutter) + var(--safe-right)) 0 var(--gutter);')
-    expect(CSS['app.css']).toContain('.workspace { padding: calc(var(--safe-top) + 22px) calc(var(--gutter) + var(--safe-right)) calc(var(--safe-bottom) + 40px) var(--gutter); }')
+    expect(CSS['app.css']).toContain('.workspace { padding: calc(var(--safe-top) + 22px) calc(var(--gutter) + var(--safe-right)) calc(var(--safe-bottom) + 40px) var(--gutter); --pin-top: calc(var(--safe-top) + 22px); }')   // + the fourth review's --pin-top
   })
 })
 
