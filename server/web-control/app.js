@@ -12725,7 +12725,8 @@
   // one on screen: the COS thread, a session or message reader and every pushed page have none and keep their own scroll.
   // It never starts in a field, the rail, a divider, the graph, a dialog or a sheet, or while one is open (modalLayer), or
   // while any scroller under the finger, or the page, is scrolled down. Sideways or upward, it is a swipe or a scroll.
-  var PULL_MQ = '(max-width: 599px) and (pointer: coarse) and (hover: none)';
+  // A touch-only screen: with any fine pointer (a mouse, a trackpad) the icon is drawn and there is no pull (second review).
+  var PULL_MQ = '(max-width: 599px) and (pointer: coarse) and (hover: none) and (not (any-pointer: fine))';
   var PULL = { slop: 10, threshold: 72, hooked: false, g: null, running: false };
   var PULL_EDIT = 'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable]:not([contenteditable="false"])';
   var PULL_SKIP = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .rail, dialog, [aria-modal="true"], .sheet-backdrop, .mm-backdrop, .ta-layer, .rm-view, .split-handle, .sx-handle, .mm-graph, canvas, [data-no-pull]';

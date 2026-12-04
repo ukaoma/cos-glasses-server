@@ -187,7 +187,8 @@ describe('the pull, wired (sliced from app.js)', () => {
 describe('one icon at the header’s end; not drawn where the page is pulled', () => {
   it('the CSS hides it on exactly the screens the pull runs on, keeping it for a screen reader and a keyboard', () => {
     const mq = /var PULL_MQ = '([^']+)'/.exec(APP)![1]
-    expect(mq).toBe('(max-width: 599px) and (pointer: coarse) and (hover: none)')
+    // Second review: any fine pointer keeps the icon (an Android phone with a mouse, an iPad with a trackpad).
+    expect(mq).toBe('(max-width: 599px) and (pointer: coarse) and (hover: none) and (not (any-pointer: fine))')
     const block = slice(CONTROL_CSS, '@media ' + mq + ' {', '\n}\n')
     expect(block).toContain('.pg-refresh:not(.pg-said):not(:focus-visible) { position: absolute; width: 1px; height: 1px;')
     expect(block).not.toContain('display: none')
@@ -238,7 +239,7 @@ describe('one icon at the header’s end; not drawn where the page is pulled', (
 describe('the icon is the last thing at the trailing end of the header’s title row, wherever it is drawn', () => {
   const block = (css: string, query: string) => slice(css, '@media ' + query + ' {', '\n}\n')
   it('under 600 px with a mouse: Work’s icon leaves the second row beside Add task for the title row’s end (Codex, x111 at 450 px)', () => {
-    const narrow = block(CONTROL_CSS, '(max-width: 599px) and (hover: hover), (max-width: 599px) and (pointer: fine)')
+    const narrow = block(CONTROL_CSS, '(max-width: 599px) and (hover: hover), (max-width: 599px) and (pointer: fine), (max-width: 599px) and (any-pointer: fine)')
     expect(narrow).toContain('.cx-hero:has(> .cx-actions > .pg-refresh:not(.pg-said)) { grid-template-columns: auto minmax(0, 1fr) auto; }')
     expect(narrow).toContain('.cx-actions:has(> .pg-refresh:not(.pg-said)) { display: contents; }')
     expect(narrow).toContain('.cx-actions > .pg-refresh:not(.pg-said) { grid-row: 1; grid-column: -2 / -1; align-self: center; justify-self: end; }')
@@ -249,9 +250,34 @@ describe('the icon is the last thing at the trailing end of the header’s title
     // headers kept it on the second row.
     expect(CONTROL_CSS).not.toContain('.pg-refresh:only-child:not(.pg-said)) { grid-template-columns')
   })
+  it('a narrow touch screen with any fine pointer draws the icon and has no pull; a touch-only one pulls (both queries, one device each)', () => {
+    // A tiny evaluator for these two queries over a device's features, so the two sides are checked against each other.
+    type Dev = { w: number; pointer: string; hover: string; anyFine: boolean }
+    const feat = (d: Dev, f: string): boolean => {
+      const m = /^\((not )?\(?([a-z-]+): ([a-z0-9]+)\)?\)$/.exec(f.trim())!
+      const v = m[2] === 'max-width' ? d.w <= parseInt(m[3]!, 10) : m[2] === 'pointer' ? d.pointer === m[3] : m[2] === 'hover' ? d.hover === m[3] : m[2] === 'any-pointer' ? (m[3] === 'fine' ? d.anyFine : true) : false
+      return m[1] ? !v : v
+    }
+    const matches = (q: string, d: Dev) => q.split(', ').some(one => one.split(' and ').every(f => feat(d, f)))
+    const pull = /var PULL_MQ = '([^']+)'/.exec(APP)![1]!
+    const drawn = '(max-width: 599px) and (hover: hover), (max-width: 599px) and (pointer: fine), (max-width: 599px) and (any-pointer: fine)'
+    const devices: Array<[string, Dev, boolean]> = [
+      ['touch-only phone 390', { w: 390, pointer: 'coarse', hover: 'none', anyFine: false }, true],
+      ['folded Duo 450', { w: 450, pointer: 'coarse', hover: 'none', anyFine: false }, true],
+      ['Android phone with a mouse', { w: 390, pointer: 'coarse', hover: 'none', anyFine: true }, false],
+      ['iPad Slide Over with a trackpad', { w: 375, pointer: 'coarse', hover: 'none', anyFine: true }, false],
+      ['narrow desk window', { w: 450, pointer: 'fine', hover: 'hover', anyFine: true }, false],
+    ]
+    for (const [name, d, pulls] of devices) {
+      expect(matches(pull, d), name + ' pulls').toBe(pulls)
+      expect(matches(drawn, d), name + ' draws the icon').toBe(!pulls)
+    }
+    expect(CONTROL_CSS).toContain('@media ' + pull + ' {')
+    expect(CONTROL_CSS).toContain('@media ' + drawn + ' {')
+  })
   it('the narrow placement is for exactly the screens that draw the icon (not the pull’s), and the folded Duo keeps New task beside the title', () => {
     const pull = /var PULL_MQ = '([^']+)'/.exec(APP)![1]
-    expect(pull).toBe('(max-width: 599px) and (pointer: coarse) and (hover: none)')
+    expect(pull).toBe('(max-width: 599px) and (pointer: coarse) and (hover: none) and (not (any-pointer: fine))')
     expect(block(CONTROL_CSS, pull)).not.toContain('grid-column')
     expect(read('panes/work.css')).toContain('html.short-screen #pane-work .cx-hero > .cx-actions { grid-column: auto; align-self: start; }')
   })

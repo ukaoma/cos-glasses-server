@@ -164,14 +164,16 @@
    that hovers) it stays the last thing at the title row's trailing end, as from 600 px; the page's own button (Add task,
    Copy handoff, Memory settings, Dictionary) keeps its place under the title. The actions box gives way (contents) so
    the icon is the header grid's own last column. Codex's 450 px check: Work's icon sat on the second row, at x111. The
-   same placement for Messages' list column from 860 px is in panes/cos-chat.css. */
-@media (max-width: 599px) and (hover: hover), (max-width: 599px) and (pointer: fine) {
+   same placement for Messages' list column from 860 px is in panes/cos-chat.css. Any fine pointer counts (the second
+   review: an Android phone with a mouse, an iPad in Slide Over with a trackpad): the icon is drawn wherever one exists,
+   and the pull block below is for touch-only screens (app.js PULL_MQ, the same query). */
+@media (max-width: 599px) and (hover: hover), (max-width: 599px) and (pointer: fine), (max-width: 599px) and (any-pointer: fine) {
   .cx-hero:has(> .cx-actions > .pg-refresh:not(.pg-said)) { grid-template-columns: auto minmax(0, 1fr) auto; }
   .cx-actions:has(> .pg-refresh:not(.pg-said)) { display: contents; }
   .cx-actions > .pg-refresh:not(.pg-said) { grid-row: 1; grid-column: -2 / -1; align-self: center; justify-self: end; }
   .cx-actions:has(> .pg-refresh:not(.pg-said)) > :not(.pg-refresh) { grid-column: 1 / -1; justify-self: start; }
 }
-@media (max-width: 599px) and (pointer: coarse) and (hover: none) {
+@media (max-width: 599px) and (pointer: coarse) and (hover: none) and (not (any-pointer: fine)) {
   .pg-refresh:not(.pg-said):not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-width: 0; min-height: 0 !important; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
   .cx-actions:has(> .pg-refresh:only-child:not(.pg-said)) { display: contents; }
 }
