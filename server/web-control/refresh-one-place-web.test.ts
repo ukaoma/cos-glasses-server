@@ -463,6 +463,12 @@ describe('Settings: the web app’s own row (slide 19)', () => {
     expect(k.replaced[0]).toMatch(/^\/control\/\?r=\d+#\/settings$/)
     expect(BLOCK).not.toMatch(/location\.replace\(/)
   })
+  it('reads exactly the page’s own file lists: every JSON list in index.html that names a /control/ file, and no other (third review)', () => {
+    const inPage = [...INDEX.matchAll(/<script type="application\/json" id="([^"]+)">([\s\S]*?)<\/script>/g)].filter(m => m[2]!.includes('/control/')).map(m => m[1]).sort()
+    const read = JSON.parse(/var WEBAPP_LISTS = (\[[^\]]*\]);/.exec(SETTINGS)![1]!.replace(/'/g, '"')).sort()
+    expect(read).toEqual(inPage)
+    expect(inPage.length).toBeGreaterThanOrEqual(5)
+  })
   it('sits between Experiments and Sign-in, checks once when Settings opens (a minute apart at most), and is wired', () => {
     const browser = slice(SETTINGS, '  function browserGroup() {', '\n  }\n')
     expect(browser.indexOf("group('Experiments'")).toBeLessThan(browser.indexOf('webAppGroup()'))
