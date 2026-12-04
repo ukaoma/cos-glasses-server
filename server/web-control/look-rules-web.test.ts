@@ -158,62 +158,128 @@ function spec(sel: string): number[] {
 }
 const cmpSpec = (a: number[], b: number[]) => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!
 type Box = { tag: string; id?: string; cls: string[] }
-type Model = { what: string; el: Box; chain: Box[]; sibs?: Box[] }   // chain: nearest container first, out to html; sibs: the element's own siblings
-const PAGE = (pane: string, ...inner: Box[]): Box[] => [...inner, { tag: 'section', id: 'pane-' + pane, cls: ['pane'] },
+type Model = { what: string; el: Box; chain: Box[]; sibs?: Box[]; home: string }   // chain: nearest container first, out to html; sibs: the element's own siblings; home: where index.html draws it
+const PANE = (pane: string) => '<section id="pane-' + pane + '"'
+const PAGE = (pane: string, ...inner: Box[]): Box[] => [...inner, { tag: 'section', id: 'pane-' + pane, cls: pane === 'sessions' ? ['pane', 'wide'] : ['pane'] },
   { tag: 'main', id: 'workspace', cls: ['workspace'] }, { tag: 'div', cls: ['main-col'] }, { tag: 'div', id: 'app-shell', cls: ['app-shell'] },
   { tag: 'body', cls: [] }, { tag: 'html', cls: [] }]
 const BAR = (...inner: Box[]): Box[] => [...inner, { tag: 'div', cls: ['main-col'] }, { tag: 'div', id: 'app-shell', cls: ['app-shell'] }, { tag: 'body', cls: [] }, { tag: 'html', cls: [] }]
 /** The classes the page puts on <html> at run time (short-screen, focus, kb-chat, pg-frame ...): every class any loaded
- *  sheet writes on an html compound. Only these may match the root without being modelled. */
+ *  sheet writes on an html compound. (Kept as a fact the guard checks; html's classes are open like every container's.) */
 const HTML_STATES = (() => {
   const out = new Set<string>()
   for (const file of LOADED) for (const r of parse(file)) if (!/@(?:-webkit-)?keyframes/.test(r.media)) for (const sel of r.selectors) for (const part of compounds(sel))
     if (part.simples.some(x => x.kind === 'tag' && x.name === 'html')) for (const x of part.simples) if (x.kind === 'class') out.add(x.name)
   return out
 })()
-function boxMatches(x: Simple[], box: Box, isRoot: boolean): boolean {
+/** The element itself: its tag, id and classes must all be there (a class it does not carry is a different element).
+ *  Attributes and pseudo-classes may match. */
+function subjectMatches(x: Simple[], box: Box): boolean {
   for (const s of x) {
     if (s.kind === 'tag' && s.name !== '*' && s.name.toLowerCase() !== box.tag) return false
     if (s.kind === 'id' && s.name !== box.id) return false
-    if (s.kind === 'class' && !box.cls.includes(s.name) && !(isRoot && HTML_STATES.has(s.name))) return false   // html's state classes may be on
-    if (s.kind === 'pseudo' && s.name === 'root' && !isRoot) return false
+    if (s.kind === 'class' && !box.cls.includes(s.name)) return false
+    if (s.kind === 'pseudo' && s.name === 'root') return false
   }
-  return true   // attributes and pseudo-classes may match
+  return true
 }
-/** Can this selector reach the element in this chain? A sibling combinator must name one of the element's modelled
- *  siblings (a container's siblings are not modelled, so a selector through one does not reach). */
+/** Proof that a container class cannot be around the element (html and body included): no script of the page ever
+ *  writes it as a class word (quoted, back-quoted or space separated, so `closest('.run-panel')` does not count; shell.js's
+ *  `body.classList.toggle('has-navbar')` does), and index.html writes it only outside the element's home (its pane, or
+ *  the bar it sits in; index.html's own <html> and <body> carry no class). Anything else stays possibly present. */
+const SCRIPTS = readdirSync(HERE, { recursive: true }).map(String).filter(f => f.endsWith('.js') && !f.startsWith('vendor') && !f.endsWith('.min.js')).map(read).join('\n')
+const INDEX = read('index.html')
+let EXTRA_JS = ''   // a self-test's planted script, read by provenAbsent while it runs
+function homeRange(home: string): [number, number] {
+  const at = INDEX.indexOf(home)
+  if (at < 0) throw new Error('no home ' + home)
+  const close = home.startsWith('<section id="pane-') ? Math.min(...['<section id="pane-', '</main>'].map(t => { const i = INDEX.indexOf(t, at + 1); return i < 0 ? Infinity : i }))
+    : INDEX.indexOf('</' + /^<(\w+)/.exec(home)![1] + '>', at)
+  return [at, close]
+}
+function provenAbsent(cls: string, m: Model): boolean {
+  const word = cls.replace(/[-]/g, '\\-')
+  if (new RegExp('(^|[\\s\'"`])' + word + '($|[\\s\'"`])').test(SCRIPTS + '\n' + EXTRA_JS)) return false
+  const [a, b] = homeRange(m.home)
+  for (const hit of INDEX.matchAll(/class="([^"]*)"/g)) if (hit[1]!.split(/\s+/).includes(cls) && hit.index! >= a && hit.index! < b) return false
+  return true
+}
+const rootish = (x: Simple[]) => x.some(s => (s.kind === 'tag' && s.name === 'html') || (s.kind === 'pseudo' && s.name === 'root'))
+const bodyish = (x: Simple[]) => x.some(s => s.kind === 'tag' && s.name === 'body')
+/** A container compound against a modelled container: only what the model proves can rule it out, its tag and its id.
+ *  Its classes are open: the page adds classes the model does not list (Review QA round two, 2026-12-04). */
+function containerMatches(x: Simple[], box: Box, m: Model): boolean {
+  if (rootish(x) && box.tag !== 'html') return false
+  if (bodyish(x) && box.tag !== 'body') return false
+  for (const s of x) {
+    if (s.kind === 'tag' && s.name !== '*' && s.name.toLowerCase() !== box.tag) return false
+    if (s.kind === 'id' && box.id !== undefined && s.name !== box.id) return false
+    if (s.kind === 'class' && !box.cls.includes(s.name) && provenAbsent(s.name, m)) return false
+  }
+  return true
+}
+/** A container the model does not list, between two it does: anything but html or body, and no class proven absent. */
+const unlistedMatches = (x: Simple[], m: Model) => !rootish(x) && !bodyish(x) && !x.some(s => s.kind === 'class' && provenAbsent(s.name, m))
+/** Can this selector reach the element? The subject and its own siblings are strict; every container compound counts as
+ *  possibly matching unless the model proves it cannot. chain[0] is the element's true parent; between any two later
+ *  modelled containers (up to body) the page may draw containers the model does not list. */
 function reaches(sel: string, m: Model): boolean {
   const parts = compounds(sel)
   const subject = parts[parts.length - 1]!
   if (subject.simples.some(s => s.kind === 'element' && !['first-line', 'first-letter'].includes(s.name))) return false   // another box
-  if (!boxMatches(subject.simples, m.el, false)) return false
-  const chain = m.chain
-  // match parts[pi] right to left; `level` is where parts[pi + 1] matched (-1 the element, k chain[k]), `from` its parent
-  const walk = (pi: number, from: number, level: number): boolean => {
+  if (!subjectMatches(subject.simples, m.el)) return false
+  const chain = m.chain, body = chain.findIndex(b => b.tag === 'body')
+  // A place above the element: a modelled container k, or the gap of unlisted containers just above container k.
+  type At = { k: number; gap: boolean } | null   // null: the element itself
+  const parents = (at: At): At[] => {
+    if (at === null) return [{ k: 0, gap: false }]
+    const out: At[] = []
+    if (at.k < body) out.push({ k: at.k, gap: true })   // an unlisted container above container k (or above the last one)
+    if (at.k + 1 < chain.length) out.push({ k: at.k + 1, gap: false })
+    return out
+  }
+  const fits = (x: Simple[], at: At) => at !== null && (at.gap ? unlistedMatches(x, m) : containerMatches(x, chain[at.k]!, m))
+  const walk = (pi: number, at: At): boolean => {   // parts[pi + 1] matched at `at`; match parts[pi] above it
     if (pi < 0) return true
-    const comb = parts[pi + 1]!.comb
-    if (comb === '+' || comb === '~') return level === -1 && (m.sibs || []).some(b => boxMatches(parts[pi]!.simples, b, false)) && walk(pi - 1, from, -1)
-    for (let k = from; k < chain.length; k++) {
-      if (boxMatches(parts[pi]!.simples, chain[k]!, chain[k]!.tag === 'html')) { if (walk(pi - 1, k + 1, k)) return true }
-      if (comb === '>') break
+    const comb = parts[pi + 1]!.comb, x = parts[pi]!.simples
+    if (comb === '+' || comb === '~') return at === null && (m.sibs || []).some(b => subjectMatches(x, b)) && walk(pi - 1, null)
+    if (comb === '>') return parents(at).some(p => fits(x, p) && walk(pi - 1, p))
+    // descendant: any place above, nearest first
+    const seen = new Set<string>(), queue = parents(at)
+    while (queue.length) {
+      const p = queue.shift()!, key = p!.k + (p!.gap ? 'g' : '')
+      if (seen.has(key)) continue
+      seen.add(key)
+      if (fits(x, p) && walk(pi - 1, p)) return true
+      queue.push(...parents(p))
     }
     return false
   }
-  return walk(parts.length - 2, 0, -1)
+  return walk(parts.length - 2, null)
 }
-/** The parts of a selector that only sometimes hold: attributes, pseudo-classes, html's classes. */
-function conditions(sel: string): string[] {
-  const out: string[] = []
-  for (const part of compounds(sel)) {
-    const root = part.simples.some(s => (s.kind === 'tag' && s.name === 'html') || (s.kind === 'pseudo' && s.name === 'root'))
-    for (const s of part.simples) if (s.kind === 'attr' || (s.kind === 'pseudo' && s.name !== 'root') || (root && s.kind === 'class')) out.push(s.kind + ':' + s.name + (s.arg ? '(' + s.arg + ')' : ''))
-  }
+/** What a selector needs that the model does not guarantee: attributes, pseudo-classes, and any container class, id or
+ *  tag the chain does not carry. */
+function conditions(sel: string, m: Model): string[] {
+  const out: string[] = [], parts = compounds(sel)
+  const has = (s: Simple) => m.chain.some(b => (s.kind === 'class' && b.cls.includes(s.name)) || (s.kind === 'id' && b.id === s.name) || (s.kind === 'tag' && (s.name === '*' || b.tag === s.name.toLowerCase())))
+  parts.forEach((part, i) => {
+    const container = i < parts.length - 1
+    for (const s of part.simples) {
+      if (s.kind === 'attr' || (s.kind === 'pseudo' && s.name !== 'root')) out.push(s.kind + ':' + s.name + (s.arg ? '(' + s.arg + ')' : ''))
+      else if (container && (s.kind === 'class' || s.kind === 'id' || s.kind === 'tag') && !has(s)) out.push(s.kind + ':' + s.name)
+    }
+  })
   return out
 }
+/** Everything a selector asks for, to see whether one rule's needs are a subset of another's. */
+function tokens(sel: string): string[] {
+  return compounds(sel).flatMap(part => part.simples.map(s => s.kind + ':' + s.name + (s.arg ? '(' + s.arg + ')' : '')))
+}
 type Hit = { file: string; media: string; sel: string; color: string; important: boolean; spec: number[]; at: number }
-type Extra = { file: string; css: string }
+type Extra = { file: string; css: string; js?: string }
 function colourRules(m: Model, extra?: Extra): Hit[] {
   const out: Hit[] = []; let at = 0
+  EXTRA_JS = extra?.js || ''
   for (const file of LOADED) for (const r of parse(file, read(file) + (extra && extra.file === file ? '\n' + extra.css : ''))) {
     at++
     const raw = r.decl.color
@@ -227,7 +293,7 @@ function orangeLeaks(m: Model, extra?: Extra): string[] {
   const hits = colourRules(m, extra)
   return hits.filter(h => ORANGE.test(h.color)).filter(o => !hits.some(w => !ORANGE.test(w.color)
     && (w.media === '' || w.media === o.media)
-    && conditions(w.sel).every(c => conditions(o.sel).includes(c))
+    && conditions(w.sel, m).every(c => tokens(o.sel).includes(c))
     && (w.important !== o.important ? w.important : (cmpSpec(w.spec, o.spec) > 0 || (cmpSpec(w.spec, o.spec) === 0 && w.at > o.at)))))
     .map(o => o.file + (o.media ? ' @ ' + o.media : '') + ': ' + o.sel + ' { color: ' + o.color + ' }')
 }
@@ -241,32 +307,40 @@ function guard(g: Guard) {
   expect(colourRules(g.model).some(h => h.file === wf && h.sel === ws), g.what + ': the matcher reaches ' + ws).toBe(true)
 }
 const MODELS: Record<string, Model> = {
-  pin: { what: '1 waiting on your reply', el: { tag: 'span', cls: ['cc-pin-status', 'hot'] }, chain: PAGE('messages',
+  pin: { home: PANE('messages'), what: '1 waiting on your reply', el: { tag: 'span', cls: ['cc-pin-status', 'hot'] }, chain: PAGE('messages',
     { tag: 'span', cls: ['cx-meta'] }, { tag: 'span', cls: ['cx-row-body'] }, { tag: 'button', cls: ['cx-row', 'cc-pin'] }, { tag: 'div', cls: ['cx-list'] },
-    { tag: 'div', id: 'msg-left', cls: ['msg-left'] }, { tag: 'div', cls: ['msg-split'] }) },
-  tag: { what: 'Routine', el: { tag: 'span', cls: ['cx-tag'] }, chain: PAGE('messages',
+    { tag: 'div', cls: ['cx'] }, { tag: 'div', id: 'msg-left', cls: ['msg-left'] }, { tag: 'div', cls: ['msg-split'] }),
+    sibs: [{ tag: 'span', cls: ['cx-num'] }, { tag: 'span', cls: ['cc-pinned'] }, { tag: 'span', cls: ['cx-time'] }] },
+  tag: { home: PANE('messages'), what: 'Routine', el: { tag: 'span', cls: ['cx-tag'] }, chain: PAGE('messages',
     { tag: 'span', cls: ['cx-meta', 'cx-facts'] }, { tag: 'span', cls: ['cx-row-body'] }, { tag: 'button', cls: ['cx-row', 'cx-msgrow'] }, { tag: 'div', cls: ['cx-list'] },
-    { tag: 'div', id: 'msg-left', cls: ['msg-left'] }, { tag: 'div', cls: ['msg-split'] }) },
-  all: { what: 'All messages', el: { tag: 'button', cls: ['link-btn', 'cc-all'] }, chain: PAGE('messages',
+    { tag: 'div', cls: ['cx'] }, { tag: 'div', id: 'msg-left', cls: ['msg-left'] }, { tag: 'div', cls: ['msg-split'] }),
+    sibs: [{ tag: 'span', cls: ['cx-num'] }, { tag: 'span', cls: ['cx-model'] }, { tag: 'span', cls: ['cx-att'] }] },
+  all: { home: PANE('messages'), what: 'All messages', el: { tag: 'button', cls: ['link-btn', 'cc-all'] }, chain: PAGE('messages',
     { tag: 'div', cls: ['cc-head-acts'] }, { tag: 'header', cls: ['cc-head'] }, { tag: 'section', cls: ['cc'] }, { tag: 'div', id: 'msg-right', cls: ['msg-right'] }, { tag: 'div', cls: ['msg-split'] }) },
-  read: { what: 'Mark all read', el: { tag: 'button', cls: ['link-btn'] }, chain: PAGE('messages',
+  read: { home: PANE('messages'), what: 'Mark all read', el: { tag: 'button', cls: ['link-btn'] }, chain: PAGE('messages',
     { tag: 'div', cls: ['cc-head-acts'] }, { tag: 'header', cls: ['cc-head'] }, { tag: 'section', cls: ['cc'] }, { tag: 'div', id: 'msg-right', cls: ['msg-right'] }, { tag: 'div', cls: ['msg-split'] }) },
-  latest: { what: 'Jump to latest', el: { tag: 'button', cls: ['link-btn', 'cc-latest'] }, chain: PAGE('messages',
+  latest: { home: PANE('messages'), what: 'Jump to latest', el: { tag: 'button', cls: ['link-btn', 'cc-latest'] }, chain: PAGE('messages',
     { tag: 'div', cls: ['cc-latest-row'] }, { tag: 'div', cls: ['cc-reply-dock'] }, { tag: 'section', cls: ['cc'] }, { tag: 'div', id: 'msg-right', cls: ['msg-right'] }, { tag: 'div', cls: ['msg-split'] }) },
-  navLatest: { what: 'the bar\'s Jump to latest', el: { tag: 'button', cls: ['nav-btn'] }, chain: BAR(
+  navLatest: { home: '<nav class="navbar', what: 'the bar\'s Jump to latest', el: { tag: 'button', cls: ['nav-btn'] }, chain: BAR(
     { tag: 'div', id: 'nav-chat-actions', cls: ['nav-chat-actions'] }, { tag: 'nav', id: 'navbar', cls: ['navbar'] }) },
-  topLatest: { what: 'the top bar\'s Latest', el: { tag: 'button', id: 'topbar-latest', cls: ['topbar-latest'] }, chain: BAR({ tag: 'header', id: 'topbar', cls: ['topbar'] }) },
-  status: { what: 'Needs attention', el: { tag: 'p', cls: ['wk-status'] }, chain: PAGE('work',
+  topLatest: { home: '<header class="topbar"', what: 'the top bar\'s Latest', el: { tag: 'button', id: 'topbar-latest', cls: ['topbar-latest'] }, chain: BAR({ tag: 'header', id: 'topbar', cls: ['topbar'] }) },
+  status: { home: PANE('work'), what: 'Needs attention', el: { tag: 'p', cls: ['wk-status'] }, chain: PAGE('work',
     { tag: 'button', cls: ['wk-card-tap'] }, { tag: 'article', cls: ['wk-card'] }, { tag: 'div', cls: ['wk-col-body'] }, { tag: 'section', cls: ['wk-col'] },
     { tag: 'div', cls: ['wk-columns'] }, { tag: 'section', cls: ['wk-board'] }, { tag: 'div', cls: ['cx', 'wk'] }) },
-  start: { what: 'Start work', el: { tag: 'button', cls: ['wk-text-btn'] }, chain: PAGE('work',
+  statusRow: { home: PANE('work'), what: 'a list row\'s status (span.wk-status)', el: { tag: 'span', cls: ['wk-status'] }, chain: PAGE('work',
+    { tag: 'button', cls: ['wk-frow'] }, { tag: 'div', cls: ['cx', 'wk'] }), sibs: [{ tag: 'span', cls: ['wk-frow-title'] }] },
+  statusIntake: { home: PANE('work'), what: 'a decision\'s status (Your session may already cover this)', el: { tag: 'p', cls: ['wk-status'] }, chain: PAGE('work',
+    { tag: 'div', cls: ['wk-intake-row'] }, { tag: 'div', cls: ['cx', 'wk'] }), sibs: [{ tag: 'p', cls: ['wk-intake-text'] }, { tag: 'details', cls: ['wk-evidence'] }, { tag: 'div', cls: ['wk-intake-foot'] }] },
+  statusDetail: { home: PANE('work'), what: 'a task page\'s session status (Session reported)', el: { tag: 'p', cls: ['wk-status'] }, chain: PAGE('work',
+    { tag: 'div', cls: ['wk-contrib'] }, { tag: 'div', cls: ['cx', 'wk'] }), sibs: [{ tag: 'div', cls: ['wk-row', 'wk-top'] }, { tag: 'p', cls: ['wk-small'] }] },
+  start: { home: PANE('work'), what: 'Start work', el: { tag: 'button', cls: ['wk-text-btn'] }, chain: PAGE('work',
     { tag: 'div', cls: ['wk-card-foot'] }, { tag: 'article', cls: ['wk-card'] }, { tag: 'div', cls: ['wk-col-body'] }, { tag: 'section', cls: ['wk-col'] },
     { tag: 'div', cls: ['wk-columns'] }, { tag: 'section', cls: ['wk-board'] }, { tag: 'div', cls: ['cx', 'wk'] }) },
-  cost: { what: 'Usage is still reading N log files', el: { tag: 'p', cls: ['warn'] }, chain: PAGE('sessions',
-    { tag: 'div', cls: ['sx-cost-status'] }, { tag: 'div', id: 'sessions-usage', cls: [] }, { tag: 'div', cls: ['cx', 'sx'] }) },
-  session: { what: 'Start a session', el: { tag: 'button', cls: ['cx-btn', 'sx-start-session'] }, chain: PAGE('sessions',
+  cost: { home: PANE('sessions'), what: 'Usage is still reading N log files', el: { tag: 'p', cls: ['warn'] }, chain: PAGE('sessions',
+    { tag: 'div', cls: ['sx-cost-status'] }, { tag: 'div', id: 'sessions-usage', cls: ['sx-usage'] }, { tag: 'div', cls: ['cx', 'sx'] }) },
+  session: { home: PANE('sessions'), what: 'Start a session', el: { tag: 'button', cls: ['cx-btn', 'sx-start-session'] }, chain: PAGE('sessions',
     { tag: 'div', cls: ['sx-lh-top'] }, { tag: 'div', cls: ['sx-lhead'] }, { tag: 'div', cls: ['split-list'] }, { tag: 'div', cls: ['split', 'sx-split'] }, { tag: 'div', cls: ['cx', 'sx'] }) },
-  memory: { what: 'Set up memory', el: { tag: 'button', cls: ['cx-btn', 'quiet'] }, chain: PAGE('memories',
+  memory: { home: PANE('memories'), what: 'Set up memory', el: { tag: 'button', cls: ['cx-btn', 'quiet'] }, chain: PAGE('memories',
     { tag: 'p', cls: [] }, { tag: 'div', cls: ['mm-hl'] }, { tag: 'div', id: 'mm-health', cls: [] }, { tag: 'div', id: 'mm-root', cls: ['cx', 'mm'] }) },
 }
 const INK = /^var\(--ink\)$/, MUTED = /^var\(--tertiary\)$/
@@ -308,7 +382,7 @@ describe('slides 20 and 21: Messages and the COS thread', () => {
 
 describe('slides 20 and 21: Work', () => {
   it('"Needs attention" and every status line (p.wk-status): ink words, the dot or icon keeps the tone, a dotless line gets a dot', () => {
-    guard({ what: 'wk-status', model: MODELS.status!, winner: ['panes/work.css', '.wk-status'], colour: INK })
+    for (const m of [MODELS.status!, MODELS.statusRow!, MODELS.statusIntake!, MODELS.statusDetail!]) guard({ what: m.what, model: m, winner: ['panes/work.css', '.wk-status'], colour: INK })
     expect(decls('panes/work.css', '.wk-status > .wk-dot').color).toBe('var(--tone, var(--accent))')
     expect(decls('panes/work.css', '.wk-status > .icon').color).toBe('var(--tone, var(--accent))')
     expect(decls('panes/work.css', '.wk-dot').background).toBe('currentColor')
@@ -515,7 +589,7 @@ describe('the orange guard reads the whole cascade and catches a suffixed or med
     expect(LOADED).toContain('memories/graph-explorer.css')
     const panes = readdirSync(join(HERE, 'panes')).filter(f => f.endsWith('.css')).map(f => 'panes/' + f)
     expect(panes.filter(f => !LOADED.includes(f))).toEqual([])
-    expect(Object.keys(MODELS).length).toBe(12)
+    expect(Object.keys(MODELS).length).toBe(15)
     expect(HTML_STATES.has('short-screen') && HTML_STATES.has('focus')).toBe(true)
   })
   it('sees the orange base each ink rule beats, and decides by specificity and load order', () => {
@@ -543,5 +617,47 @@ describe('the orange guard reads the whole cascade and catches a suffixed or med
     expect(orangeLeaks(MODELS.start!, { file: 'panes/work.css', css: '@media (max-width: 599px) { .wk-card-foot .wk-text-btn { color: var(--accent); } }' }))
       .toEqual(['panes/work.css @ @media (max-width: 599px): .wk-card-foot .wk-text-btn { color: var(--accent) }'])
     expect(orangeLeaks(MODELS.read!, { file: 'panes/cos-chat.css', css: '@media (any-pointer: coarse) { @supports (color: red) { html.focus .cc-head-acts [data-cos="read-all"] { color: var(--accent); } } }' })).toHaveLength(1)
+  })
+})
+
+// Review QA round two (2026-12-04): a rule written through a container the model did not list escaped. Container
+// compounds now count as possibly matching unless the page's own markup and scripts prove that class cannot be there.
+describe('the orange guard treats unlisted containers as possibly there (review QA round two)', () => {
+  it('reviewer rule 1: `.cx .cx-facts .cx-tag { color: var(--gold) }` (the list sits in div.cx) is caught', () => {
+    expect(orangeLeaks(MODELS.tag!, { file: 'amber.css', css: '.cx .cx-facts .cx-tag { color: var(--gold); }' }))
+      .toEqual(['amber.css: .cx .cx-facts .cx-tag { color: var(--gold) }'])
+  })
+  it('reviewer rule 2: `body.has-navbar .cc-reply-dock .cc-latest { color: var(--accent) }` (shell.js sets has-navbar on body) is caught', () => {
+    expect(SCRIPTS).toContain("document.body.classList.toggle('has-navbar'")
+    expect(orangeLeaks(MODELS.latest!, { file: 'amber.css', css: 'body.has-navbar .cc-reply-dock .cc-latest { color: var(--accent); }' }))
+      .toEqual(['amber.css: body.has-navbar .cc-reply-dock .cc-latest { color: var(--accent) }'])
+  })
+  it('reviewer rule 3: `.sx-usage .sx-cost-status .warn { color: var(--amber) }` (#sessions-usage is div.sx-usage) is caught', () => {
+    expect(orangeLeaks(MODELS.cost!, { file: 'amber.css', css: '.sx-usage .sx-cost-status .warn { color: var(--amber); }' }))
+      .toEqual(['amber.css: .sx-usage .sx-cost-status .warn { color: var(--amber) }'])
+  })
+  it('a body class: one a script already writes, and a new one a script would start writing, are both caught', () => {
+    expect(orangeLeaks(MODELS.status!, { file: 'panes/work.css', css: 'body.nav-name-only .wk-status { color: var(--accent); }' }))
+      .toEqual(['panes/work.css: body.nav-name-only .wk-status { color: var(--accent) }'])
+    const planted = { file: 'amber.css', css: 'body.wk-busy-state .wk-card-foot .wk-text-btn { color: var(--accent); }' }
+    expect(orangeLeaks(MODELS.start!, { ...planted, js: "document.body.classList.toggle('wk-busy-state', busy);" })).toHaveLength(1)
+    // with no script or markup writing that class anywhere, the rule can never apply, and that is the only proof the
+    // guard accepts for leaving a container out
+    expect(orangeLeaks(MODELS.start!, planted)).toEqual([])
+  })
+  it('unlisted classes on listed containers and unlisted containers between them count too', () => {
+    expect(orangeLeaks(MODELS.cost!, { file: 'amber.css', css: '#pane-sessions.wide .warn { color: var(--amber); }' })).toHaveLength(1)
+    expect(orangeLeaks(MODELS.statusRow!, { file: 'amber.css', css: '.wk .wk-focus .wk-frow > .wk-status { color: var(--accent); }' })).toHaveLength(1)
+    expect(orangeLeaks(MODELS.statusDetail!, { file: 'amber.css', css: 'article.wk-detail .wk-contrib .wk-status { color: var(--accent); }' })).toHaveLength(1)
+    // what the model does prove still holds: the element's own tag and classes, its true parent's tag, and its siblings
+    expect(orangeLeaks(MODELS.pin!, { file: 'amber.css', css: 'div > .cc-pin-status.hot { color: var(--hot); } .cc-pin-status.hot.cold { color: var(--hot); } input:checked + .cc-pin-status { color: var(--hot); }' })).toEqual([])
+  })
+  it('the two containers it proves absent on the real tree are the ones the page draws elsewhere or nowhere', () => {
+    // .run-panel is Today's (index.html, #pane-today) and .live-head is written by nothing: neither can hold Jump to latest
+    expect(provenAbsent('run-panel', MODELS.latest!)).toBe(true)
+    expect(provenAbsent('live-head', MODELS.latest!)).toBe(true)
+    expect(provenAbsent('cx', MODELS.tag!)).toBe(false)
+    expect(provenAbsent('sx-usage', MODELS.cost!)).toBe(false)
+    expect(provenAbsent('has-navbar', MODELS.latest!)).toBe(false)
   })
 })
