@@ -64,6 +64,16 @@ describe('the rail’s foot is empty on Work and in the COS thread (folded Duo)'
   })
 })
 
+describe('Work, Waiting on: its own button reads a list the page’s Refresh does not, so it is named for that (fourth review)', () => {
+  it('the page’s Refresh reads the board and Intake; Waiting on’s button reads Waiting on (or Dropped) and says Check again', () => {
+    expect(slice(WORK, '  function refreshAll() {', '\n  }\n')).toContain('return Promise.all([loadBoard(true), loadIntake(true)]);')
+    expect(slice(WORK, '  function refreshAll() {', '\n  }\n')).not.toContain('loadWaiting')
+    expect(WORK).toContain("case 'waiting-refresh': return loadWaiting();")
+    expect(WORK).toContain('data-wk="waiting-refresh" aria-label="Check Waiting on again">Check again</button>')
+    expect(WORK).not.toContain('data-wk="waiting-refresh">Refresh</button>')
+  })
+})
+
 describe('Work on the folded Duo', () => {
   const folded = slice(WORK_CSS, '@media (max-width: 599px) and (pointer: coarse) {\n  html.short-screen #pane-work .cx-hero', '\n}\n')
   it('Add task is "+ New task" beside the title there, and Add task everywhere else', () => {
