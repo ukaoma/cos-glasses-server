@@ -1,3 +1,7 @@
+## 7.0.122-rc.5 (private)
+
+Mobile Control interface fixes for phones and Surface Duo. Retains the Mac and G2 recording pipeline from 7.0.122-rc.4.
+
 ## 7.0.122
 
 - Mac microphone turns can show the configured owner’s name during recording and after save. Optional local microphone enrollment verifies clean speech acoustically, including when playback resumes mid-sentence.
