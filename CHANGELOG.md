@@ -1,3 +1,7 @@
+## 7.0.122-rc.7 (private)
+
+Today can generate its summary after a recording ends. Includes the Mac and G2 recording pipeline from 7.0.122-rc.6.
+
 ## 7.0.122-rc.6 (private)
 
 Mobile Control interface fixes for phones and Surface Duo. Retains the Mac and G2 recording pipeline from 7.0.122-rc.5.
