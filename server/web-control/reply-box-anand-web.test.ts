@@ -688,7 +688,9 @@ describe('QA review 2: the clip is a button, so its press ring, focus ring and o
   it('one focus ring for the clip (cos-chat.css), none in the press list; the dead label.cc-attach selectors are gone', () => {
     expect(CONTROL).toContain(':is(#session-send, .pa-go, .cc-ask, .cc-drop, #rr-send):is(:focus-visible, :has(input:focus-visible)) {')
     expect(CONTROL, 'the ring list').not.toMatch(/#rr-send, \.cc-attach\):is\(:focus-visible/)
-    expect(CHAT_CSS).toContain('.cc-attach:focus-visible, .cc-attach:has(.cc-file:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }')
+    // Merge with the second review's :has() split: the two selectors are two rules, so a browser without :has() keeps the first.
+    expect(CHAT_CSS).toContain('.cc-attach:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }')
+    expect(CHAT_CSS).toContain('.cc-attach:has(.cc-file:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }')
     expect(SX).not.toContain('label.cc-attach')
     expect(APP).not.toContain("closest('label.cc-attach')")
     expect(APP).toContain("surface = el.closest && el.closest('.cc-attach') || el;")
