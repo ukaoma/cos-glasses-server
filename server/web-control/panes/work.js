@@ -1217,7 +1217,7 @@
       (!t.checked ? '<button type="button" class="cx-btn quiet" data-wk="start" data-id="' + esc(it.id) + '">Start work</button>' : '') + '</div></div>' +
       '<p class="wk-muted">' + esc(domainName(t.domain) + ' · ' + (t.checked ? 'Completed task' : STAGE_TITLE[it.stage])) + '</p>' +
       (S.pendingComplete === it.wid && !S.completeHere ? completeConfirm(it) : '<div class="wk-row wk-wrap">' + stageMenu(it, 'wk-stage-lg') +
-        '<button type="button" class="cx-btn quiet" data-wk="copy-id" data-id="' + esc(it.id) + '"' + (canExport(t) ? '' : ' disabled') + ' title="Copy this task’s canonical Work ID for another session.">' + icon('copy') + ' Copy task ID</button>' +
+        '<button type="button" class="cx-btn quiet" aria-live="polite" data-wk="copy-id" data-id="' + esc(it.id) + '"' + (canExport(t) ? '' : ' disabled') + ' title="Copy this task’s canonical Work ID for another session.">' + icon('copy') + ' Copy task ID</button>' +
         '<button type="button" class="cx-btn quiet" data-wk="copy-context" data-id="' + esc(it.id) + '"' + (canExport(t) ? '' : ' disabled') + ' title="Copy the task, source references and instructions for linking a session and updating its stage.">Copy context</button>' +
         (S.busy ? '<span class="wk-muted">Saving…</span>' : '') + '</div>') +
       '<p class="wk-small wk-muted">' + esc(facts) + '</p>' + (t.workMetadataError ? '<p class="wk-error">' + esc(t.workMetadataError) + '</p>' : '') + '</header>';
@@ -2707,7 +2707,6 @@
         W.copyText(workId(it.task)).then(function () {
           t.copyPending = false;
           t.textContent = '✓ Copied';
-          W.toast('Copied task ID: ' + workId(it.task));
           t.copyReset = setTimeout(function () { t.innerHTML = icon('copy') + ' Copy task ID'; }, 5000);
         }, function () {
           t.copyPending = false;
