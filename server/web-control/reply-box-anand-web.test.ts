@@ -211,7 +211,8 @@ describe('slide 3: the camera lives inside the clip, at every width', () => {
     expect(CMP, 'each choice is a 44 px row').toMatch(/\.cc-clip-item \{ position: relative; display: flex; align-items: center; gap: 10px; min-height: 44px;/)
   })
   it('the rail\'s Attach opens the same menu, in Messages and in a Sessions reader', () => {
-    expect(APP).toContain("{ label: 'Attach a file', icon: 'clip', go: '#pane-messages .cc-composer [data-clip-open]', bar: true },")
+    // Merge of slide 3 with slide 11: the entry opens the clip's menu AND is bar-only on the folded Duo (rail: false).
+    expect(APP).toContain("{ label: 'Attach a file', icon: 'clip', go: '#pane-messages .cc-composer [data-clip-open]', bar: true, rail: false }")
     expect(APP).toContain("var clip = document.querySelector('#session-clip [data-clip-open]');")
     expect(APP).not.toContain('label:not(.cc-camera) [data-cos-file]')
   })
