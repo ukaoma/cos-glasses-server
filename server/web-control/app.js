@@ -12724,6 +12724,7 @@
   // while any scroller under the finger, or the page, is scrolled down. Sideways or upward, it is a swipe or a scroll.
   var PULL_MQ = '(max-width: 599px) and (pointer: coarse) and (hover: none)';
   var PULL = { slop: 10, threshold: 72, hooked: false, g: null, running: false };
+  var PULL_EDIT = 'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable]:not([contenteditable="false"])';
   var PULL_SKIP = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .rail, dialog, [aria-modal="true"], .sheet-backdrop, .mm-backdrop, .ta-layer, .rm-view, .split-handle, .sx-handle, .mm-graph, canvas, [data-no-pull]';
   /** One pull, from where it started to where the finger is now. Pure. p: { x0, y0, x, y, scrolled (a scroller under the
    *  finger, or the page, was scrolled down when it started), lock ('' undecided, 'pull', 'off'), slop, threshold }.
@@ -12804,6 +12805,8 @@
       var t = e.target;
       if (t && t.closest && t.closest(PULL_SKIP)) return;
       if (document.documentElement.classList.contains('focus') || pullScrolled(t)) return;
+      // Never while something is being typed (a field has focus, the keyboard is up): a refresh could redraw under it.
+      var ae = document.activeElement; if (ae && ae.matches && ae.matches(PULL_EDIT)) return;
       var btn = pullTarget(); if (!btn) return;
       PULL.g = { x0: e.touches[0].clientX, y0: e.touches[0].clientY, lock: '', scrolled: false, btn: btn, ready: false };
       document.addEventListener('touchmove', move, { passive: false });
