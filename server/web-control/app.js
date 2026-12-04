@@ -12835,7 +12835,9 @@
       var cs = null; try { cs = window.getComputedStyle(el); } catch (_e) { cs = null; }
       var ox = cs ? String(cs.overflowX || '') : '', oy = cs ? String(cs.overflowY || '') : '';
       if (ox !== 'auto' && ox !== 'scroll') continue;
-      if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight - el.clientHeight > 1) continue;   // it scrolls up and down
+      // It scrolls up and down: the same 16 px as sideways (round three: Speakers' strip has 7 px of vertical overflow from
+      // its tabs' 46 px tap layer, and must still count as a strip).
+      if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight - el.clientHeight >= 16) continue;
       return true;
     }
     return false;

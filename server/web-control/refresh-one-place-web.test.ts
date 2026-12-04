@@ -66,7 +66,8 @@ function page(o: { mq?: boolean; still?: boolean; modal?: string; route?: string
   // overflow-x compute to auto, with o.vlist px of stray horizontal overflow.
   // Computed as a browser does: a strip that sets only overflow-x: auto has overflow-y auto too, with no height to scroll.
   const list: any = { nodeType: 1, scrollTop: o.scrolledAt || 0, parentElement: root, closest: () => null,
-    scrollWidth: o.strip ? 640 : 300 + (o.vlist || 0), clientWidth: 300, scrollHeight: o.vlist != null ? 2400 : 48, clientHeight: o.vlist != null ? 600 : 48,
+    // Round three, the real numbers: Speakers' strip is 32 px tall with 7 px of vertical overflow from its 46 px tap layer.
+    scrollWidth: o.strip ? 640 : 300 + (o.vlist || 0), clientWidth: 300, scrollHeight: o.vlist != null ? 2400 : o.strip ? 39 : 48, clientHeight: o.vlist != null ? 600 : o.strip ? 32 : 48,
     overflowX: o.strip || o.vlist != null ? 'auto' : 'visible', overflowY: o.strip || o.vlist != null ? 'auto' : 'visible' }
   const row: any = { nodeType: 1, scrollTop: 0, parentElement: list, closest: (sel: string) => (sel.includes('input') && row.isField ? row : null) }
   let ind: any = null
@@ -135,6 +136,9 @@ describe('the pull, wired (sliced from app.js)', () => {
   })
   it('a vertical scroller with stray sideways width (Sessions’ list, the framed workspace) never switches the pull off (round two)', () => {
     for (const stray of [2, 15, 40]) { const p = page({ vlist: stray }); p.pull(DOWN); expect(p.clicks(), stray + ' px').toBe(1) }
+    // A list with 40 px or more of vertical overflow is a vertical scroller even when 16 px or more wider than its box.
+    const tall = page({ vlist: 40 }); Object.assign((tall as any).row.parentElement, { scrollHeight: 340, clientHeight: 300 })
+    tall.pull(DOWN); expect(tall.clicks()).toBe(1)
     // A real sideways strip still blocks; one only 15 px wider than its box does not count as one.
     const strip = page({ strip: true }); strip.pull(DOWN); expect(strip.clicks()).toBe(0)
     const thin = page(); Object.assign((thin as any).row.parentElement, { scrollWidth: 315, overflowX: 'auto', overflowY: 'auto' })
