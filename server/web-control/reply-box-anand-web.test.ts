@@ -103,7 +103,7 @@ function chatParts(html: string) {
 function clipDom(o: { top?: number; offset?: [number, number]; disabled?: boolean } = {}) {
   const attrs: Record<string, string> = { 'aria-expanded': 'false' }
   let focused = ''
-  const menu: any = { hidden: true, style: {} as Record<string, string> }
+  const menu: any = { hidden: true, isConnected: true, style: {} as Record<string, string> }
   const wrap: any = { querySelector: (s: string) => (s === '[data-clip-menu]' ? menu : null) }
   const btn: any = {
     isConnected: true, getClientRects: () => [1], focus: () => { focused = 'clip' },
@@ -1012,5 +1012,35 @@ describe('round two 1: Drop resets only when the route leaves the thread, not wh
     a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
     a.route('today', [])
     expect(a.chat._state.sendAs, 'outside to outside is not a leaving').toBe('drop')
+  })
+})
+
+describe('round two 2: a route change closes the clip menu, and a stale menu never swallows Escape', () => {
+  function dispatch(listeners: Array<(e: any) => void>, key: string) {
+    let stopped = false
+    const e = { key, preventDefault() {}, stopImmediatePropagation: () => { stopped = true }, stopPropagation: () => { stopped = true } }
+    for (const fn of listeners) { if (stopped) break; fn(e) }
+    return stopped
+  }
+  it('open the menu, change the route, press Escape: the menu is closed and a later listener gets the key', () => {
+    const a = loadChat(true), d = clipDom()
+    a.route('messages', ['cos'])
+    a.fire('click', { target: d.btn, detail: 1 })
+    expect(d.menu.hidden).toBe(false)
+    a.route('messages', ['cos'])
+    expect(d.menu.hidden, 'the same route again leaves it open').toBe(false)
+    a.route('today', [])
+    expect([d.menu.hidden, d.attrs['aria-expanded']]).toEqual([true, 'false'])
+    let later = 0
+    const stopped = dispatch([(e: any) => a.fire('keydown', e), (e: any) => { if (e.key === 'Escape') later++ }], 'Escape')
+    expect([stopped, later]).toEqual([false, 1])
+  })
+  it('a menu drawn away (the composer drawn again) with no route change: Escape still goes on', () => {
+    const a = loadChat(true), d = clipDom()
+    a.fire('click', { target: d.btn, detail: 1 })
+    d.menu.isConnected = false
+    let later = 0
+    const stopped = dispatch([(e: any) => a.fire('keydown', e), (e: any) => { if (e.key === 'Escape') later++ }], 'Escape')
+    expect([stopped, later]).toEqual([false, 1])
   })
 })

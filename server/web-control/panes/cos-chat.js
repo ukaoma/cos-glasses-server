@@ -438,11 +438,14 @@
   // to out of it counts. route() runs again on the same route (a reconnect), and at #/messages on the desk and the open
   // Duo the chat is on screen beside the list, so that is in the thread too.
   function inThread(r) { return !!(r && r.pane === 'messages' && r.args && (r.args.length === 0 || r.args[0] === 'cos')); }
-  var ROUTE_SEEN = { inThread: true };
+  var ROUTE_SEEN = { inThread: true, key: null };
   if (W.onRoute) W.onRoute(function (r) {
-    var now = inThread(r), was = ROUTE_SEEN.inThread;
+    var now = inThread(r), was = ROUTE_SEEN.inThread, key = r ? r.pane + '/' + (r.args || []).join('/') : '';
     ROUTE_SEEN.inThread = now;
     if (was && !now && C.sendAs !== 'ask') setSendAs('ask');
+    // Round two 2: a shortcut or a link that changes the route closes an open clip menu, so it never goes stale.
+    if (ROUTE_SEEN.key !== null && key !== ROUTE_SEEN.key && CLIP.open) clipClose(false);
+    ROUTE_SEEN.key = key;
   });
   // The round button and Return: the chat sends as the line says; every other box asks (a reply has no Drop).
   function sendNow(k) { return k === CHAT && sendAsDrop() ? doDrop() : doAsk(k); }
@@ -1796,6 +1799,8 @@
   // also close on Escape, Today's on this same document in the capture phase, registered after this one: so it stops here.
   document.addEventListener('keydown', function (e) {
     if (!CLIP.open || e.key !== 'Escape') return;
+    // Round two 2: only a menu that is open and in the page takes the key; a stale one lets it go on.
+    if (CLIP.open.menu.hidden || CLIP.open.menu.isConnected === false) { CLIP.open = null; return; }
     e.preventDefault(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); else if (e.stopPropagation) e.stopPropagation();
     clipClose(true);
   }, true);
