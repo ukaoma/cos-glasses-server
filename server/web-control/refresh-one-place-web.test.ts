@@ -381,14 +381,16 @@ describe('Settings: the web app’s own row (slide 19)', () => {
     const tryAgain = new Function('location', 'URL', THEME_TRY + '\nreturn tryAgain;')(loc, URL)
     // The row's own box on screen: the check redraws it, never the pane (webAppPaint).
     const box = { innerHTML: '', writes: 0, contains: () => false, querySelector: () => null }
-    const paneEl = { querySelector: (sel: string) => (sel === '#set-webapp' ? new Proxy(box, { set: (o: any, k, v) => { if (k === 'innerHTML') o.writes++; o[k] = v; return true } }) : null) }
+    const said = { textContent: '', said: [] as string[] }
+    const saidProxy = new Proxy(said, { set: (o: any, k, v) => { if (k === 'textContent' && v) o.said.push(v); o[k] = v; return true } })
+    const paneEl = { querySelector: (sel: string) => (sel === '#set-webapp' ? new Proxy(box, { set: (o: any, k, v) => { if (k === 'innerHTML') o.writes++; o[k] = v; return true } }) : sel === '#set-webapp-said' ? saidProxy : null) }
     const signals: any[] = []
     const f2 = (url: string, opts: any) => { signals.push(opts && opts.signal); return fetcher(url, { cache: opts.cache, credentials: opts.credentials }) }
     const crumbs: Array<[string, Record<string, unknown>]> = []
     const api = new Function('document', 'window', 'fetch', 'DOMParser', 'S', 'render', 'group', 'row', 'esc', 'location', 'pane', 'W', BLOCK + '\nreturn { check: webAppCheck, group: webAppRows, wrap: webAppGroup, reload: webAppReload, files: webAppFiles, W: WEBAPP };')(
       { ...doc(mine), activeElement: null }, { CosLoad: { tryAgain } }, f2, FakeParser, { data: { health } }, () => { renders++ }, group, row, esc, loc, paneEl,
       { apiReadTimeoutMs: 20000, layoutCrumb: (w: string, d: Record<string, unknown>) => { crumbs.push([w, d]); return true } })
-    return { api, calls, loc, replaced, box, signals, crumbs, renders: () => renders }
+    return { api, calls, loc, replaced, box, signals, crumbs, said, renders: () => renders }
   }
   const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
   it('the same files from the Mac: up to date, with the server’s real version; it asks for a fresh copy of the page', async () => {
@@ -398,7 +400,7 @@ describe('Settings: the web app’s own row (slide 19)', () => {
     // The row redraws itself at the start and at the answer; the pane is never re-rendered (a field being typed keeps).
     expect([k.box.writes, k.renders()]).toEqual([2, 0])
     expect(k.box.innerHTML).toContain('Up to date.')
-    expect(k.api.wrap()).toBe('<div id="set-webapp">' + k.api.group() + '</div>')
+    expect(k.api.wrap()).toBe('<div id="set-webapp">' + k.api.group() + '</div><p id="set-webapp-said" class="sr-only" role="status" aria-live="polite"></p>')
     expect(k.api.W.state).toBe('current')
     expect(k.api.group()).toBe('<g>This web app|<r>COS Control web app|Version 7.0.123. Up to date.|<button type="button" class="cx-btn quiet" data-set="webapp-check">Check for update</button></r></g>')
   })
@@ -492,6 +494,20 @@ describe('Settings: the web app’s own row (slide 19)', () => {
     const fine = kit(html()); fine.api.check(); await flush()
     const ready = kit(html({ ...LISTS, 'boot-scripts': LISTS['boot-scripts'].replace('c1', 'c9') })); ready.api.check(); await flush()
     expect([fine.crumbs, ready.crumbs]).toEqual([[], []])
+  })
+  it('the result is said in a polite live region beside the row when the check ends; Checking is not said; focus stays', async () => {
+    const k = kit(html())
+    expect(k.api.wrap()).toContain('</div><p id="set-webapp-said" class="sr-only" role="status" aria-live="polite"></p>')
+    k.api.check()
+    expect(k.said.said).toEqual([])
+    await flush()
+    expect(k.said.said).toEqual(['Up to date.'])
+    for (const [theirs, words] of [[html({ ...LISTS, 'boot-scripts': LISTS['boot-scripts'].replace('c1', 'c9') }), 'Update ready. Reload to start using the new version.'],
+      [html({ ...LISTS, 'lazy-panes': null }), 'The update check is unavailable here.'], [new TypeError('x'), 'Could not check for an update.']] as const) {
+      const r = kit(theirs as any); r.api.check(); await flush()
+      expect(r.said.said).toEqual([words])
+    }
+    expect(BLOCK).not.toMatch(/set-webapp-said[^\n]*focus\(/)
   })
   it('a failed read says it could not check; a 503 too', async () => {
     const bad = kit(new TypeError('Failed to fetch')); bad.api.check(); await flush()

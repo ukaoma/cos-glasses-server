@@ -859,7 +859,7 @@
     var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
     var started = Date.now();
     var finish = function (state, why) {
-      if (done) return; done = true; clearTimeout(timer); WEBAPP.state = state; WEBAPP.at = Date.now(); webAppPaint();
+      if (done) return; done = true; clearTimeout(timer); WEBAPP.state = state; WEBAPP.at = Date.now(); webAppPaint(); webAppSay();
       if (state === 'failed' || state === 'unavailable') webAppCrumb(why || state, Date.now() - started);
     };
     if (ms > 0) timer = setTimeout(function () { if (ctrl) { try { ctrl.abort(); } catch (_e) { /* settled */ } } finish('failed', 'timeout'); }, ms);
@@ -882,7 +882,14 @@
     box.innerHTML = webAppRows();
     if (had) { var b = box.querySelector('button'); if (b && b.focus) b.focus({ preventScroll: true }); }
   }
-  function webAppGroup() { return '<div id="set-webapp">' + webAppRows() + '</div>'; }
+  // The result is said when the check ends, in a polite live region beside the row (not inside it: the row is redrawn),
+  // so a screen reader hears it without focus moving. Checking is not said.
+  var WEBAPP_SAID = { current: 'Up to date.', ready: 'Update ready. Reload to start using the new version.', unavailable: 'The update check is unavailable here.', failed: 'Could not check for an update.' };
+  function webAppGroup() { return '<div id="set-webapp">' + webAppRows() + '</div><p id="set-webapp-said" class="sr-only" role="status" aria-live="polite"></p>'; }
+  function webAppSay() {
+    var el = pane && pane.querySelector ? pane.querySelector('#set-webapp-said') : null, text = WEBAPP_SAID[WEBAPP.state] || '';
+    if (el && text) { el.textContent = ''; el.textContent = text; }
+  }
   function webAppRows() {
     if (WEBAPP.state === 'ready') {
       return group('This web app', '', row('Update ready', 'A new version of COS Control is ready. Reload to start using it.',
