@@ -65,6 +65,28 @@ describe('POST /api/media/file: any file for a session turn', () => {
     expect(readFileSync(path)).toEqual(ZIP)
   })
 
+  it('delivers six original PNG files through the session-turn prompt', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yafkAAAAASUVORK5CYII=', 'base64')
+    const names = Array.from({ length: 6 }, (_, i) => `photo-${i + 1}.png`)
+    const ids: string[] = []
+    for (const name of names) {
+      const response = await upload(name, png, 'image/png', 'session-turn')
+      expect(response.status).toBe(200)
+      ids.push(response.body.attachment.id)
+    }
+    expect(new Set(ids).size).toBe(6)
+    const turn = await composeTurnPrompt('Review these photos.', ids, { maxChars: 32_000, store: defaultTurnAttachmentStore() })
+    expect(turn.ok).toBe(true)
+    if (!turn.ok) throw new Error('Could not compose the six-photo turn')
+    const promptPaths = turn.prompt.split('\n').filter(line => line.startsWith('- Photo '))
+    expect(promptPaths).toHaveLength(6)
+    ids.forEach((id, i) => {
+      const source = files.resolveUsable(id).path
+      expect(readFileSync(source)).toEqual(png)
+      expect(promptPaths[i]).toContain(JSON.stringify(source))
+    })
+  })
+
   it('without the purpose the same file is refused as before, and nothing is kept', async () => {
     const before = existsSync(join(root, 'turn-files')) ? readdirSync(join(root, 'turn-files')).length : 0
     const r = await upload('logs.zip', ZIP, 'application/zip')

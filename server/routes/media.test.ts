@@ -2,6 +2,7 @@
 // by server/index.ts: route-scoped 16 MB parser → global 10 MB express.json →
 // /api auth → routes. Proves a maximum valid batch clears the pipeline and
 // that auth/limits/typed errors behave end-to-end.
+import { resolveQueryAttachments } from '../lib/query-attachments.js'
 import express from 'express'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -118,6 +119,24 @@ describe('media API (real middleware order)', () => {
       expect(bytes[0]).toBe(0xff) // JPEG magic
       expect(bytes.length).toBe(Number(content.headers.get('content-length')))
     }
+  })
+
+  it('passes all six selected photos to the model in selection order', async () => {
+    if (!ffmpegAvailable) return
+    const names = Array.from({ length: 6 }, (_, i) => `photo-${i + 1}.jpg`)
+    const refs: string[] = []
+    for (const label of names) {
+      const response = await api('/api/media', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ images: [{ data: jpegB64, label }] }),
+      })
+      expect(response.ok).toBe(true)
+      const { attachments } = await response.json() as { attachments: { id: string }[] }
+      refs.push(attachments[0]!.id)
+    }
+    expect(new Set(refs).size).toBe(6)
+    const resolved = await resolveQueryAttachments({ attachmentIds: refs })
+    expect(resolved.inputs.map(input => input.attachment?.label)).toEqual(names)
   })
 
   it('uploads a text file as binary, rejects it without auth, and never returns private paths', async () => {
