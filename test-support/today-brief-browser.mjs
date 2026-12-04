@@ -28,11 +28,22 @@ async function run(browser, name, width, height, touch) {
     page.on('pageerror', err => errors.push(err.message));
     let brief = {text: summary, at: new Date(Date.now()-360000).toISOString(), state: 'stale'};
     let briefReads = 0;
+    let forcedReads = 0;
+    const reason = !touch ? 'daily_cap' : width < 600 ? 'maintenance' : '';
+    const expectedStatus = !touch ? 'Daily summary limit reached' : width < 600 ? 'No new summary while COS updates' : '';
     await ctx.route('**/*', async route => {
       const u = new URL(route.request().url());
       if (u.origin !== origin) return route.abort();
       if (u.pathname === '/api/events') return route.fulfill({status: 204});
-      if (u.pathname === '/api/today/brief') { briefReads++; return route.fulfill({json: brief}); }
+      if (u.pathname === '/api/today/brief') {
+        briefReads++;
+        const req = route.request();
+        if (req.method() === 'POST' && req.postDataJSON()?.force) {
+          forcedReads++;
+          return route.fulfill({json: reason ? {...brief, reason} : brief});
+        }
+        return route.fulfill({json: brief});
+      }
       if (u.pathname.startsWith('/api/')) return route.fulfill({json: fixtures[u.pathname] || {}});
       if (!u.pathname.startsWith('/control/')) return route.fulfill({status: 404});
       const file = path.resolve(assets, u.pathname.slice(9) || 'index.html');
@@ -89,6 +100,13 @@ async function run(browser, name, width, height, touch) {
       await page.locator('#today-refresh').click();
     }
     await expect(story.locator('li')).toHaveText(['The estimate is 3.5 hours.']);
+    const visibleStatus = page.locator('#today-live-note');
+    const spokenStatus = page.locator('#today-live-status');
+    await expect(visibleStatus).toContainText('Updated just now');
+    if (expectedStatus) await expect(visibleStatus).toContainText(expectedStatus);
+    else await expect(visibleStatus).toHaveText(/Updated just now$/);
+    await expect(spokenStatus).toHaveText(await visibleStatus.innerText());
+    assert.equal(forcedReads, 1, name+' forced summary request');
     assert(await story.evaluate(el=>el.scrollWidth<=el.clientWidth+1), name+' long title');
     await expect(draft).toHaveValue('Keep my question');
     await story.evaluate(el => el.style.fontSize = '200%');
