@@ -10,7 +10,7 @@
      340 px (the Sessions list's width) until it is dragged; the chat has the rest. */
   .msg-split { display: grid; grid-template-columns: clamp(240px, var(--split-list-share, 340px), calc(100% - 344px)) 24px minmax(0, 1fr); column-gap: 0; align-items: start; }
   .msg-split[data-show] > .msg-left, .msg-split[data-show] > .msg-right { display: block; min-width: 0; }
-  .msg-split > .split-handle { display: flex; top: calc(var(--pin-top, calc(62px + var(--safe-top, 0px))) - 6px); height: calc(100dvh - 72px - var(--safe-top, 0px)); }
+  .msg-split > .split-handle { display: flex; top: calc(var(--pin-top, calc(62px + var(--safe-top, 0px))) - 6px); height: calc(100dvh - var(--pin-top, calc(62px + var(--safe-top, 0px))) - 10px); }
   /* The list column is narrower than the pane: its header's buttons go under the title instead of over it. */
   .msg-left .cx-hero .cx-actions { grid-column: 1 / -1; justify-content: flex-start; }
   /* Anand slide 18: the Refresh icon stays the last thing at the title row's trailing end; Copy handoff keeps its row. */
@@ -21,8 +21,10 @@
      list column it drew 40 px past both edges, to the rail and over the divider into the chat. Here it ends at the column. */
   .msg-left .cx-hero { margin-inline: 0; padding-inline: 0; }
   /* 7.0.2 (A4): the floor never asks for more than the screen has (420 px on a 539 px unfolded Duo with the keyboard up
-     pushed the composer under it). */
-  .msg-right { position: sticky; top: calc(var(--pin-top, calc(62px + var(--safe-top, 0px))) - 6px); height: calc(100vh - 72px - var(--safe-top, 0px)); height: calc(100dvh - 72px - var(--safe-top, 0px)); min-height: 420px; min-height: min(420px, calc(100dvh - 72px - var(--safe-top, 0px))); }
+     pushed the composer under it). The fourth review's --pin-top (where the workspace content starts): the top is it
+     less 6 px and the height the screen less it and 10 px, so the column ends 16 px above the screen's bottom with the
+     bar shown (the old 100dvh - 72px - safe top) and with it hidden (a mouse, 600 px and up). */
+  .msg-right { position: sticky; top: calc(var(--pin-top, calc(62px + var(--safe-top, 0px))) - 6px); height: calc(100vh - var(--pin-top, calc(62px + var(--safe-top, 0px))) - 10px); height: calc(100dvh - var(--pin-top, calc(62px + var(--safe-top, 0px))) - 10px); min-height: 420px; min-height: min(420px, calc(100dvh - var(--pin-top, calc(62px + var(--safe-top, 0px))) - 10px)); }
   .msg-right .cc { height: 100%; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--panel-border); border-radius: 16px; overflow: hidden; }
   .msg-right .cc-head { padding: 14px 16px 12px; }
   .msg-right .cc-feed { flex: 1; overflow-y: auto; padding: 12px 16px 8px; overscroll-behavior: contain; }

@@ -468,7 +468,9 @@ describe('6.99.30: tap targets, dvh, the rail, [hidden], long lines', () => {
         expect(new RegExp(prop + ':[^;]*\\d+dvh').test(r.decls) || /@supports \(height: 100dvh\)/.test(css), `${f}: ${r.sel} ${prop}`).toBe(true)
       }
     }
-    expect(CSS['panes/cos-chat.css']).toContain('height: calc(100dvh - 72px - var(--safe-top, 0px))')
+    // The fourth review's --pin-top: the chat column's height is the screen less where the content starts, less 10 px
+    // (with the bar shown, the old 100dvh - 72px - safe top).
+    expect(CSS['panes/cos-chat.css']).toContain('height: calc(100dvh - var(--pin-top, calc(62px + var(--safe-top, 0px))) - 10px)')
     expect(CSS['panes/cos-chat.css']).toContain('min-height: calc(100dvh - 64px - var(--safe-top, 0px))')
     // The fourth review: the panel's top and height come from --pin-top (80 px was the bar's 62 plus 18 below).
     expect(CSS['panes/meetings.css']).toContain('max-height: calc(100dvh - var(--pin-top, calc(62px + var(--safe-top, 0px))) - 18px)')

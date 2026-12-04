@@ -971,3 +971,29 @@ describe('QA review 13: a choice keeps its input rendered until the picker answe
     expect(d.menu.hidden, 'a tap outside closes at once').toBe(true)
   })
 })
+
+describe('the fourth review\'s --pin-top: the Messages chat column ends 16 px above the screen, bar shown or hidden', () => {
+  /** A calc() of px, 100vh or 100dvh and the two vars, as numbers. */
+  const resolve = (expr: string, pin: number, screen: number) => Function('return ' + expr
+    .replace(/var\(--pin-top, calc\(62px \+ var\(--safe-top, 0px\)\)\)/g, String(pin)).replace(/var\(--safe-top, 0px\)/g, '0')
+    .replace(/100d?vh/g, String(screen)).replace(/px/g, '').replace(/calc\(/g, '(').replace(/min\(/g, 'Math.min('))() as number
+  const decl = (sel: string, prop: string) => {
+    const rule = new RegExp('\\n\\s*' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{([^}]*)\\}').exec(CHAT_CSS)![1]!   // the rule that starts its line
+    const all = [...rule.matchAll(new RegExp('(?<=^|;)\\s*' + prop + ': ([^;]+);', 'g'))].map(m => m[1]!)
+    return all[all.length - 1]!   // the last one wins (the 100dvh line after its 100vh fallback)
+  }
+  it('top plus height is the screen less 16 px at both pins; --pin-top 22 px makes the column 40 px taller than 62 px', () => {
+    for (const sel of ['.msg-right', '.msg-split > .split-handle']) {
+      const top = decl(sel, 'top'), height = decl(sel, 'height')
+      for (const pin of [62, 22]) expect(resolve(top, pin, 800) + resolve(height, pin, 800), sel + ' at ' + pin).toBe(800 - 16)
+      // The lead asked for 34 px; the arithmetic is the two pins' own difference, 62 - 22 = 40.
+      expect(resolve(height, 22, 800) - resolve(height, 62, 800), sel).toBe(40)
+      expect(resolve(height, 62, 800), sel + ': with the bar shown, the old 100dvh - 72px').toBe(800 - 72)
+    }
+    const floor = decl('.msg-right', 'min-height')
+    expect(resolve(floor, 62, 450), 'the floor never asks for more than the screen').toBe(450 - 72)
+    expect(resolve(floor, 62, 539), 'the 420 px floor where the screen has room').toBe(420)
+    expect(resolve(floor, 22, 900)).toBe(420)
+    expect(CHAT_CSS, 'no 72 px left in the column\'s block').not.toMatch(/\.msg-(?:right|split > \.split-handle) \{[^}]*100d?vh - 72px/)
+  })
+})

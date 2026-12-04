@@ -368,8 +368,9 @@ describe('7.0.2 A2: no dead workspace padding on the COS chat route', () => {
   })
 })
 describe('7.0.2 A4: the unfolded chat fits the screen and docks above the keyboard', () => {
-  it('.msg-right never asks for more than the screen: min(420px, 100dvh - 72px)', () => {
-    expect(CHAT_CSS).toContain('min-height: min(420px, calc(100dvh - 72px - var(--safe-top, 0px)))')
+  it('.msg-right never asks for more than the screen: min(420px, 100dvh - where the content starts - 10px)', () => {
+    // The fourth review's --pin-top: 72 px was the bar's 62 plus 10; with the bar hidden the content starts higher.
+    expect(CHAT_CSS).toContain('min-height: min(420px, calc(100dvh - var(--pin-top, calc(62px + var(--safe-top, 0px))) - 10px))')
   })
   it('kb-chat: the two-column chat column is the visible box; the one-column composer sticks above the keyboard', () => {
     expect(CHAT_CSS).toContain('html.kb-chat .msg-right { top: calc(var(--vv-top, 0px) + 8px); height: calc(var(--vv-h, 100dvh) - 16px); min-height: 0; }')
