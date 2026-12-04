@@ -57,6 +57,9 @@
   /* Anand slide 22, Miles on the Dec 2 call ("continue to use the brown or the amber type of colour"): an on switch is
      the rust brown accent the app already uses, as the Mac app's brown #9c4e28, not green. One line to change. */
   --switch-on: var(--accent);
+  /* The on switch's knob. White on the light theme's dark accent; the dark theme's accent is light, so there it is the
+     dark ink drawn on every accent fill (--on-accent, as .btn.primary and the picked calendar day). */
+  --switch-knob: #fff;
 
   --gutter: 16px;
   --radius-lg: 18px;
@@ -92,6 +95,7 @@
   --qopen: #2a2119;
   --accent: #d9b06a;
   --on-accent: #17120e;
+  --switch-knob: var(--on-accent);
   --btn-border: #7a6650;
   --btn-bg: #221b15;
   --run-bg: #2f241b;
@@ -499,7 +503,7 @@ button.keyboard-dismiss {
 .switch { position: relative; width: 50px; height: 30px; border-radius: 15px; background: var(--row-border); border: 1px solid var(--panel-border); flex: none; transition: background-color 160ms ease; grid-row: 1 / span 2; grid-column: 2; }
 .switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); transition: transform 160ms ease; }
 .switch[aria-checked='true'] { background: var(--switch-on); border-color: var(--switch-on); }
-.switch[aria-checked='true']::after { transform: translateX(20px); }
+.switch[aria-checked='true']::after { transform: translateX(20px); background: var(--switch-knob); }
 
 /* Speakers */
 .speaker-row audio { width: 100%; height: 40px; margin-top: 8px; grid-column: 1 / -1; }
