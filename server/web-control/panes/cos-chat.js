@@ -394,7 +394,8 @@
     return '<form class="cc-composer cmp-shell" data-cos-form="' + esc(k.name) + '" autocomplete="off">' +
       '<div class="cc-chips hidden" data-cos-chips></div>' +
       '<textarea class="field cc-input cmp-field" id="' + esc(k.inputId) + '" rows="1" maxlength="2000" placeholder="' + esc(o.placeholder) + '" aria-label="' + esc(o.label) + '"' +
-        (o.hints ? ' data-hints="' + esc([o.placeholder].concat(o.hints).join('|')) + '"' : '') + '></textarea>' +
+        (o.hints ? ' data-hints="' + esc([o.placeholder].concat(o.hints).join('|')) + '"' : '') +
+        (o.dropHints ? ' data-hints-drop="' + esc(o.dropHints.join('|')) + '"' : '') + '></textarea>' +
       // Anand slide 5: only the clip (its menu holds the camera, slide 3) and the one round send stay in the box. Ask |
       // Drop and Model and Effort are the line under it (lineHtml), so the words keep the row; no tune icon and no sheet.
       // There is no mic: iOS's own keyboard dictation is the one Miles uses (Dec 2 call), and a page cannot start it.
@@ -428,6 +429,7 @@
     C.sendAs = as === 'drop' ? 'drop' : 'ask';
     document.querySelectorAll('[data-cos="send-as"]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-as') === C.sendAs)); });
     paintButtons(CHAT);
+    fitHint();
   }
   // The round button and Return: the chat sends as the line says; every other box asks (a reply has no Drop).
   function sendNow(k) { return k === CHAT && sendAsDrop() ? doDrop() : doAsk(k); }
@@ -449,13 +451,17 @@
   // The forms step down, whole, short, shortest (at his 0.85 Safari zoom the field's words are 18.8 px, and the short form
   // needs 191 px of 172): the first that fits is the one shown, measured, never cut. Then an empty box takes its height
   // again, so a box measured for a two-line hint (56 px) is back to one line (44 px), centred with the clip and send.
+  // With Drop chosen the hint is what a drop is (QA review 3: "A drop never sends anything to anyone" was only a tooltip,
+  // which touch never shows), from the same step-down, so it never adds a row under the box.
   function fitHint() {
     var f = inputOf(CHAT); if (!f || !f.getAttribute) return;
-    var forms = String(f.getAttribute('data-hints') || '').split('|').filter(Boolean);
+    var forms = String(f.getAttribute(sendAsDrop() && f.getAttribute('data-hints-drop') ? 'data-hints-drop' : 'data-hints') || '').split('|').filter(Boolean);
     if (forms.length < 2) return;
-    var ph = forms[forms.length - 1];
+    var ph = forms[forms.length - 1], cur = f.getAttribute('placeholder');
     for (var i = 0; i < forms.length; i++) {
-      var fits = hintFits(f, forms[i]); if (fits === null) return;
+      var fits = hintFits(f, forms[i]);
+      // Not measurable (a hidden pane): keep the hint if it is this mode's, else this mode's first.
+      if (fits === null) { ph = forms.indexOf(cur) >= 0 ? cur : forms[0]; break; }
       if (fits) { ph = forms[i]; break; }
     }
     if (f.getAttribute('placeholder') === ph) return;
@@ -487,7 +493,10 @@
       '<div class="cc-feed' + (historyOn() ? ' cc-history' : '') + '" data-cos-feed aria-live="polite"></div>' +
       '<div class="cc-reply-dock"><div class="cc-latest-row"><button type="button" class="link-btn cc-latest" data-cos="latest">Jump to latest</button></div>' +
       // Slide 5: with the clip and send alone in the row the whole hint fits on one line (201 px of 230 at 382 px).
-      composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Ask COS or drop a thought' : 'Ask COS', hints: drop ? ['Ask or drop a thought', 'Ask or drop'] : null, label: 'Message to COS' }) + '</div>' +
+      composerHtml(CHAT, { drop: drop, placeholder: drop ? 'Ask COS or drop a thought' : 'Ask COS', hints: drop ? ['Ask or drop a thought', 'Ask or drop'] : null,
+        // QA review 3: what a drop is, said where touch can see it, while Drop is chosen (fitHint picks the form).
+        dropHints: drop ? ['Drop a thought. It is not sent to anyone.', 'Drop a thought. Not sent to anyone.', 'Drop it. Not sent to anyone.', 'Not sent to anyone'] : null,
+        label: 'Message to COS' }) + '</div>' +
       '</section>';
   }
   function mount(host, visible) {
@@ -1657,7 +1666,7 @@
   // clip at every width. The clip is a button; a tap opens a small menu right above it (clipToggle, below) with the three
   // ways in. Each item is a label over its own file input, which keeps the caller's attribute, so every composer's change,
   // disable and full paths read all three as they read the clip and the camera before.
-  var PHOTO_ACCEPT = 'image/*,.heic,.heif,video/mp4,.mp4,video/quicktime,.mov';
+  var PHOTO_ACCEPT = 'image/*,.heic,.heif,video/mp4,.mp4,video/quicktime,.mov', CLIP_SEQ = 0;
   function clipItem(icon, words, attrs, fileAttr) {
     return '<label class="cc-clip-item"><svg class="icon" aria-hidden="true"><use href="#i-' + icon + '"/></svg><span>' + esc(words) + '</span>' +
       '<input type="file" class="cc-file" ' + attrs + ' ' + fileAttr + ' aria-label="' + esc(words) + '"></label>';
@@ -1665,9 +1674,10 @@
   function clipHtml(fileAttr, opts) {
     var any = !!(opts && opts.any);
     var label = any ? 'Attach photos or files, up to 5, ' + mb(opts.any) + ' each' : (opts && opts.label) || 'Attach photos or files';
-    return '<span class="cc-clip"><button type="button" class="cx-btn cc-attach" data-clip-open aria-expanded="false" title="' + esc(label) + '">' +
+    var id = 'cc-clip-menu-' + (++CLIP_SEQ);   // QA review 3: the clip names the menu it opens
+    return '<span class="cc-clip"><button type="button" class="cx-btn cc-attach" data-clip-open aria-haspopup="true" aria-controls="' + id + '" aria-expanded="false" title="' + esc(label) + '">' +
       '<svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg><span class="sr-only">' + esc(label) + '</span></button>' +
-      '<span class="cc-clip-menu" data-clip-menu role="group" aria-label="' + esc(label) + '" hidden>' +
+      '<span class="cc-clip-menu" id="' + id + '" data-clip-menu role="group" aria-label="' + esc(label) + '" hidden>' +
         // 6.99.27: Take a photo only where `capture` opens a camera (a phone or tablet): a desktop browser ignores it and
         // would open a second file picker under that name.
         (cameraOn() ? clipItem('camera', 'Take a photo', 'accept="image/*" capture="environment"', fileAttr) : '') +
@@ -1718,7 +1728,8 @@
       if (clipToggle(btn) && e.detail === 0) { var first = CLIP.open.menu.querySelector('input:not([disabled])'); if (first) first.focus(); }
       return;
     }
-    if (CLIP.open && t && t.closest && t.closest('[data-clip-menu]') === CLIP.open.menu) setTimeout(function () { clipClose(false); }, 0);
+    // After a choice (or the picker cancelled), focus is back on the clip, never on an input in a hidden menu.
+    if (CLIP.open && t && t.closest && t.closest('[data-clip-menu]') === CLIP.open.menu) setTimeout(function () { clipClose(true); }, 0);
   }, true);
   document.addEventListener('pointerdown', function (e) {
     var o = CLIP.open, t = e.target; if (!o) return;

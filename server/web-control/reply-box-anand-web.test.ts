@@ -127,8 +127,11 @@ describe('slide 3: the camera lives inside the clip, at every width', () => {
     const { kit } = loadChat(true)
     const html = kit.clipHtml('data-x-file')
     expect(html.match(/data-clip-open/g) || [], 'one clip button').toHaveLength(1)
-    expect(html).toContain('<button type="button" class="cx-btn cc-attach" data-clip-open aria-expanded="false"')
-    expect(html, 'the menu starts closed').toContain('class="cc-clip-menu" data-clip-menu role="group" aria-label="Attach photos or files" hidden>')
+    // QA review 3: the clip says it opens a menu, and which one.
+    const open = /<button type="button" class="cx-btn cc-attach" data-clip-open aria-haspopup="true" aria-controls="(cc-clip-menu-\d+)" aria-expanded="false"/.exec(html)
+    expect(open, 'the clip button').not.toBeNull()
+    expect(html, 'the menu starts closed, under the id the clip names').toContain('class="cc-clip-menu" id="' + open![1] + '" data-clip-menu role="group" aria-label="Attach photos or files" hidden>')
+    expect(kit.clipHtml('data-x-file'), 'each clip its own menu id').not.toContain('aria-controls="' + open![1] + '"')
     const items = [...html.matchAll(/<label class="cc-clip-item">.*?<span>([^<]+)<\/span><input ([^>]*)><\/label>/g)].map(m => [m[1], m[2]])
     expect(items.map(i => i[0])).toEqual(['Take a photo', 'Choose a photo', 'Choose a file'])
     expect(items[0]![1]).toBe('type="file" class="cc-file" accept="image/*" capture="environment" data-x-file aria-label="Take a photo"')
@@ -185,6 +188,7 @@ describe('slide 3: the camera lives inside the clip, at every width', () => {
     fire('click', { target: d.inputs[1], detail: 1 })
     await new Promise(r => setTimeout(r, 0))
     expect(d.menu.hidden, 'the choice opened the browser picker; the menu goes').toBe(true)
+    expect(d.focused(), 'QA review 3: focus back on the clip, not on an input in a hidden menu').toBe('clip')
     fire('click', { target: d.btn, detail: 1 })
     fire('pointerdown', { target: d.outside })
     expect(d.menu.hidden).toBe(true)
@@ -335,7 +339,7 @@ describe('slide 5: only the clip and send stay in the box; Ask | Drop and the mo
       const { form, row } = chatParts(chat._chatSkeleton())
       const menu = row.slice(row.indexOf('<span class="cc-clip-menu"'), row.indexOf('</span></span>') + 14)
       const controls = [...row.replace(menu, '').matchAll(/<(?:button|label)\b[^>]*>/g)].map(m => m[0])
-      expect(controls).toEqual(['<button type="button" class="cx-btn cc-attach" data-clip-open aria-expanded="false" title="Attach photos, videos or files">',
+      expect(controls.map(c => c.replace(/ aria-controls="cc-clip-menu-\d+"/, ''))).toEqual(['<button type="button" class="cx-btn cc-attach" data-clip-open aria-haspopup="true" aria-expanded="false" title="Attach photos, videos or files">',
         '<button type="button" class="cx-btn primary cc-ask cmp-go" data-cos="ask">'])
       expect(form, 'no tune icon, no Model or Effort, no mic in the box').not.toMatch(/cmp-i-tune|data-cos="menus"|data-cos-model|data-cos-effort|mic/i)
     })
@@ -449,7 +453,8 @@ describe('the lead\'s 382 px check: the hint shows whole and the line under the 
   const style = { paddingLeft: '8px', paddingRight: '8px', fontStyle: 'normal', fontWeight: '400', fontSize: '16px', fontFamily: "'DM Sans', sans-serif" }
   it('the box carries its hint\'s forms, whole to shortest: "Ask COS or drop a thought", "Ask or drop a thought", "Ask or drop"', () => {
     const { chat } = loadChat(true)
-    expect(chat._chatSkeleton()).toContain('placeholder="Ask COS or drop a thought" aria-label="Message to COS" data-hints="Ask COS or drop a thought|Ask or drop a thought|Ask or drop">')
+    expect(chat._chatSkeleton()).toContain('placeholder="Ask COS or drop a thought" aria-label="Message to COS" data-hints="Ask COS or drop a thought|Ask or drop a thought|Ask or drop"' +
+      ' data-hints-drop="Drop a thought. It is not sent to anyone.|Drop a thought. Not sent to anyone.|Drop it. Not sent to anyone.|Not sent to anyone">')
     expect(loadChat(true, { dropIt: false }).chat._chatSkeleton(), 'Ask only: one short hint, nothing to swap').not.toContain('data-hints')
   })
   for (const [name, width] of SIZES) {
@@ -674,5 +679,39 @@ describe('QA review 2: the clip is a button, so its press ring, focus ring and o
     expect(SX).not.toContain('label.cc-attach')
     expect(APP).not.toContain("closest('label.cc-attach')")
     expect(APP).toContain("surface = el.closest && el.closest('.cc-attach') || el;")
+  })
+})
+
+describe('QA review 3: the Drop explanation is where touch can see it', () => {
+  const canvas = { font: '', measureText: (t: string) => ({ width: textWidth(t, Number(/(\d+(?:\.\d+)?)px/.exec(canvas.font)![1])) }) }
+  const style = { paddingLeft: '8px', paddingRight: '8px', fontStyle: 'normal', fontWeight: '400', fontSize: '16px', fontFamily: "'DM Sans', sans-serif" }
+  const ASK = 'Ask COS or drop a thought|Ask or drop a thought|Ask or drop'
+  const DROP = 'Drop a thought. It is not sent to anyone.|Drop a thought. Not sent to anyone.|Drop it. Not sent to anyone.|Not sent to anyone'
+  const field = (width: number) => {
+    const attrs: Record<string, string> = { placeholder: 'Ask COS or drop a thought', 'data-hints': ASK, 'data-hints-drop': DROP }
+    return { clientWidth: width, value: '', focus() {}, getAttribute: (k: string) => attrs[k] ?? null, setAttribute: (k: string, v: string) => { attrs[k] = v }, attrs }
+  }
+  for (const [name, width, drop] of [['382 with the rail', 196, 'Not sent to anyone'], ['382 without the rail', 246, 'Drop it. Not sent to anyone.'], ['449', 313, 'Drop a thought. Not sent to anyone.'], ['a desk', 508, 'Drop a thought. It is not sent to anyone.']] as Array<[string, number, string]>) {
+    it('with Drop chosen the field says it is not sent, in the longest form that fits (' + name + ', field ' + width + ' px); Ask brings the ask hint back', () => {
+      const a = loadChat(true, { style, canvas })
+      const f = field(width)
+      a.inputs['cos-input'] = f
+      a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+      expect(f.attrs.placeholder).toBe(drop)
+      expect(textWidth(drop, 16) + 2, 'measured, never cut').toBeLessThanOrEqual(width - 16)
+      a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'ask' }))
+      expect(f.attrs.placeholder.split(' ')[0]).toBe('Ask')
+    })
+  }
+  it('not measurable (a hidden pane), the mode still changes the hint, to its first form; the line under the box gains nothing', () => {
+    const a = loadChat(true)
+    const f = field(0)
+    a.inputs['cos-input'] = f
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'drop' }))
+    expect(f.attrs.placeholder).toBe('Drop a thought. It is not sent to anyone.')
+    a.chat.onClick(tapOn({ 'data-cos': 'send-as', 'data-as': 'ask' }))
+    expect(f.attrs.placeholder).toBe('Ask COS or drop a thought')
+    const { line } = chatParts(loadChat(true).chat._chatSkeleton())
+    expect(line, 'no extra row: the line holds the switch and the pickers only').not.toContain('not sent')
   })
 })
