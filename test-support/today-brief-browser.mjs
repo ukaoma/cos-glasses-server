@@ -66,7 +66,7 @@ async function run(browser, name, width, height, touch) {
     if (touch && width < 600) {
       // Exercise the narrow-touch refresh through the page gesture, with the draft still in place.
       const title = page.locator('#pane-today h1');
-      await title.evaluate(el => {
+      const pull = () => title.evaluate(el => {
         for (let ancestor = el; ancestor; ancestor = ancestor.parentElement) ancestor.scrollTop = 0;
         const start = el.getBoundingClientRect();
         const finger = delta => ({identifier: 1, clientX: start.x + 10, clientY: start.y + 10 + delta, target: el});
@@ -77,6 +77,14 @@ async function run(browser, name, width, height, touch) {
           el.dispatchEvent(event);
         }
       });
+      // A pull while editing is ignored. Dismissing the keyboard restores the gesture.
+      await draft.focus();
+      const readsWhileEditing = briefReads;
+      await pull();
+      await expect(story.locator('li')).toHaveCount(3);
+      assert.equal(briefReads, readsWhileEditing);
+      await draft.blur();
+      await pull();
     } else {
       await page.locator('#today-refresh').click();
     }
