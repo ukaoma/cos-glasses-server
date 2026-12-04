@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const CSS = readFileSync(join(HERE, 'control.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-const SEL = '#pane-settings .cx-hero, #pane-dictation .cx-hero'
+// Anand slide 12 adds Threads and the Meetings list, the other pages --page-max caps when it is set.
+const SEL = '#pane-settings .cx-hero, #pane-dictation .cx-hero, #pane-threads .cx-hero, #pane-meetings .cx-hero'
 
 function band(): string {
   const i = CSS.indexOf(SEL + ' {')

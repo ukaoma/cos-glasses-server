@@ -483,9 +483,10 @@ describe('6.99.30: tap targets, dvh, the rail, [hidden], long lines', () => {
     const lim = rules(CSS['panes/cos-chat.css']!).find(r => r.sel === '.cc-chips .att-limit')!.decls
     for (const d of ['min-width: 0', 'max-width: 100%', 'white-space: normal', 'overflow-wrap: anywhere']) expect(lim, d).toContain(d)
   })
-  it('Settings and Dictation stop at 720 px; prose lines at 68 characters; the folded reader composer gives the words a row', () => {
+  it('Settings and Dictation take --page-max (Anand slide 12: none, full width; was 720 px); prose lines at 68 characters; the folded reader composer gives the words a row', () => {
     const c = rules(CSS['control.css']!)
-    expect(c.find(r => r.sel === '#pane-settings, #pane-dictation')!.decls.trim()).toBe('max-width: 720px;')
+    // Anand slide 12 (Dec 2 call, "it should take up everything"): the 720 px is the one switch app.css --page-max, none.
+    expect(c.find(r => r.sel === '#pane-settings, #pane-dictation, #pane-threads, #pane-meetings:not(:has(.split-side)), #sessions-usage')!.decls.trim()).toBe('max-width: var(--page-max);')
     expect(c.find(r => r.sel === '.cx-set-desc, .cx-set-blurb, .wk-fine')!.decls.trim()).toBe('max-width: 68ch;')
     const narrow = rules(CSS['panes/cos-chat.css']!).filter(r => /max-width: 429px/.test(r.media))
     expect(narrow.find(r => r.sel === '.att-composer > textarea')!.decls.trim()).toBe('flex: 1 1 100%;')

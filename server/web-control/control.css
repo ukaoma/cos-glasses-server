@@ -422,17 +422,20 @@ html, body { overscroll-behavior-y: none; }
 .intake-n { font: 600 12px/1.6 var(--mono); color: var(--sub); }
 .intake-foot { margin: 6px 0 0; font-size: 12.5px; color: var(--tertiary); }
 
-/* 6.99.30 (design QA, the unfolded Duo at 1430 px): Settings and Dictation are forms and short reads, not boards, so
-   their content stops at 720 px instead of running lines to 137 characters; prose lines stop at about 68 characters. */
-#pane-settings, #pane-dictation { max-width: 720px; }
+/* Anand slide 12 (app.css --page-max): Settings and Dictation (720 px since 6.99.30), Threads, the Meetings list and
+   Sessions' Usage and COS cost are the one-column pages; they run the full width unless --page-max is set. A meeting
+   with its Ask panel beside it is two panes and never takes the cap. Prose lines still stop at about 68 characters. */
+#pane-settings, #pane-dictation, #pane-threads, #pane-meetings:not(:has(.split-side)), #sessions-usage { max-width: var(--page-max); }
 .cx-set-desc, .cx-set-blurb, .wk-fine { max-width: 68ch; }
 /* Anand slide 14 (open Duo): their tinted header and its hairline ended with the 720 px column (842 px of a page that runs
    to 936 at 951 wide). They now run on to the page's right edge. Painted as a border-image outset, which is ink overflow:
    it never widens or scrolls the page, and the header's box, padding and content stay where they were (Refresh stays
    over the cards' right edge). No fill, so the header's own background still paints its own box; the 1 px bottom slice
-   is its hairline, along the header and on into the outset. The two colours are .cx-hero's own; keep them in step. */
+   is its hairline, along the header and on into the outset. The two colours are .cx-hero's own; keep them in step.
+   Slide 12: the same for Threads and the Meetings list, so with --page-max set every capped page keeps its band; at the
+   decided full width the outset lies past the page's edge and is never seen. */
 @media (min-width: 600px) {
-  #pane-settings .cx-hero, #pane-dictation .cx-hero {
+  #pane-settings .cx-hero, #pane-dictation .cx-hero, #pane-threads .cx-hero, #pane-meetings .cx-hero {
     border-image: linear-gradient(to top, var(--hairline) 1px, color-mix(in srgb, var(--tint) 4.5%, transparent) 1px) 0 1 1 0 / 0 100vw 1px 0 / 0 100vw 0 0;
   }
 }

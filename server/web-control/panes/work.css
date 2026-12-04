@@ -2,7 +2,6 @@
    cards on the panel with a 7pt radius, a gold rule for the chosen text switch, amber for a card asking for you,
    green for one running. Below 600px the stages stack, one under another, with no sideways page scroll. */
 
-#pane-work { max-width: 1400px; }
 .wk { --danger: var(--rec, #c8452f); }
 .wk [data-tone='green'] { --tone: var(--green); }
 .wk [data-tone='amber'] { --tone: var(--amber); }

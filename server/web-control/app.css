@@ -221,7 +221,12 @@ select.field {
 .workspace {
   padding: 4px calc(var(--gutter) + var(--safe-right)) calc(var(--safe-bottom) + 96px) calc(var(--gutter) + var(--safe-left));
 }
-.pane { max-width: 880px; }
+/* Anand slide 12, as Miles decided on the Dec 2 call ("it should take up everything"; his 11-10 rule, no max-width cap
+   leaving unused space): every pane uses the main area's full width, on the header's own left and right edges. One
+   switch, --page-max: none is the decided rule. 720px tries the deck's drawing: the one-column pages (control.css:
+   Settings, Dictation, Threads, the Meetings list, Sessions' Usage and COS cost) stop there on the header's left edge,
+   their tinted headers still run to the right edge, and the two-pane and grid pages never take it. */
+:root { --page-max: none; }
 /* 7.0.2 (A2, the Duo audit): the COS chat route ends at its composer (panes/messages.js sets ws-chat). The 96 px above
    (and the 40 px from 600 px up) held room for a bottom bar that is gone; under the sticky composer it was blank page
    that a focused box scrolled to and the closed keyboard left on screen. Two columns from 860 px keep a small margin. */
@@ -614,8 +619,6 @@ html .toast { left: calc(50% + (var(--edge-left) - var(--edge-right)) / 2); max-
   .today-cols .run-row { grid-template-columns: 1fr; }
   .today-cols .run-who { grid-row: auto; }
   .today-cols .run-title, .today-cols .run-meta { grid-column: auto; }
-  .pane { max-width: 1100px; }
-  .pane.wide { max-width: 1240px; }
   .split { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 18px; align-items: start; }
   .split .split-list, .split.reading .split-list { display: block; position: sticky; top: calc(var(--safe-top) + 12px); max-height: calc(100dvh - var(--safe-top) - 24px); overflow: auto; border-radius: var(--radius-lg); }
   .split .reader, .split.reading .reader { display: block; }
