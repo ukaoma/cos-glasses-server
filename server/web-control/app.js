@@ -1011,7 +1011,9 @@
       { label: 'Filters', icon: 'filter', go: '#wk-filter-btn', bar: true, rail: false }] },
     meetings: { when: function (r) { return r.args.length > 0; }, acts: [
       { label: 'Ask about this meeting', icon: 'ask', field: '.mt-ask-input', bar: true }] },
-    memories: { acts: [{ label: 'Ask the graph', icon: 'ask', field: '#mm-ask-q', bar: true }] }
+    // due (navActsDue only): the route on which the action is sure to draw. Ask the graph is drawn in the Knowledge
+    // graph reader (#/memories/k, #/memories/k/graph), not on the index, so the bare index keeps no empty bar.
+    memories: { acts: [{ label: 'Ask the graph', icon: 'ask', field: '#mm-ask-q', bar: true, due: function (r) { return r.args[0] === 'k' && r.args[1] !== 'sources' && r.args[1] !== 'setup'; } }] }
   };
   function railPaneKey(r) {
     var t = Object.prototype.hasOwnProperty.call(RAIL_TABLE, r.pane) && r.pane !== 'usage' ? RAIL_TABLE[r.pane] : null;
@@ -1024,8 +1026,11 @@
   function navActsDue(r) {
     r = r || parseRoute();
     var key = railPaneKey(r), acts = key ? RAIL_TABLE[key].acts : [];
-    for (var i = 0; i < acts.length; i++) if (acts[i].bar) return true;
-    return r.pane === 'messages' && !r.args.length && typeof openChatFits === 'function' && openChatFits();
+    for (var i = 0; i < acts.length; i++) if (acts[i].bar && (!acts[i].due || acts[i].due(r))) return true;
+    // Messages' list: only beside a COS chat (round two: no chat, no Jump to latest or Full screen, no bar).
+    var chat = typeof window !== 'undefined' && window.COSWeb ? window.COSWeb.cosChat : null;
+    return r.pane === 'messages' && !r.args.length && typeof openChatFits === 'function' && openChatFits() &&
+      !!(chat && chat.known && chat.known() && chat.on && chat.on());
   }
   function railPaneButton(cls, words, key) {
     return function (a, i) {

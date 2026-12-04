@@ -121,21 +121,30 @@ describe('from 600 px the bar no longer names the page (slide 15)', () => {
   it('the bar for #/work and #/memories is decided from the route before their scripts draw, and the same after (fourth review)', () => {
     const fn = (name: string) => { const a = APP.indexOf('  function ' + name + '('); let i = APP.indexOf('{', a), d = 0; for (; i < APP.length; i++) { if (APP[i] === '{') d++; else if (APP[i] === '}' && --d === 0) break } return APP.slice(a, i + 1) }
     const TABLE = slice(APP, '  var RAIL_TABLE = {', '  function railPaneKey(')
-    const due = (r: { pane: string; args: string[] }, wide = false) => new Function('parseRoute', 'SX', 'openChatFits', TABLE + fn('railPaneKey') + fn('navActsDue') + '\nreturn navActsDue(arguments[3]);')(() => r, { view: 'sessions' }, () => wide, r)
-    const paint = (pane: string, args: string[] = [], drawn = false) => {
+    const due = (r: { pane: string; args: string[] }, wide = false, chat: unknown = null) => new Function('parseRoute', 'SX', 'openChatFits', 'window', TABLE + fn('railPaneKey') + fn('navActsDue') + '\nreturn navActsDue(arguments[4]);')(() => r, { view: 'sessions' }, () => wide, { COSWeb: { cosChat: chat } }, r)
+    const paint = (pane: string, args: string[] = [], drawn = false, wide = false, chat: unknown = null) => {
       const cls = () => { const s = new Set<string>(); return { set: s, toggle: (c: string, on?: boolean) => { if (on ?? !s.has(c)) s.add(c); else s.delete(c) }, contains: (c: string) => s.has(c) } }
       const bar = { classList: cls() }, body = { classList: cls() }
       const els: Record<string, unknown> = { navbar: bar, crumbs: { innerHTML: '' }, 'nav-back': {}, 'section-name': null }
       // "drawn": the pane's script has run and its buttons are in the bar; the decision must not depend on it.
-      const W = { crumb: () => '', trailNow: () => ({ steps: [], here: pane }), titles: {}, navActsDue: (r: any) => due(r), drawn }
+      const W = { crumb: () => '', trailNow: () => ({ steps: [], here: pane }), titles: {}, navActsDue: (r: any) => due(r, wide, chat), drawn }
       new Function('$', 'W', 'esc', 'document', 'railHidden', slice(SHELL, '  function paintNavbar(r) {', '\n  }\n') + '\n  }\npaintNavbar(arguments[5]);')(
         (id: string) => els[id] ?? null, W, (s: string) => s, { body }, () => false, { pane, args })
       return bar.classList.set.has('nav-name-only')
     }
-    for (const pane of ['work', 'memories']) expect([paint(pane, [], false), paint(pane, [], true)], pane).toEqual([false, false])
+    expect([paint('work', [], false), paint('work', [], true)]).toEqual([false, false])
+    // Round two: Ask the graph is drawn only in the Knowledge graph reader, so the bare index has no bar (name-only), before
+    // and after its script; the graph reader has it from the first paint; Sources and Set up do not.
+    expect([paint('memories', [], false), paint('memories', [], true)]).toEqual([true, true])
+    for (const args of [['k'], ['k', 'graph']]) expect(paint('memories', args), args.join('/')).toBe(false)
+    for (const args of [['k', 'sources'], ['k', 'setup']]) expect(due({ pane: 'memories', args }), args.join('/')).toBe(false)
     for (const pane of ['meetings', 'threads', 'settings', 'sessions']) expect(paint(pane), pane).toBe(true)
-    expect(due({ pane: 'messages', args: [] }, true)).toBe(true)    // a wide touch screen: the list beside its chat
-    expect(due({ pane: 'messages', args: [] }, false)).toBe(false)
+    const chatOn = { known: () => true, on: () => true }, chatOff = { known: () => true, on: () => false }
+    expect(due({ pane: 'messages', args: [] }, true, chatOn)).toBe(true)    // a wide touch screen: the list beside its chat
+    expect(due({ pane: 'messages', args: [] }, true, chatOff)).toBe(false)  // no COS chat: nothing for the bar
+    expect(due({ pane: 'messages', args: [] }, true, null)).toBe(false)
+    expect(paint('messages', [], false, true, chatOff)).toBe(true)
+    expect(due({ pane: 'messages', args: [] }, false, chatOn)).toBe(false)
     expect(due({ pane: 'messages', args: ['cos'] })).toBe(true)
     expect(APP).toContain('  window.COSWeb.navActsDue = navActsDue;')
   })
