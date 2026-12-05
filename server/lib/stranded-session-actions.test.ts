@@ -272,8 +272,9 @@ describe('boot recovery keeps a Mac capture open', () => {
   })
   it('is the condition the route uses at boot', () => {
     // Structural: importing routes/transcribe-stream.ts runs boot recovery against the real data home.
+    // 7.0.123: the fourth argument says the capture holds no audio (empty-mac-capture-boot.test.ts drives it for real).
     const route = readFileSync(new URL('../routes/transcribe-stream.ts', import.meta.url).pathname, 'utf8')
-    expect(route.match(/restoresAtBoot\(data\.sessionId, Date\.now\(\) - lastActivityAt, LOCAL_FIRST_MEETING_IDLE_RETENTION_MS\)/g)).toHaveLength(1)
+    expect(route.match(/restoresAtBoot\(data\.sessionId, Date\.now\(\) - lastActivityAt, LOCAL_FIRST_MEETING_IDLE_RETENTION_MS, emptyMacCapture\)/g)).toHaveLength(1)
     expect(route).not.toMatch(/if \(Date\.now\(\) - lastActivityAt < LOCAL_FIRST_MEETING_IDLE_RETENTION_MS\)/)
   })
 })
