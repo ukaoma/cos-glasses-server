@@ -25,6 +25,7 @@
 import {
   copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, rmSync, statSync,
 } from 'node:fs'
+import { readdir, rm, stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { dataPath } from './data-dir.js'
 
@@ -119,7 +120,7 @@ export function archiveSessionAudio(sessionId: string, sourceDir: string): Archi
 }
 
 /** Bytes and age for one archived session. */
-function sessionSize(dir: string): {
+interface SessionSize {
   bytes: number
   mtimeMs: number
   files: number
@@ -127,38 +128,66 @@ function sessionSize(dir: string): {
   otherEntries: number
   statFailures: number
   readable: boolean
-} {
-  let bytes = 0, mtimeMs = 0, files = 0, derivedFiles = 0
-  let otherEntries = 0, statFailures = 0, readable = false
+}
+interface SessionEntry extends SessionSize { name: string }
+
+function emptySize(): SessionSize {
+  return { bytes: 0, mtimeMs: 0, files: 0, derivedFiles: 0, otherEntries: 0, statFailures: 0, readable: false }
+}
+
+/** Fold one stat result into a session's size. Shared by the sync and async walks. */
+function addEntry(out: SessionSize, name: string, st: { size: number; mtimeMs: number } | null): void {
+  if (!isChunkWav(name) && !isDerivedPlaybackWav(name)) {
+    out.otherEntries++
+    return
+  }
+  if (!st) { out.statFailures++; return }
+  out.bytes += st.size
+  // A replay created six days after capture must not buy the raw evidence
+  // another seven days. Only immutable raw chunks determine session age.
+  if (isChunkWav(name)) {
+    out.files++
+    out.mtimeMs = Math.max(out.mtimeMs, st.mtimeMs)
+  } else {
+    out.derivedFiles++
+  }
+}
+
+function sessionSize(dir: string): SessionSize {
+  const out = emptySize()
   try {
     const names = readdirSync(dir)
-    readable = true
+    out.readable = true
     for (const name of names) {
-      if (!isChunkWav(name) && !isDerivedPlaybackWav(name)) {
-        otherEntries++
-        continue
+      let st: { size: number; mtimeMs: number } | null = null
+      if (isChunkWav(name) || isDerivedPlaybackWav(name)) {
+        try { st = statSync(join(dir, name)) } catch { st = null }
       }
-      try {
-        const st = statSync(join(dir, name))
-        bytes += st.size
-        // A replay created six days after capture must not buy the raw evidence
-        // another seven days. Only immutable raw chunks determine session age.
-        if (isChunkWav(name)) {
-          files++
-          mtimeMs = Math.max(mtimeMs, st.mtimeMs)
-        } else {
-          derivedFiles++
-        }
-      } catch { statFailures++ }
+      addEntry(out, name, st)
     }
   } catch { /* unreadable dir reports zero */ }
-  return { bytes, mtimeMs, files, derivedFiles, otherEntries, statFailures, readable }
+  return out
 }
 
 export interface SweepResult {
   removed: string[]
   retained: string[]
   bytesFreed: number
+}
+
+/** The sweep's decision for one session: 'remove' (expired or cache-only) or 'retain'. */
+function sweepDecision(e: SessionEntry, nowMs: number, ttlMs: number): 'remove' | 'retain' {
+  // Delete only a provably cache-only directory. Any unknown entry or failed
+  // stat may be retained evidence, so ambiguity fails closed to preservation.
+  if (e.readable && e.files === 0 && e.derivedFiles > 0 && e.otherEntries === 0 && e.statFailures === 0) return 'remove'
+  if (e.mtimeMs <= 0) return 'retain'
+  return nowMs - e.mtimeMs > ttlMs ? 'remove' : 'retain'
+}
+
+/** Oldest first. A session with an unreadable mtime sorts LAST so it is evicted
+ * only as a final resort, matching the sweeper's bias toward keeping evidence. */
+function evictionOrder(entries: SessionEntry[]): SessionEntry[] {
+  return [...entries].sort((a, b) => (a.mtimeMs || Number.MAX_SAFE_INTEGER) - (b.mtimeMs || Number.MAX_SAFE_INTEGER))
 }
 
 /**
@@ -175,17 +204,9 @@ export function sweepMeetingAudio(nowMs: number, ttlMs = meetingAudioTtlMs()): S
   try { names = readdirSync(root) } catch { return out }
   for (const name of names) {
     const dir = join(root, name)
-    const { bytes, mtimeMs, files, derivedFiles, otherEntries, statFailures, readable } = sessionSize(dir)
-    // Delete only a provably cache-only directory. Any unknown entry or failed
-    // stat may be retained evidence, so ambiguity fails closed to preservation.
-    if (readable && files === 0 && derivedFiles > 0 && otherEntries === 0 && statFailures === 0) {
-      try { rmSync(dir, { recursive: true, force: true }); out.removed.push(name); out.bytesFreed += bytes }
-      catch { out.retained.push(name) }
-      continue
-    }
-    if (mtimeMs <= 0) { out.retained.push(name); continue }
-    if (nowMs - mtimeMs > ttlMs) {
-      try { rmSync(dir, { recursive: true, force: true }); out.removed.push(name); out.bytesFreed += bytes }
+    const entry = { name, ...sessionSize(dir) }
+    if (sweepDecision(entry, nowMs, ttlMs) === 'remove') {
+      try { rmSync(dir, { recursive: true, force: true }); out.removed.push(name); out.bytesFreed += entry.bytes }
       catch { out.retained.push(name) }
     } else {
       out.retained.push(name)
@@ -223,13 +244,120 @@ export function enforceMeetingAudioCap(maxBytes = meetingAudioMaxBytes()): CapRe
   out.bytesAfter = out.bytesBefore
   if (out.bytesAfter <= maxBytes) return out
 
-  // Oldest first. A session with an unreadable mtime sorts LAST so it is evicted
-  // only as a final resort, matching the sweeper's bias toward keeping evidence.
-  entries.sort((a, b) => (a.mtimeMs || Number.MAX_SAFE_INTEGER) - (b.mtimeMs || Number.MAX_SAFE_INTEGER))
-  for (const e of entries) {
+  for (const e of evictionOrder(entries)) {
     if (out.bytesAfter <= maxBytes) break
     try {
       rmSync(join(root, e.name), { recursive: true, force: true })
+      out.evicted.push(e.name)
+      out.bytesAfter -= e.bytes
+    } catch { /* leave it counted; the next pass will try again */ }
+  }
+  return out
+}
+
+// ── The same walks off the event loop (2026-12-05) ─────────────────────────────
+//
+// WHY. The sync walks above stat every retained chunk. With 68 sessions and 25,161
+// entries (Miles's Mac, 2026-12-05) one walk blocked the event loop 1.6 to 2.0 s, and
+// the retention pass does two of them: 2.7 to 5.4 s, measured on an APFS clone of the
+// real folder. The cleanup tick ran it every 60 s and /api/health ran the stats walk
+// every 30 s, which is most of the "[event-loop] stalled" lines (451 in 11 h on
+// 7.0.122) and the phone's "Server updates: Reconnecting" during them.
+//
+// HOW. fs/promises stats run on libuv's pool, a few at a time, so the loop keeps
+// serving. A session folder's sizes are remembered by the folder's inode and mtime:
+// archiving links or copies chunks in, and a derived playback copy is renamed in
+// (adaptive-playback-audio.ts), so any change to what a folder holds changes its
+// mtime. A folder touched in the last SETTLE_MS is walked every time, so a copy still
+// being written is never remembered at a partial size. The decisions (sweepDecision,
+// evictionOrder, statsFrom) are the same functions the sync walks use.
+
+const SETTLE_MS = 2 * 60_000
+const WALK_CONCURRENCY = 8
+const sizeMemo = new Map<string, { key: string; size: SessionSize }>()
+
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length)
+  let next = 0
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++
+      out[i] = await fn(items[i]!)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return out
+}
+
+async function sessionSizeAsync(dir: string): Promise<SessionSize> {
+  const out = emptySize()
+  let names: string[]
+  try { names = await readdir(dir) } catch { return out }
+  out.readable = true
+  const stats = await mapLimit(names, WALK_CONCURRENCY, async name => {
+    if (!isChunkWav(name) && !isDerivedPlaybackWav(name)) return null
+    try { return await stat(join(dir, name)) } catch { return null }
+  })
+  names.forEach((name, i) => addEntry(out, name, stats[i] ?? null))
+  return out
+}
+
+/** Every session folder under `root` with its size, in readdir order. Null when the root cannot be listed. */
+async function scanSessionsAsync(root: string, nowMs = Date.now()): Promise<SessionEntry[] | null> {
+  let names: string[]
+  try { names = await readdir(root) } catch { return null }
+  const seen = new Set(names)
+  for (const key of sizeMemo.keys()) if (!seen.has(key)) sizeMemo.delete(key)
+  return mapLimit(names, WALK_CONCURRENCY, async name => {
+    const dir = join(root, name)
+    let key: string | null = null
+    try {
+      const st = await stat(dir)
+      if (st.isDirectory() && nowMs - st.mtimeMs > SETTLE_MS) key = `${st.ino}:${st.mtimeMs}`
+    } catch { /* walked below, which reports it unreadable */ }
+    const memo = sizeMemo.get(name)
+    if (key && memo?.key === key) return { name, ...memo.size }
+    const size = await sessionSizeAsync(dir)
+    if (key) sizeMemo.set(name, { key, size }); else sizeMemo.delete(name)
+    return { name, ...size }
+  })
+}
+
+/** sweepMeetingAudio, off the event loop. Same decisions, same result shape. */
+export async function sweepMeetingAudioAsync(nowMs: number, ttlMs = meetingAudioTtlMs()): Promise<SweepResult> {
+  const root = dataPath(MEETING_AUDIO_DIR)
+  const out: SweepResult = { removed: [], retained: [], bytesFreed: 0 }
+  const entries = await scanSessionsAsync(root)
+  if (!entries) return out
+  for (const entry of entries) {
+    if (sweepDecision(entry, nowMs, ttlMs) === 'remove') {
+      try {
+        await rm(join(root, entry.name), { recursive: true, force: true })
+        sizeMemo.delete(entry.name)
+        out.removed.push(entry.name)
+        out.bytesFreed += entry.bytes
+      } catch { out.retained.push(entry.name) }
+    } else {
+      out.retained.push(entry.name)
+    }
+  }
+  return out
+}
+
+/** enforceMeetingAudioCap, off the event loop. Same order, same accounting. */
+export async function enforceMeetingAudioCapAsync(maxBytes = meetingAudioMaxBytes()): Promise<CapResult> {
+  const root = dataPath(MEETING_AUDIO_DIR)
+  const out: CapResult = { evicted: [], bytesBefore: 0, bytesAfter: 0 }
+  const entries = await scanSessionsAsync(root)
+  if (!entries) return out
+  out.bytesBefore = entries.reduce((n, e) => n + e.bytes, 0)
+  out.bytesAfter = out.bytesBefore
+  if (out.bytesAfter <= maxBytes) return out
+  for (const e of evictionOrder(entries)) {
+    if (out.bytesAfter <= maxBytes) break
+    try {
+      await rm(join(root, e.name), { recursive: true, force: true })
+      sizeMemo.delete(e.name)
       out.evicted.push(e.name)
       out.bytesAfter -= e.bytes
     } catch { /* leave it counted; the next pass will try again */ }
@@ -323,11 +451,22 @@ export function listMeetingAudioChunks(sessionId: string): number[] {
  * 12 seconds — thousands of synchronous stats on the same event loop that ingests
  * live audio. The sibling chunkEmbeddingStoreStats is one stat per session for
  * the same reason. A 30s cache keeps the number useful without the cost.
+ * 2026-12-05: 25,161 files on Miles's Mac and 2.0 s per walk, so /api/health now
+ * uses meetingAudioStatsAsync below. This sync form stays for callers that need it.
  */
-let statsCache: { at: number; value: ReturnType<typeof computeMeetingAudioStats> } | null = null
+let statsCache: { at: number; value: MeetingAudioStats } | null = null
 const STATS_TTL_MS = 30_000
 
-export function meetingAudioStats(): ReturnType<typeof computeMeetingAudioStats> {
+export interface MeetingAudioStats {
+  enabled: boolean
+  sessions: number
+  bytes: number
+  maxBytes: number
+  retentionDays: number
+  oldestAgeHours: number | null
+}
+
+export function meetingAudioStats(): MeetingAudioStats {
   const now = Date.now()
   if (statsCache && now - statsCache.at < STATS_TTL_MS) return statsCache.value
   const value = computeMeetingAudioStats()
@@ -335,44 +474,83 @@ export function meetingAudioStats(): ReturnType<typeof computeMeetingAudioStats>
   return value
 }
 
+let asyncStats: { at: number; value: MeetingAudioStats } | null = null
+let asyncStatsRefresh: Promise<MeetingAudioStats> | null = null
+let statsGeneration = 0
+
+function refreshStatsAsync(): Promise<MeetingAudioStats> {
+  if (asyncStatsRefresh) return asyncStatsRefresh
+  const generation = statsGeneration
+  const run = computeMeetingAudioStatsAsync().then(value => {
+    // An invalidation during the walk means usage changed under it: do not keep it as current.
+    if (generation === statsGeneration) asyncStats = { at: Date.now(), value }
+    return value
+  }).finally(() => { if (asyncStatsRefresh === run) asyncStatsRefresh = null })
+  asyncStatsRefresh = run
+  return run
+}
+
+/**
+ * /api/health's figure, without blocking the event loop. Inside 30 s: the cached
+ * value. Older: the cached value at once, and one walk in the background. None yet,
+ * or invalidated by a sweep, eviction or new playback copy: wait for a fresh walk.
+ */
+export async function meetingAudioStatsAsync(): Promise<MeetingAudioStats> {
+  const cached = asyncStats
+  if (cached && Date.now() - cached.at < STATS_TTL_MS) return cached.value
+  const refresh = refreshStatsAsync()
+  if (cached) { refresh.catch(() => {}); return cached.value }
+  return refresh
+}
+
 /** Invalidate after a sweep or eviction so health does not report stale usage. */
 export function invalidateMeetingAudioStats(): void {
   statsCache = null
+  asyncStats = null
+  statsGeneration++
+  asyncStatsRefresh = null
+  sizeMemo.clear()
 }
 
-/** Counts for /api/health, so retention can be seen rather than assumed. */
-function computeMeetingAudioStats(): {
-  enabled: boolean
-  sessions: number
-  bytes: number
-  maxBytes: number
-  retentionDays: number
-  oldestAgeHours: number | null
-} {
-  const root = dataPath(MEETING_AUDIO_DIR)
-  const retentionDays = Math.round((meetingAudioTtlMs() / (24 * 60 * 60 * 1000)) * 10) / 10
-  const base = {
+function statsBase(): Pick<MeetingAudioStats, 'enabled' | 'maxBytes' | 'retentionDays'> {
+  return {
     enabled: meetingAudioEnabled(),
     maxBytes: meetingAudioMaxBytes(),
-    retentionDays,
+    retentionDays: Math.round((meetingAudioTtlMs() / (24 * 60 * 60 * 1000)) * 10) / 10,
   }
-  if (!existsSync(root)) return { ...base, sessions: 0, bytes: 0, oldestAgeHours: null }
+}
+
+function statsFrom(entries: SessionSize[]): MeetingAudioStats {
   let sessions = 0, bytes = 0, oldest = Number.POSITIVE_INFINITY
-  try {
-    for (const name of readdirSync(root)) {
-      const { bytes: b, mtimeMs, files } = sessionSize(join(root, name))
-      if (files === 0) continue
-      sessions++
-      bytes += b
-      if (mtimeMs > 0) oldest = Math.min(oldest, mtimeMs)
-    }
-  } catch { /* report what we have */ }
+  for (const { bytes: b, mtimeMs, files } of entries) {
+    if (files === 0) continue
+    sessions++
+    bytes += b
+    if (mtimeMs > 0) oldest = Math.min(oldest, mtimeMs)
+  }
   return {
-    ...base,
+    ...statsBase(),
     sessions,
     bytes,
     oldestAgeHours: Number.isFinite(oldest) ? Math.round(((Date.now() - oldest) / 3_600_000) * 10) / 10 : null,
   }
+}
+
+/** Counts for /api/health, so retention can be seen rather than assumed. */
+function computeMeetingAudioStats(): MeetingAudioStats {
+  const root = dataPath(MEETING_AUDIO_DIR)
+  if (!existsSync(root)) return { ...statsBase(), sessions: 0, bytes: 0, oldestAgeHours: null }
+  const entries: SessionSize[] = []
+  try {
+    for (const name of readdirSync(root)) entries.push(sessionSize(join(root, name)))
+  } catch { /* report what we have */ }
+  return statsFrom(entries)
+}
+
+async function computeMeetingAudioStatsAsync(): Promise<MeetingAudioStats> {
+  const entries = await scanSessionsAsync(dataPath(MEETING_AUDIO_DIR))
+  if (!entries) return { ...statsBase(), sessions: 0, bytes: 0, oldestAgeHours: null }
+  return statsFrom(entries)
 }
 
 /**
@@ -398,4 +576,23 @@ export function runMeetingAudioRetention(nowMs = Date.now()): {
   // Usage just changed; do not let health report the pre-sweep figure.
   if (swept.removed.length > 0 || capped.evicted.length > 0) invalidateMeetingAudioStats()
   return { swept, capped }
+}
+
+let retentionInFlight: Promise<{ swept: SweepResult; capped: CapResult }> | null = null
+
+/**
+ * runMeetingAudioRetention off the event loop, for the 60 s cleanup tick. Same order
+ * (expire, then cap). One pass at a time: a tick that finds the last pass still
+ * running shares its result instead of walking the folder a second time.
+ */
+export function runMeetingAudioRetentionAsync(nowMs = Date.now()): Promise<{ swept: SweepResult; capped: CapResult }> {
+  if (retentionInFlight) return retentionInFlight
+  const run = (async () => {
+    const swept = await sweepMeetingAudioAsync(nowMs)
+    const capped = await enforceMeetingAudioCapAsync()
+    if (swept.removed.length > 0 || capped.evicted.length > 0) invalidateMeetingAudioStats()
+    return { swept, capped }
+  })().finally(() => { if (retentionInFlight === run) retentionInFlight = null })
+  retentionInFlight = run
+  return run
 }

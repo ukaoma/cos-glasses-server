@@ -28,6 +28,8 @@ export function startEventLoopStallMonitor(options: {
   now?: () => number
   log?: (line: string) => void
   memory?: () => { rss: number; heapUsed: number }
+  /** Called on every tick (it resets its own window there). Returns a second line for a logged stall. */
+  attribute?: (at: number, lateMs: number, stalled: boolean) => string | null
 } = {}): StallMonitor {
   const sampleMs = options.sampleMs ?? STALL_SAMPLE_MS
   const thresholdMs = options.thresholdMs ?? STALL_THRESHOLD_MS
@@ -43,6 +45,7 @@ export function startEventLoopStallMonitor(options: {
     const at = now()
     const lateMs = at - last - sampleMs
     last = at
+    const why = options.attribute?.(at, lateMs, lateMs >= thresholdMs) ?? null
     if (lateMs < thresholdMs) return
     stalls++
     worstMs = Math.max(worstMs, lateMs)
@@ -53,6 +56,7 @@ export function startEventLoopStallMonitor(options: {
     unlogged = 0
     log(`[event-loop] stalled ${Math.round(lateMs)} ms (rss ${Math.round(m.rss / 1e6)} MB, heap ${Math.round(m.heapUsed / 1e6)} MB; `
       + `${stalls} stall(s) over ${thresholdMs} ms since boot${extra})`)
+    if (why) log(why)
   }, sampleMs)
   timer.unref?.()
   return {

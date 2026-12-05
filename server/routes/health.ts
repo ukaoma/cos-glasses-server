@@ -31,7 +31,7 @@ import { finalPassSnapshot } from '../lib/nemotron-final.js'
 import { chunkEmbeddingStoreStats } from '../lib/chunk-embedding-store.js'
 import { mintDisplayTicket, DISPLAY_TICKET_TTL_SECONDS } from '../lib/display-ticket.js'
 import { correctionStoreStats } from '../lib/meeting-corrections.js'
-import { meetingAudioStats } from '../lib/meeting-audio-archive.js'
+import { meetingAudioStatsAsync } from '../lib/meeting-audio-archive.js'
 import { adaptivePlaybackStatus } from '../lib/adaptive-playback-audio.js'
 import { getAvailableCliSessionId } from '../lib/claude-bridge.js'
 import {
@@ -264,7 +264,8 @@ healthRouter.get('/health', async (_req, res) => {
   // some meeting's files may be half-rewritten.
   const speakerCorrections = correctionStoreStats()
   const reviewAudio = {
-    ...meetingAudioStats(),
+    // 2026-12-05: walked off the event loop (25k chunk stats took 2 s on the loop).
+    ...(await meetingAudioStatsAsync()),
     adaptivePlayback: adaptivePlaybackStatus(),
   }
   // `noHumanSample` is the one to read: a profile with no human-verified sample

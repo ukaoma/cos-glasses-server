@@ -274,6 +274,7 @@ import {
 } from './lib/maintenance-lifecycle.js'
 
 const app = express()
+import { activityNameForRequest, runAsActivity } from './lib/stall-attribution.js'
 import { createThreadTurnQueueRouter, drainAllThreads, midTurnAvailabilityFor, steerAvailabilityFor } from './routes/thread-turn-queue.js'
 import { createCursorStopFollowupRouter } from './routes/cursor-stop-followup.js'
 import { queuedThreadKeys, readQueue, readTranscriptTailLines, transcriptTurnVerdict, writeQueue } from './lib/thread-turn-queue-store.js'
@@ -322,6 +323,9 @@ if (API_TOKEN_AUTO) {
     if (error instanceof UnsafeUserConfigPathError) throw error
   }
 }
+
+// 2026-12-05: name each request for the event-loop stall attribution ("GET /api/x", ids folded).
+app.use((req, _res, next) => runAsActivity(activityNameForRequest(req.method, req.originalUrl || req.url), next))
 
 // IP allowlist — only accept connections from localhost, meshnet, and private networks.
 // Blocks untrusted public access (coffee-shop WiFi, the open internet) while keeping all
