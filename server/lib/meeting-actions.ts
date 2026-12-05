@@ -37,6 +37,7 @@
 
 import { createHash } from 'node:crypto'
 import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync, unlinkSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { discoverMeetingDomains, resolveCosOperationsDir } from './cos-operations-meetings.js'
 import {
@@ -376,8 +377,20 @@ function collectImportsModeInputs(library: ImportedMeetingLibrary, hash: FileHas
   return inputs
 }
 
-/** The operations tree, in advise and apply mode. Read-only in both. */
-function collectOperationsInputs(hash: FileHasher): EngineInputs {
+/** A read the operations collector needs. The sync and async drivers below answer it. */
+type OperationsRead = { kind: 'json'; path: string } | { kind: 'markers'; path: string }
+type ScribeMarkers = ReturnType<typeof scribeMarkers>
+
+/**
+ * The operations tree, in advise and apply mode. Read-only in both.
+ *
+ * 2026-12-05: a generator, so one copy of the logic serves both drivers. It yields each sidecar
+ * and scribe read instead of doing it. collectOperationsInputs answers with the sync readers, as
+ * before; collectOperationsInputsAsync answers with fs/promises, one file per turn of the event
+ * loop. The sync form blocked the loop 12.1 s on an APFS clone of Miles's tree (2,435 sidecars,
+ * 2.95 GB), on every merge pass that found a changed input.
+ */
+function* operationsInputSteps(hash: FileHasher): Generator<OperationsRead, EngineInputs, unknown> {
   const inputs: EngineInputs & { skipped: SkipCounts } = { g2: [], fireflies: [], g2Meta: {}, firefliesMeta: {}, skipped: {} }
   const operationsDir = resolveCosOperationsDir()
   if (!operationsDir) return inputs
@@ -395,7 +408,7 @@ function collectOperationsInputs(hash: FileHasher): EngineInputs {
         const path = join(monthDir, name)
 
         if (name.endsWith('.g2-chunks.json')) {
-          const doc = readJsonFile(path)
+          const doc = (yield { kind: 'json', path }) as Record<string, unknown> | null
           const sessionId = typeof doc?.sessionId === 'string' ? doc.sessionId : null
           if (!doc || !sessionId || inputs.g2Meta[sessionId]) continue
           const recording = g2FromSidecar(doc, sessionId)
@@ -418,7 +431,7 @@ function collectOperationsInputs(hash: FileHasher): EngineInputs {
         }
 
         if (name.endsWith('.fireflies.json')) {
-          const doc = readJsonFile(path)
+          const doc = (yield { kind: 'json', path }) as Record<string, unknown> | null
           const firefliesId = typeof doc?.id === 'string' ? doc.id : null
           if (!doc || !firefliesId) { countSkip(inputs.skipped, 'fireflies_sidecar_unreadable'); continue }
           if (inputs.firefliesMeta[firefliesId]) continue
@@ -437,7 +450,9 @@ function collectOperationsInputs(hash: FileHasher): EngineInputs {
           }
           const scribePath = path.replace(/\.fireflies\.json$/, '.md')
           const hasScribe = existsSync(scribePath)
-          const markers = hasScribe ? scribeMarkers(scribePath) : { blended: false, oversized: false }
+          const markers: ScribeMarkers = hasScribe
+            ? (yield { kind: 'markers', path: scribePath }) as ScribeMarkers
+            : { blended: false, oversized: false }
           if (markers.oversized) {
             // Nobody read this file, so nobody may say it is unblended. Refusing it keeps a
             // merge that already happened from being proposed a second time.
@@ -468,12 +483,62 @@ function collectOperationsInputs(hash: FileHasher): EngineInputs {
   return inputs
 }
 
+function collectOperationsInputs(hash: FileHasher): EngineInputs {
+  const steps = operationsInputSteps(hash)
+  let step = steps.next()
+  while (!step.done) step = steps.next(step.value.kind === 'json' ? readJsonFile(step.value.path) : scribeMarkers(step.value.path))
+  return step.value
+}
+
+async function readJsonFileAsync(path: string): Promise<Record<string, unknown> | null> {
+  try {
+    if ((await stat(path)).size > MAX_SIDECAR_BYTES) return null
+    const parsed = JSON.parse(await readFile(path, 'utf8')) as unknown
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
+async function scribeMarkersAsync(path: string): Promise<ScribeMarkers> {
+  try {
+    if ((await stat(path)).size > MAX_SCRIBE_BYTES) return { blended: false, oversized: true }
+    const text = await readFile(path, 'utf8')
+    const mergeAction = text.match(/<!--\s*merge-action:\s*(a_[0-9a-f]{16})\s*-->/)
+    return {
+      blended: text.includes('<!-- g2-transcript-blended -->'),
+      ...(mergeAction ? { mergeActionId: mergeAction[1] } : {}),
+    }
+  } catch {
+    return { blended: false }
+  }
+}
+
+async function collectOperationsInputsAsync(hash: FileHasher): Promise<EngineInputs> {
+  const steps = operationsInputSteps(hash)
+  let step = steps.next()
+  while (!step.done) {
+    const answer = step.value.kind === 'json' ? await readJsonFileAsync(step.value.path) : await scribeMarkersAsync(step.value.path)
+    step = steps.next(answer)
+  }
+  return step.value
+}
+
 export function collectEngineInputs(
   mode: MeetingEngineMode,
   library: ImportedMeetingLibrary,
   hash: FileHasher = path => sha256OfFile(path) ?? undefined,
 ): EngineInputs {
   return mode === 'imports' ? collectImportsModeInputs(library, hash) : collectOperationsInputs(hash)
+}
+
+/** collectEngineInputs for the merge pass: the operations tree is read off the event loop. */
+export async function collectEngineInputsAsync(
+  mode: MeetingEngineMode,
+  library: ImportedMeetingLibrary,
+  hash: FileHasher = path => sha256OfFile(path) ?? undefined,
+): Promise<EngineInputs> {
+  return mode === 'imports' ? collectImportsModeInputs(library, hash) : collectOperationsInputsAsync(hash)
 }
 
 // ── Knowing whether anything changed, without reading anything ────────────────
@@ -661,7 +726,7 @@ export class MeetingMergeRunner {
     // pass after the first would do nothing.
     this.collectInjected = deps.collectInputs != null
     this.collect = deps.collectInputs
-      ?? ((mode: MeetingEngineMode) => collectEngineInputs(mode, this.library, path => this.hashFor(path)))
+      ?? ((mode: MeetingEngineMode) => collectEngineInputsAsync(mode, this.library, path => this.hashFor(path)))
     this.engine = deps.runEngine ?? (request => runEngineInWorker(request))
     this.acquireLease = deps.acquireLease ?? (() => acquireMaintenanceWork('meeting_merge'))
     this.admissionsOpen = deps.admissionsOpen ?? maintenanceAdmissionsOpen

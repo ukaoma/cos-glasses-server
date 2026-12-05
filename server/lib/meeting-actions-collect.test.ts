@@ -26,6 +26,7 @@ import {
   MAX_SCRIBE_BYTES,
   MeetingMergeRunner,
   collectEngineInputs,
+  collectEngineInputsAsync,
   scanInputStamp,
   scribeMarkers,
 } from './meeting-actions.js'
@@ -459,4 +460,57 @@ describe('the hash cache keys on mtime AND size', () => {
     expect(after.mtimeMs).not.toBe(before.mtimeMs)
     expect(after.size).toBe(before.size)
   })
+})
+
+// 2026-12-05: collecting reads every sidecar whenever any input moved (one new G2 capture is enough).
+// On Miles's tree (2,435 sidecars, 2.95 GB, APFS clone) the synchronous collect blocked the event
+// loop 8.2 to 12.1 s; those passes are the 10 to 27 s "[event-loop] stalled" lines. The pass now
+// reads them with fs/promises, one file per turn of the loop, through the same collector logic.
+describe('a merge pass after one new capture does not block the event loop', () => {
+  function heavyTree(count: number): { root: string; monthDir: string } {
+    const root = trackedTemp(mkdtempSync(join(tmpdir(), 'cos-collect-heavy-')))
+    roots.push(root)
+    const monthDir = join(root, 'personal', 'meetings', '2026-08')
+    mkdirSync(monthDir, { recursive: true })
+    const chunks = Array.from({ length: 600 }, (_, i) => ({ index: i, text: `chunk ${i} ${'spoken words '.repeat(30)}`, speaker: 'Speaker A', startMs: i * 10_000 }))
+    for (let index = 0; index < count; index++) {
+      const stem = `2026-08-20_Heavy${String(index).padStart(4, '0')}`
+      writeFileSync(join(monthDir, `${stem}.md`), scribe(`Heavy ${index}`, 'G2 Glasses'))
+      writeFileSync(join(monthDir, `${stem}.g2-chunks.json`), JSON.stringify({
+        sessionId: `heavy_${index}`,
+        startTime: Date.UTC(2026, 7, 20, 15, 0, 0) + index * 1000,
+        durationMs: 600_000,
+        chunks,
+        batchSegments: [],
+      }))
+    }
+    return { root, monthDir }
+  }
+
+  async function worstBlockDuring(work: () => Promise<unknown>): Promise<number> {
+    let last = performance.now()
+    let worst = 0
+    const timer = setInterval(() => { const now = performance.now(); worst = Math.max(worst, now - last - 5); last = now }, 5)
+    try { await work(); await new Promise(resolve => setTimeout(resolve, 20)) } finally { clearInterval(timer) }
+    return worst
+  }
+
+  it('keeps the loop under a quarter of the synchronous collect, and collects the same inputs', async () => {
+    const { root, monthDir } = heavyTree(320)
+    const { runner } = runnerFor(root)
+    await runner.run('first')  // warms the hash cache, as the persisted cache does in production
+    const t0 = performance.now()
+    const expected = collectEngineInputs('advise', new ImportedMeetingLibrary({ root: join(root, 'unused') }), () => undefined)
+    const syncMs = performance.now() - t0
+    expect(expected.g2).toHaveLength(320)
+    // Guards the test itself: the tree must be big enough to separate a collect from jitter.
+    expect(syncMs).toBeGreaterThan(40)
+    const later = new Date(Date.now() + 5_000)
+    utimesSync(join(monthDir, '2026-08-20_Heavy0007.g2-chunks.json'), later, later)
+    const worst = await worstBlockDuring(() => runner.run('one new capture'))
+    console.log(`[budget] sync collect ${Math.round(syncMs)} ms; merge pass worst block ${Math.round(worst)} ms`)
+    expect(worst).toBeLessThan(syncMs / 4)
+    const asyncInputs = await collectEngineInputsAsync('advise', new ImportedMeetingLibrary({ root: join(root, 'unused') }), () => undefined)
+    expect(asyncInputs).toEqual(expected)
+  }, 120_000)
 })
