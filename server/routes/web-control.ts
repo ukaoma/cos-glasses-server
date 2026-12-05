@@ -632,11 +632,16 @@ export function createWebControlRouter(deps: WebControlRouterDeps): Router {
     const pose = String(req.params.pose) as WebPetPose
     const src = (WEB_PET_POSES as readonly string[]).includes(pose) ? readPetSources(found.dir)[pose] : undefined
     if (!src) return res.status(404).json({ error: 'pet_pose_unavailable' })
-    const plan = planPose(src)
+    const variant = req.query.variant
+    const sheet = variant === undefined ? src
+      : typeof variant === 'string' && /^[1-3]$/.test(variant) ? src.opponents?.[Number(variant)] : undefined
+    if (!sheet) return res.status(404).json({ error: 'pet_variant_unavailable' })
+    const plan = planPose(sheet)
     const index = Number(req.params.chunk)
     if (!Number.isInteger(index) || index < 0 || index >= plan.chunks) return res.status(404).json({ error: 'pet_chunk_unavailable' })
     try {
-      const file = await petChunk(plan, index, { cacheDir: petCacheFor(found.cacheName), run: deps.petRun })
+      const cache = petCacheFor(found.cacheName)
+      const file = await petChunk(plan, index, { cacheDir: variant === undefined ? cache : path.join(cache, `variant-${variant}`), run: deps.petRun })
       await sendImage(res, file, 'png', req.query.v === plan.key)
     } catch (err) {
       log(`[web-pet] could not build ${pose} chunk ${index}: ${err instanceof Error ? err.message : String(err)}`)
@@ -678,7 +683,7 @@ export function createWebControlRouter(deps: WebControlRouterDeps): Router {
     res.set('Cache-Control', 'private, no-store')
     const preview = (key: string, tag: string) => `/api/web-pet/preview?pet=${encodeURIComponent(key)}&v=${encodeURIComponent(crypto.createHash('sha256').update(tag).digest('hex').slice(0, 16))}`
     const mac = resolveFor({ kind: 'mac' })
-    const macTag = mac ? (mac.kind === 'still' ? fileTag(mac.file) : fileTag(path.join(petDir(), 'session-pet-states.json'))) : ''
+    const macTag = mac ? (mac.kind === 'still' ? fileTag(mac.file) : mac.kind === 'strips' ? fileTag(path.join(mac.dir, 'session-pet-states.json')) : '') : ''
     res.json({
       mac: { available: !!mac, preview: mac ? preview('mac', 'mac:' + macTag) : null },
       // The tag follows the art on disk, so a COS Control update with new art gets a new preview URL.

@@ -29,7 +29,7 @@ export const WEB_PET_HEIGHT = 160
 /** Widest chunk sent, in pixels. Keeps each decoded image near 5 MB. */
 export const WEB_PET_MAX_CHUNK_WIDTH = 8192
 
-export interface PetPoseSource { pose: WebPetPose; file: string; frames: number; interval: number; width: number; height: number; size: number; mtimeMs: number }
+export interface PetPoseSource { pose: WebPetPose; file: string; frames: number; interval: number; width: number; height: number; size: number; mtimeMs: number; opponents?: PetPoseSource[] }
 export interface PetPosePlan extends PetPoseSource { outHeight: number; frameWidth: number; perChunk: number; chunks: number; key: string }
 
 export function controlSupportDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -63,7 +63,7 @@ function insideDir(dir: string, name: unknown): string | null {
 
 /** Read the Mac's pet. Poses with a missing, unreadable or mismatched strip are left out. */
 export function readPetSources(dir: string): Partial<Record<WebPetPose, PetPoseSource>> {
-  let map: { poses?: Record<string, { file?: unknown; frames?: unknown; interval?: unknown }> }
+  let map: { poses?: Record<string, { file?: unknown; frames?: unknown; interval?: unknown; rotation?: { version?: number; handoffFrame?: number; variants?: { id?: string; file?: string }[] } }> }
   const mapFile = path.join(dir, 'session-pet-states.json')
   try {
     // Only a regular file is read: readFileSync on a FIFO blocks the event loop.
@@ -87,6 +87,26 @@ export function readPetSources(dir: string): Partial<Record<WebPetPose, PetPoseS
       pose, file, frames, interval: Number.isFinite(interval) && interval >= 0.01 && interval <= 2 ? interval : 0.12,
       width: size.width, height: size.height, size: stat.size, mtimeMs: stat.mtimeMs,
     }
+    // These four finished strips share a pixel-identical patrol tail and transparent incoming layer
+    // from frame 164. Changing full strips at the loop boundary reproduces the native handoff.
+    const variants = row.rotation?.variants
+    if (pose === 'working' && row.file === 'windu-crossstep-final-working-a-1x-1.png'
+        && frames === 177 && row.rotation?.version === 1 && row.rotation.handoffFrame === 164
+        && Array.isArray(variants) && variants.length === 4) {
+      const opponents: PetPoseSource[] = []
+      for (const [i, letter] of ['a', 'b', 'c', 'd'].entries()) {
+        const name = `windu-crossstep-final-working-${letter}-1x-1.png`
+        if (variants[i]?.file !== name || variants[i]?.id !== `working-${letter}`) break
+        const candidate = path.join(dir, name)
+        const geometry = pngSize(candidate)
+        if (geometry?.width !== size.width || geometry.height !== size.height) break
+        try {
+          const info = fs.statSync(candidate)
+          opponents.push({ ...out[pose]!, file: candidate, size: info.size, mtimeMs: info.mtimeMs })
+        } catch { break }
+      }
+      if (opponents.length === 4) out[pose]!.opponents = opponents
+    }
   }
   return out
 }
@@ -104,7 +124,7 @@ export function planPose(src: PetPoseSource, height = WEB_PET_HEIGHT, maxChunk =
 
 export function webPetManifest(dir: string = controlSupportDir(), pet = 'mac') {
   const sources = readPetSources(dir)
-  const poses: Record<string, { frames: number; interval: number; frameWidth: number; height: number; perChunk: number; chunks: string[] }> = {}
+  const poses: Record<string, { frames: number; interval: number; frameWidth: number; height: number; perChunk: number; chunks: string[]; opponents?: string[][] }> = {}
   for (const pose of WEB_PET_POSES) {
     const src = sources[pose]
     if (!src) continue
@@ -112,6 +132,14 @@ export function webPetManifest(dir: string = controlSupportDir(), pet = 'mac') {
     poses[pose] = {
       frames: p.frames, interval: p.interval, frameWidth: p.frameWidth, height: WEB_PET_HEIGHT, perChunk: p.perChunk,
       chunks: Array.from({ length: p.chunks }, (_, i) => `/api/web-pet/sheet/${pose}/${i}?pet=${encodeURIComponent(pet)}&v=${p.key}`),
+    }
+    if (src.opponents) {
+      poses[pose].opponents = src.opponents.map((opponent, variant) => {
+        if (variant === 0) return poses[pose].chunks
+        const plan = planPose(opponent)
+        return Array.from({ length: plan.chunks }, (_, i) =>
+          `/api/web-pet/sheet/${pose}/${i}?pet=${encodeURIComponent(pet)}&variant=${variant}&v=${plan.key}`)
+      })
     }
   }
   return { available: Object.keys(poses).length > 0, poses }

@@ -135,3 +135,33 @@ describe('pet routes', () => {
     expect(c.gallery.map((p: { pet: string }) => p.pet)).toEqual(['gallery:halloween-bat'])
   })
 })
+
+it('Same as my Mac follows its marked pack and exposes four Session 1 strips only', async () => {
+  const pack = path.join(support, 'Session Pet Pack')
+  fs.mkdirSync(pack)
+  const marker = path.join(pack, '.cos-sprite-pack-v1')
+  const variants = Array.from('abcd', letter => ({ id: 'working-' + letter, file: `windu-crossstep-final-working-${letter}-1x-1.png` }))
+  try {
+    for (const v of variants) fs.writeFileSync(path.join(pack, v.file), strip(177, 8, 8))
+    fs.writeFileSync(path.join(pack, 'duel.png'), strip(148, 8, 8))
+    const row = { frames: 177, interval: 0.016, file: variants[0].file, rotation: { version: 1, handoffFrame: 164, variants } }
+    fs.writeFileSync(path.join(pack, 'session-pet-states.json'), JSON.stringify({ poses: { working: row, duel: { frames: 148, interval: 0.02, file: 'duel.png' } } }))
+    const manifest = async () => (await fetch(base + '/web-pet?pet=mac')).json()
+    fs.writeFileSync(marker, 'incorrect')
+    expect((await manifest()).poses.working).toBeUndefined()
+    fs.writeFileSync(marker, '.cos-sprite-pack-v1')
+    const { working, duel } = (await manifest()).poses
+    expect(working).toMatchObject({ frames: 177, interval: 0.016 })
+    expect(duel).toMatchObject({ frames: 148, interval: 0.02 })
+    expect(duel.opponents).toBeUndefined()
+    expect(working.opponents).toHaveLength(4)
+    for (const urls of working.opponents) {
+      const response = await fetch(base + urls[0].slice(4))
+      expect(response.status).toBe(200)
+      expect(response.headers.get('cache-control')).toContain('immutable')
+    }
+    expect((await fetch(base + '/web-pet/sheet/duel/0?variant=1')).status).toBe(404)
+    fs.unlinkSync(path.join(pack, variants[2].file))
+    expect((await manifest()).poses.working.opponents).toBeUndefined()
+  } finally { fs.rmSync(pack, { recursive: true, force: true }) }
+})

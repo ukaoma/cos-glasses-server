@@ -131,10 +131,19 @@ export function resolvePet(choice: PetChoice, opts: { supportDir?: string; resou
   const support = opts.supportDir ?? controlSupportDir()
   const resources = opts.resources === undefined ? controlResourcesDir() : opts.resources
   if (choice.kind === 'mac') {
-    if (Object.keys(readPetSources(support)).length > 0) return { kind: 'strips', dir: support, cacheName: '' }
+    // Match PetSpriteStore.supportDirectory, including its legacy layout before the first complete pack install.
+    const pack = path.join(support, 'Session Pet Pack')
+    const markerName = '.cos-sprite-pack-v1'
+    const marker = path.join(pack, markerName)
+    let dir = support
+    try {
+      const st = fs.lstatSync(marker)
+      if (fs.lstatSync(pack).isDirectory() && st.isFile() && st.size === markerName.length && fs.readFileSync(marker, 'utf8') === markerName) dir = pack
+    } catch { /* no active managed pack */ }
+    if (Object.keys(readPetSources(dir)).length > 0) return { kind: 'strips', dir, cacheName: '' }
     // A gallery pick or a single custom image on the Mac: COS Control's plain sprite (PetSpriteStore.fileStem).
     for (const ext of Object.keys(STILL_TYPES)) {
-      const file = path.join(support, `session-pet-sprite${ext}`)
+      const file = path.join(dir, `session-pet-sprite${ext}`)
       if (isFile(file)) return { kind: 'still', file, type: STILL_TYPES[ext] }
     }
     return null

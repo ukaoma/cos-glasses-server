@@ -2542,6 +2542,40 @@
       return new Promise(function (resolve, reject) { var im = new Image(); im.onload = function () { resolve(im); }; im.onerror = reject; im.src = url; });
     }));
   }
+  // A shuffled bag visits each opponent once and never repeats across a bag boundary.
+  function petOpponentBag(count) {
+    var bag = [], previous = -1;
+    return function () {
+      if (!bag.length) {
+        for (var i = 0; i < count; i++) bag.push(i);
+        for (var j = count - 1; j > 0; j--) {
+          var k = Math.floor(Math.random() * (j + 1)), item = bag[j]; bag[j] = bag[k]; bag[k] = item;
+        }
+        if (bag[0] === previous) {
+          var other = 1 + Math.floor(Math.random() * (count - 1)); bag[0] = bag[other]; bag[other] = previous;
+        }
+      }
+      previous = bag.shift(); return previous;
+    };
+  }
+  function playPetOpponents(box, el, spec, scale, token) {
+    var sheets = spec.opponents.map(function (chunks) { return Object.assign({}, spec, { chunks: chunks }); });
+    var pick = petOpponentBag(sheets.length), current = pick(), cycle = 0;
+    var started = performance.now(), interval = spec.interval * 1000;
+    var step = function () {
+      if (token !== PET.token) return;
+      if (document.hidden || (state.pane !== 'today' && !petInBar())) { PET.timer = null; return; }
+      var now = performance.now(), tick = Math.floor((now - started) / interval);
+      var nextCycle = Math.floor(tick / spec.frames);
+      if (nextCycle > cycle) { current = pick(); cycle = nextCycle; }
+      PET.frame = tick % spec.frames;
+      petPaint(el, sheets[current], PET.frame, scale);
+      var card = box.querySelector('.pet-card .pet-sprite');
+      if (card) petPaint(card, sheets[current], PET.frame, scale);
+      PET.timer = setTimeout(step, Math.max(1, started + (tick + 1) * interval - performance.now()));
+    };
+    step();
+  }
   // Folded (one column) the pet sits above the story. Unfolded (two columns, the same 760px line as
   // .today-cols in app.css) it moves to the top of the right-hand column, above Needs you (Miles 11/06).
   var PET_WIDE = window.matchMedia ? window.matchMedia('(min-width: 760px)') : null;
@@ -2652,10 +2686,23 @@
         var cap = box.querySelector('.pet-caption');
         if (cap) cap.textContent = label;
         petButtonState(box, c, label);
-        if (PET.pose === pose && PET.timer) return;
+        var artKey = spec.opponents ? JSON.stringify(spec.opponents) : spec.chunks[0];
+        if (PET.artKey === artKey && PET.pose === pose && PET.timer && !PET.loadingKey) return;
+        if (PET.loadingKey === artKey && PET.loadingToken === PET.token) return;
         var token = ++PET.token;
-        petLoadImages(spec).then(function () {
+        var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        PET.loadingKey = artKey; PET.loadingToken = token;
+        var loaded = petLoadImages(spec);
+        if (spec.opponents && !still) {
+          // Load the first strip once. If another cast fails to load, play the available strip.
+          loaded = loaded.then(function () {
+            return Promise.all(spec.opponents.slice(1).map(function (chunks) { return petLoadImages({ chunks: chunks }); }))
+              .then(function () { return true; }, function () { return false; });
+          });
+        }
+        loaded.then(function (rotate) {
           if (token !== PET.token) return;
+          PET.loadingKey = null; PET.artKey = artKey;
           petStop();
           PET.pose = pose; PET.frame = 0;
           if (!box.querySelector('.pet-sprite')) {
@@ -2666,8 +2713,8 @@
           var el = box.querySelector('.pet-sprite'), scale = PET_HEIGHT / spec.height;
           el.style.width = Math.round(spec.frameWidth * scale) + 'px';
           petPaint(el, spec, 0, scale);
-          var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           if (still || spec.frames < 2) return;
+          if (rotate === true) { playPetOpponents(box, el, spec, scale, token); return; }
           var step = function () {
             // Runs only while Today is on screen: leaving the pane or hiding the page stops the loop.
             if (token !== PET.token || document.hidden || (state.pane !== 'today' && !petInBar())) { PET.timer = null; return; }
@@ -2679,6 +2726,7 @@
           };
           PET.timer = setTimeout(step, Math.max(20, spec.interval * 1000));
         }, function () {
+          if (token === PET.token) PET.loadingKey = null;
           if (token === PET.token && !box.querySelector('.pet-sprite')) box.classList.add('hidden');
         });
       });

@@ -1,6 +1,6 @@
 // The pet on Today (app.js "the session pet" block), run for real in a vm: its pose and caption follow the
 // same counts as the Running card, the off switch hides it without asking the server, and a still pet renders.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
@@ -29,7 +29,7 @@ function el(): El {
 // The real splitSessionId (app.js), which the pet keys sessions and questions with.
 const SPLIT = /  function splitSessionId\(provider, id\) \{[\s\S]*?\n  \}\n/.exec(APP)![0]
 
-function harness(prefs: Record<string, unknown>, manifest: unknown, questions: unknown[] = []) {
+function harness(prefs: Record<string, unknown>, manifest: unknown, questions: unknown[] = [], reduced = true) {
   const box = el()
   const calls: string[] = []
   const store: Record<string, unknown> = { 'cos-web-pet': prefs }
@@ -42,7 +42,7 @@ function harness(prefs: Record<string, unknown>, manifest: unknown, questions: u
     sxState: (s: { agent_state?: string; running_active?: boolean }) => (s.agent_state === 'waiting' ? 'waiting' : s.running_active || s.agent_state === 'running' ? 'running' : 'recent'),
     state: { pane: 'today', sessions: [] as unknown[] },
     document: { querySelector: () => null, hidden: false },
-    window: { matchMedia: () => ({ matches: true, addEventListener() {} }), COSWeb: { sessionQuestions: { itemsFor: (sid: string) => (sid ? [] : questions) } } },
+    window: { matchMedia: (q: string) => ({ matches: q.includes('prefers-reduced-motion') ? reduced : true, addEventListener() {} }), COSWeb: { sessionQuestions: { itemsFor: (sid: string) => (sid ? [] : questions) } } },
     Image: class { onload?: () => void; set src(_v: string) { setTimeout(() => this.onload?.(), 0) } },
     setTimeout, clearTimeout, Promise,
   }
@@ -129,4 +129,33 @@ describe('the pet on Today', () => {
     await new Promise((r) => setTimeout(r, 5))
     expect(h.box.querySelector('.pet-caption')!.textContent).toBe('2 questions for you')
   })
+})
+
+
+it('Today plays all four opponents at authored elapsed time, then switches to the original duel', async () => {
+  vi.useFakeTimers()
+  try {
+    const opponents = Array.from('abcd', id => ['/working-' + id])
+    const spec = { chunks: opponents[0], frames: 177, frameWidth: 100, height: 160, interval: 0.016, perChunk: 177, opponents }
+    const duel = { chunks: ['/original-duel'], frames: 148, frameWidth: 100, height: 160, interval: 0.02, perChunk: 148 }
+    const h = harness({}, { available: true, pet: 'mac', kind: 'strips', poses: { working: spec, duel } }, [], false)
+    const art = () => h.box.querySelector('.pet-sprite')!.style
+    const sessions = [{ running_active: true }]
+    h.kit.renderPet(sessions)
+    await vi.advanceTimersByTimeAsync(5)
+    const seen = [art().backgroundImage]
+    await vi.advanceTimersByTimeAsync(16)
+    expect(art().backgroundPosition).toBe('-88px 0')
+    await vi.advanceTimersByTimeAsync(177 * 16 - 16)
+    for (let n = 1; n <= 4; n++) {
+      seen.push(art().backgroundImage)
+      h.kit.renderPet(sessions)
+      if (n < 4) await vi.advanceTimersByTimeAsync(177 * 16)
+    }
+    expect(new Set(seen.slice(0, 4)).size).toBe(4)
+    expect(seen[4]).not.toBe(seen[3])
+    h.kit.renderPet([...sessions, ...sessions])
+    await vi.advanceTimersByTimeAsync(5)
+    expect(art().backgroundImage).toBe('url("/original-duel")')
+  } finally { vi.useRealTimers() }
 })
