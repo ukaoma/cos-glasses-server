@@ -1785,6 +1785,20 @@ export class MeetingMergeRunner {
     return this.firefliesPaths ?? {}
   }
 
+  /**
+   * 2026-12-05: learn the Fireflies paths off the event loop at scheduler start, so the first
+   * suggestions request after a restart does not run the synchronous collect above (8 to 12 s
+   * blocked on Miles's tree). Same collector, same map; a pass that lands first wins.
+   */
+  warmFirefliesPaths(): Promise<void> {
+    if (this.firefliesPaths || this.collectInjected) return Promise.resolve()
+    const mode = this.mode()
+    if (mode === 'imports') return Promise.resolve()
+    return collectEngineInputsAsync(mode, this.library, () => undefined)
+      .then(inputs => { if (!this.firefliesPaths) this.rememberFirefliesPaths(inputs) })
+      .catch(() => { /* the request path still scans on demand */ })
+  }
+
   private rememberFirefliesPaths(inputs: EngineInputs): void {
     const paths: Record<string, { sidecarRelPath?: string; scribeRelPath?: string }> = {}
     for (const [id, meta] of Object.entries(inputs.firefliesMeta)) {
@@ -2597,6 +2611,7 @@ export function startMeetingMergeScheduler(): void {
     }
   }, ENGINE_TICK_MS)
   tickTimer.unref?.()
+  void getMeetingMergeRunner().warmFirefliesPaths()
   // ONE central hook, in the ledger every speaker mutation writes to, rather than in each
   // of the three route handlers: a fourth mutation route would otherwise silently not
   // re-derive. `intent` and `failed` rows are not outcomes and are ignored.

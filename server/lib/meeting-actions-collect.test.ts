@@ -514,3 +514,35 @@ describe('a merge pass after one new capture does not block the event loop', () 
     expect(asyncInputs).toEqual(expected)
   }, 120_000)
 })
+
+describe('the Fireflies path map is learned off the event loop at scheduler start', () => {
+  it('warmFirefliesPaths fills the same map the on-demand scan would, without the sync collect', async () => {
+    const { root, monthDir } = operationsTree(2)
+    writeFileSync(join(monthDir, '2026-08-20_Weekly.md'), scribe('Weekly', 'Fireflies'))
+    writeFileSync(join(monthDir, '2026-08-20_Weekly.fireflies.json'), JSON.stringify({
+      sidecar_version: FIREFLIES_SIDECAR_VERSION, clipped: false, id: 'ff-warm', date: Date.UTC(2026, 7, 20, 15, 0, 0),
+      duration: 30, participants: [], sentences: [{ text: 'alpha', speaker_name: 'A', start_time: 1, end_time: 2 }],
+    }))
+    const dataDir = trackedTemp(mkdtempSync(join(tmpdir(), 'cos-collect-warm-')))
+    roots.push(dataDir)
+    const library = new ImportedMeetingLibrary({ root: join(dataDir, 'imports') })
+    setEnv('COS_OPERATIONS_DIR', root)
+    const runner = new MeetingMergeRunner({
+      store: new MeetingActionsStore({ root: join(dataDir, 'imports') }), library, mode: () => 'advise',
+      isPipelineMac: () => true, runEngine: async request => runEngine(request),
+      acquireLease: () => ({ id: 'l', setPhase: () => undefined, release: () => undefined }),
+      admissionsOpen: () => true, captureActive: () => false, spawnPipeline: null, now: () => Date.now(), log: () => undefined,
+    })
+    await runner.warmFirefliesPaths()
+    const warmed = (runner as unknown as { firefliesPaths: unknown }).firefliesPaths
+    expect(warmed).toEqual({
+      'ff-warm': {
+        sidecarRelPath: join('personal', 'meetings', '2026-08', '2026-08-20_Weekly.fireflies.json'),
+        scribeRelPath: join('personal', 'meetings', '2026-08', '2026-08-20_Weekly.md'),
+      },
+    })
+    // The scheduler kicks it; a source pin, because the scheduler is a process-wide singleton.
+    const source = readFileSync(new URL('./meeting-actions.ts', import.meta.url), 'utf8')
+    expect(source).toMatch(/tickTimer\.unref\?\.\(\)\n  void getMeetingMergeRunner\(\)\.warmFirefliesPaths\(\)/)
+  })
+})
