@@ -1,3 +1,7 @@
+## 7.0.124
+
+- On Today, Same as my Mac follows the active pet pack. With one running session, Miles Windu plays the cross-step at its Mac timing and cycles through four opponents.
+
 ## 7.0.123
 
 - A Mac recording that never received any sound no longer stays open forever. On 7.0.122 one such recording kept live preview and Mac dictation on Whisper instead of Parakeet, and made COS Control say a recording was in progress. Parakeet now warms, and can be installed, whenever no recording is receiving audio, whatever older recordings the server still holds.
