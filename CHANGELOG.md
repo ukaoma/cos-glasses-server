@@ -1,3 +1,8 @@
+## 7.0.123
+
+- A Mac recording that never received any sound no longer stays open forever. On 7.0.122 one such recording kept live preview and Mac dictation on Whisper instead of Parakeet, and made COS Control say a recording was in progress. Parakeet now warms, and can be installed, whenever no recording is receiving audio, whatever older recordings the server still holds.
+- A Mac recording with no audio of any kind (no system chunk, no microphone chunk, no saved audio) closes after 30 quiet minutes, or at startup once it has been idle for 4 hours. Its file moves to stale-active-session-files, where it is kept for 7 days. A recording with any audio, the microphone track included, is never closed this way.
+
 ## 7.0.122
 
 - Attach up to ten photos or files per turn. One tap on the paperclip opens the system picker. Messages shows the attachment count, keeps thumbnails in a compact tray and leaves room to read while typing. Model and effort options sit below the reply field.
