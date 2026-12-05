@@ -472,7 +472,10 @@ describe('a merge pass after one new capture does not block the event loop', () 
     roots.push(root)
     const monthDir = join(root, 'personal', 'meetings', '2026-08')
     mkdirSync(monthDir, { recursive: true })
-    const chunks = Array.from({ length: 600 }, (_, i) => ({ index: i, text: `chunk ${i} ${'spoken words '.repeat(30)}`, speaker: 'Speaker A', startMs: i * 10_000 }))
+    // The parse cost sits in a field the engine ignores, so scoring (on the main thread in this
+    // test's runner; on a worker in production) stays small next to the collect being measured.
+    const chunks = Array.from({ length: 20 }, (_, i) => ({ index: i, text: `chunk ${i} spoken words`, speaker: 'Speaker A', startMs: i * 10_000 }))
+    const unscored = Array.from({ length: 900 }, (_, i) => ({ index: i, text: `segment ${i} ${'spoken words '.repeat(30)}`, speaker: 'Speaker A', startMs: i * 10_000 }))
     for (let index = 0; index < count; index++) {
       const stem = `2026-08-20_Heavy${String(index).padStart(4, '0')}`
       writeFileSync(join(monthDir, `${stem}.md`), scribe(`Heavy ${index}`, 'G2 Glasses'))
@@ -482,6 +485,7 @@ describe('a merge pass after one new capture does not block the event loop', () 
         durationMs: 600_000,
         chunks,
         batchSegments: [],
+        unscored,
       }))
     }
     return { root, monthDir }
