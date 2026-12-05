@@ -9,11 +9,11 @@ import {
   getCosOperationsMeetingDetail,
   listDirectLibraryMeetings,
   listDirectLibraryMeetingMonths,
-  listCosOperationsMeetings,
   listCosOperationsMeetingMonths,
   meetingContextForRecord,
   resolveMeetingLibrary,
 } from '../lib/cos-operations-meetings.js'
+import { listCosOperationsMeetingsOffThread } from '../lib/meeting-list-offthread.js'
 import type { MeetingMeta, MeetingDetail } from '../lib/meeting-store.js'
 import { meetingListLimit } from '../lib/meeting-store.js'
 import { searchMeetingLibrary } from '../lib/meeting-library-search.js'
@@ -260,7 +260,7 @@ export function createMeetingsRouter(
   // Optional month=YYYY-MM and day=YYYY-MM-DD raise the cap to 200 and
   // return `months` / `days` for the Control calendar. G2 omits those
   // filters and still receives at most 50 rows.
-  router.get('/meetings', (req, res) => {
+  router.get('/meetings', async (req, res) => {
     try {
       const rawLimit = typeof req.query.limit === 'string' ? Number.parseInt(req.query.limit, 10) : 20
       const domain = typeof req.query.domain === 'string' ? req.query.domain : 'all'
@@ -290,7 +290,7 @@ export function createMeetingsRouter(
       if (library.layout === 'direct') {
         const imported = importedContribution(listOptions, importsLibrary)
         const operations = cosOperationsMeetingsConfigured()
-          ? listCosOperationsMeetings(listOptions)
+          ? await listCosOperationsMeetingsOffThread(listOptions)
           : []
         const direct = domain === 'all' || domain === 'library'
           ? listDirectLibraryMeetings({ limit: sourceLimit, month: filters.month, day: filters.day })
@@ -335,7 +335,8 @@ export function createMeetingsRouter(
           // imports, no derived records from `data/imports`. A merge here was
           // spliced into the Fireflies scribe, which declares the captures it
           // holds, so the capture's own row is dropped from its own tree.
-          const rows = listCosOperationsMeetings({
+          // 2026-12-05: on the list worker. The walk reads every scribe (2.8 s cold on the loop).
+          const rows = await listCosOperationsMeetingsOffThread({
             limit,
             domain,
             month: filters.month,
@@ -390,7 +391,7 @@ export function createMeetingsRouter(
         // operations rows. Operations rows go first, so a copy that did reach operations wins by sessionId, and
         // the day counts skip the store row it covers. Day counts always describe the whole month.
         const imported = importedContribution(listOptions, importsLibrary)
-        const operations = listCosOperationsMeetings(listOptions)
+        const operations = await listCosOperationsMeetingsOffThread(listOptions)
         const standalone = store.list(listOptions).map(withStandaloneIdentity)
         const meetings = mergeMeetingSources([
           imported.derived,
