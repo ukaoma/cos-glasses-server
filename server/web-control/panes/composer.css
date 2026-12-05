@@ -68,11 +68,11 @@
 :is(form, div).cmp-shell.cc-composer > .cc-foot { order: 5; padding: 4px 6px 2px; flex-wrap: wrap; }
 /* The grip belongs to the dock. Only the editable row and its staged files share the
    Sessions-style field outline. Reserve one grid column per action even in a narrow pane. */
-form.cc-composer.cmp-shell {
+form.cc-composer.cmp-shell:where([data-cos-form]) {
   flex-flow: column nowrap; align-items: stretch; gap: 0; margin: 0;
   padding-block: 0; padding-inline: 0; border: 0; border-radius: 0; background: transparent;
 }
-form.cc-composer.cmp-shell > * { flex: none; }
+form.cc-composer.cmp-shell:where([data-cos-form]) > * { flex: none; }
 form.cc-composer.cmp-shell > .cc-entry {
   display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px;
   grid-template-areas: 'files files files' 'clip input send'; align-items: end; gap: 0 2px;

@@ -13,7 +13,9 @@ const fixtures = {
   '/api/web-session/status': {authenticated: true, serverName: 'Test Mac'},
   '/api/health': {status: 'ok', features: {durableQueryJobs: true}},
   '/api/models': {options: [], capabilities: {durableQueryJobs: {enabled: true}}},
-  '/api/agent-sessions': {sessions: []}, '/api/work-board/your-move': {items: []},
+  '/api/agent-sessions': {sessions: [
+    {session_id:'aaaaaaaa-1111-4111-8111-111111111111',title:'Test session',provider:'codex',running:true,running_active:true}
+  ]}, '/api/work-board/your-move': {items: []},
   '/api/web-bridge/memories': {details: {learningToReview: 0}},
   '/api/welcome-context': {}, '/api/meetings/live-chunks': {sessions: []},
   '/api/inbox/summary': {unread: 0, waiting: 0}
@@ -59,6 +61,21 @@ async function run(browser, name, width, height, touch) {
     await expect(story.locator('li').first()).toHaveText('Dr. Lee is waiting for your reply on the 2:15 AM schedule.');
     assert.equal(await story.locator('p,li').allTextContents().then(rows=>rows.join(' ')), summary);
     const draft = page.locator('#today-ask-input');
+    const composer = page.locator('#today-ask');
+    async function checkAskLayout() {
+      await expect(composer).toBeVisible();
+      const field = await draft.boundingBox();
+      const send = await composer.getByRole('button', {name:'Send'}).boundingBox();
+      const shell = await composer.boundingBox();
+      const running = await page.locator('.run-panel').first().boundingBox();
+      assert(field && send && shell && running, JSON.stringify({field,send,shell,running}));
+      assert(Math.abs(field.y + field.height/2 - send.y - send.height/2) < 3, name+' Today input and Send must share one row');
+      assert(field.x + field.width <= send.x + 1 && send.x + send.width <= shell.x + shell.width, name+' Send fits beside field');
+      assert(field.width >= shell.width - send.width - 22, name+' field fills the available row');
+      assert(send.width >= 44 && send.height >= 44, name+' Send touch target');
+      assert(running.y >= shell.y + shell.height + 8, name+' gap before Running');
+    }
+    await checkAskLayout();
     if (output) { await page.evaluate(()=>window.scrollTo(0,0)); await page.screenshot({path: path.join(output,name+'.png')}); }
     await draft.fill('Keep my question');
     for (const size of ['small','medium','large']) {
@@ -70,6 +87,7 @@ async function run(browser, name, width, height, touch) {
     if (name === 'open-duo') {
       await page.setViewportSize({width:382,height:557});
       await expect(draft).toHaveValue('Keep my question');
+      await checkAskLayout();
       await expect(story.locator('li')).toHaveCount(3);
       await page.setViewportSize({width,height});
     }
