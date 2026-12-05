@@ -31,6 +31,8 @@ export type StaleActiveSessionReason =
   | 'not_live_idle_expired'
   /** Boot recovery found the capture already recovered or receipted no_speech. */
   | 'terminal_capture'
+  /** 7.0.123: a Mac capture that never received audio of any kind, closed at boot or by the minute sweeper. */
+  | 'empty_mac_capture'
 
 export interface StaleActiveSessionMove {
   sessionId: string

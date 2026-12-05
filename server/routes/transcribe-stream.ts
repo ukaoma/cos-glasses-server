@@ -79,7 +79,8 @@ import {
   streamSilenceDropReason,
   isVocabEchoOnly,
 } from '../lib/hallucination-filter.js'
-import { transcribeMeetingPreview } from '../lib/stt-runtime.js'
+import { setRecordingLiveProbe, transcribeMeetingPreview } from '../lib/stt-runtime.js'
+import { emptyMacCaptureExpired, isEmptyMacCapture, type MacCaptureAudioEvidence } from '../lib/empty-mac-capture.js'
 import { decideQuiet, asrFrontEnd, silenceDropsAllowed } from '../lib/stt-live.js'
 import { readSttSettings } from '../lib/stt-settings.js'
 import { dataPath } from '../lib/data-dir.js'
@@ -655,6 +656,82 @@ export function getTranscriptionSessionLiveness(now = Date.now()): Transcription
   return { live, stale: staleSessions.length, staleSessions }
 }
 
+/**
+ * 7.0.123: is a recording LIVE right now? Live sessions only, never the raw map size.
+ *
+ * The raw count (`getActiveTranscriptionSessionCount`) includes stale shells. On 7.0.122 the recording-live probe used
+ * it, so one 72 h empty Mac capture (mac_54df7e5d) made `ensurePreviewWarm()` answer `deferred` every minute and a
+ * failed Parakeet warm-up never retried. The maintenance drain gate has used `live` since 6.71; the probe and the
+ * Parakeet install gate now mean the same thing by "recording".
+ */
+export function isTranscriptionRecordingLive(now = Date.now()): boolean {
+  return getTranscriptionSessionLiveness(now).live > 0
+}
+
+/** 7.0.123: the one wiring of the STT runtime's recording-live probe. server/index.ts calls this at listen. */
+export function installRecordingLiveProbe(): void {
+  setRecordingLiveProbe(() => isTranscriptionRecordingLive())
+}
+
+/** When this process loaded the module: a Mac capture restored at boot is quiet from here at the earliest. */
+const PROCESS_STARTED_AT = Date.now()
+const MAC_CHUNK_RECEIPT_DIR = dataPath('mac-recording-chunks')
+
+/** Entries in a directory; 0 when it does not exist, null when it cannot be read (counts as audio). */
+function countDirEntries(path: string): number | null {
+  try { return readdirSync(path).length } catch (error) {
+    return (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 0 : null
+  }
+}
+
+/** Everything on disk that says audio reached the server for this Mac capture. */
+function macCaptureDiskEvidence(sessionId: string): Pick<MacCaptureAudioEvidence, 'sessionAudioFiles' | 'micChunks' | 'chunkReceipts'> {
+  let micChunks: number | null
+  try { micChunks = readMicTrack(sessionId)?.chunks.length ?? 0 } catch { micChunks = null }
+  return {
+    sessionAudioFiles: countDirEntries(resolve(SESSION_AUDIO_DIR, sessionId)),
+    micChunks,
+    chunkReceipts: countDirEntries(resolve(MAC_CHUNK_RECEIPT_DIR, sessionId)),
+  }
+}
+
+/**
+ * 7.0.123: one pass of the empty-Mac-capture sweep against the real session map (the minute interval runs it).
+ * Closes a Mac capture that never received audio of any kind once it has been quiet a full window after both its last
+ * activity and this boot. Its active-session file moves to stale-active-session-files (never deleted in place); the
+ * close tombstones the id, so a late chunk answers 410 and Control keeps its own copy. A capture with any audio, or
+ * with an upload in flight, is never touched.
+ */
+export function sweepEmptyMacCapturesNow(now: number): string[] {
+  const closed: string[] = []
+  for (const [sessionId, session] of [...sessions]) {
+    if (!MAC_CAPTURE_ID.test(sessionId)) continue
+    const evidence: MacCaptureAudioEvidence = {
+      canonicalCount: canonicalIndices(session).length,
+      receivedCount: session.receivedIndices?.length ?? 0,
+      emptyCompletionCount: Object.keys(session.emptyCompletions ?? {}).length,
+      ...macCaptureDiskEvidence(sessionId),
+    }
+    if (!emptyMacCaptureExpired({
+      sessionId,
+      evidence,
+      lastActivityAt: session.lastActivityAt,
+      processStartedAt: PROCESS_STARTED_AT,
+      now,
+      quietMs: RECORDING_SESSION_STALE_MS,
+      uploadInProgress: macChunkLocks.has(sessionId) || macMicLocks.has(sessionId),
+    })) continue
+    const target = moveActiveSessionFileAside(
+      resolve(CHUNK_PERSIST_DIR, `${sessionId}.json`), sessionId, STALE_ACTIVE_SESSION_DIR, 'empty_mac_capture', now,
+      { lastActivityAt: session.lastActivityAt, note: 'Mac capture never received audio; closed by the minute sweep' },
+    )
+    closeTranscriptSession(sessionId, 'expired')
+    closed.push(sessionId)
+    console.warn(`[cleanup] Closed empty Mac capture ${sessionId} (no audio received, quiet ${Math.round((now - Math.max(session.lastActivityAt, PROCESS_STARTED_AT)) / 60_000)}m)${target ? ` \u2192 ${target}` : ''}`)
+  }
+  return closed
+}
+
 // Incremental chunk persistence — survive server restarts
 const CHUNK_PERSIST_DIR = dataPath('active-sessions')
 ensurePrivateDirectory(CHUNK_PERSIST_DIR)
@@ -978,9 +1055,17 @@ function recoverSessions(): void {
           ? data.lastActivityAt
           : (Number.isFinite(persistedStat.mtimeMs) ? persistedStat.mtimeMs : data.startTime)
         if (data.sessionId && (hasChunks || Array.isArray(data.receivedIndices) || Number.isFinite(lastActivityAt))) {
+          // 7.0.123: a Mac capture with no audio anywhere (lib/empty-mac-capture.ts). Past the retention it closes here
+          // instead of coming back forever; its file moves aside rather than being unlinked.
+          const emptyMacCapture = MAC_CAPTURE_ID.test(String(data.sessionId)) && isEmptyMacCapture(String(data.sessionId), {
+            canonicalCount: (indexed ?? []).filter(e => e?.c?.text).length + (legacy ?? []).filter(c => c?.text).length,
+            receivedCount: Array.isArray(data.receivedIndices) ? data.receivedIndices.length : 0,
+            emptyCompletionCount: data.emptyCompletions && typeof data.emptyCompletions === 'object' ? Object.keys(data.emptyCompletions).length : 0,
+            ...macCaptureDiskEvidence(String(data.sessionId)),
+          })
           // Active retention is idle-based. Long meetings are not purged merely
           // because their original start time is old.
-          if (restoresAtBoot(data.sessionId, Date.now() - lastActivityAt, LOCAL_FIRST_MEETING_IDLE_RETENTION_MS)) {
+          if (restoresAtBoot(data.sessionId, Date.now() - lastActivityAt, LOCAL_FIRST_MEETING_IDLE_RETENTION_MS, emptyMacCapture)) {
             const chunks: TranscriptChunk[] = []
             if (indexed) {
               for (const e of indexed) {
@@ -1136,7 +1221,16 @@ function recoverSessions(): void {
             })
             rememberDeletedSession(data.sessionId)
             persistClosedSessions()
-            unlinkSync(resolve(CHUNK_PERSIST_DIR, file))
+            if (emptyMacCapture) {
+              const target = moveActiveSessionFileAside(
+                resolve(CHUNK_PERSIST_DIR, file), data.sessionId, STALE_ACTIVE_SESSION_DIR, 'empty_mac_capture', Date.now(),
+                { lastActivityAt, note: 'Mac capture never received audio; closed at boot past the idle retention' },
+              )
+              if (target) console.warn(`[session-recovery] Closed empty Mac capture ${data.sessionId} (no audio received, idle ${Math.round((Date.now() - lastActivityAt) / 3_600_000)}h) \u2192 ${target}`)
+              else unlinkSync(resolve(CHUNK_PERSIST_DIR, file))
+            } else {
+              unlinkSync(resolve(CHUNK_PERSIST_DIR, file))
+            }
           }
         }
       } catch { /* skip corrupt files */ }
@@ -1387,6 +1481,12 @@ setInterval(() => {
     sweepStaleActiveSessionFilesNow(Date.now())
   } catch (error) {
     console.error(`[cleanup] Stale active-session sweep failed: ${error instanceof Error ? error.message : error}`)
+  }
+  // 7.0.123: its own try, like its neighbours. A Mac capture that never received audio would otherwise live forever.
+  try {
+    sweepEmptyMacCapturesNow(Date.now())
+  } catch (error) {
+    console.error(`[cleanup] Empty Mac capture sweep failed: ${error instanceof Error ? error.message : error}`)
   }
   // DELIBERATELY ITS OWN TRY. This used to sit inside the block above, one line after
   // purgeExpiredQuarantine, so a throw anywhere in that sweep meant auto-recovery

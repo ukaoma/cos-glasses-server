@@ -99,7 +99,7 @@ import { ForkJobLedger, fileForkJobPersistence } from './lib/fork-job-ledger.js'
 import { nativeHead, realNativeHeadDeps, registerClaudeTranscriptHint } from './lib/native-head.js'
 import { threadOccupancy, holderActivity } from './lib/thread-occupancy.js'
 import { displayRouter } from './routes/display.js'
-import { transcribeStreamRouter, getActiveTranscriptionSessionCount, getTranscriptionSessionLiveness } from './routes/transcribe-stream.js'
+import { transcribeStreamRouter, getActiveTranscriptionSessionCount, getTranscriptionSessionLiveness, installRecordingLiveProbe, isTranscriptionRecordingLive } from './routes/transcribe-stream.js'
 import { installCodexRolloutProbe } from './lib/codex-rollout-watermark.js'
 import { meetingRouter, resumeAutonomousMeetingSaves, resumeMeetingFinalizationJobs, scheduleTranscriptCleanupSweep, transcriptCleanupRouteDeps } from './routes/meeting.js'
 import { createTranscriptCleanupRouter } from './routes/transcript-cleanup.js'
@@ -138,7 +138,7 @@ import { homeAreaRouter } from './routes/home-area.js'
 import { createSttSettingsRouter } from './routes/stt-settings.js'
 import { createSpeakerShadowRouter } from './routes/speaker-shadow.js'
 import { configureSpeakerShadow, speakerShadowLeaseActive } from './lib/speaker-shadow.js'
-import { setRecordingLiveProbe, startPreviewWarmLoop, stopPreviewWarmLoop } from './lib/stt-runtime.js'
+import { startPreviewWarmLoop, stopPreviewWarmLoop } from './lib/stt-runtime.js'
 import { findPinnedCli, killParakeetChildren, sweepParakeetStaging, sweepStaleParakeetTmp } from './lib/parakeet.js'
 import { handoffsRouter } from './routes/handoffs.js'
 import { recoveryRouter } from './routes/recovery.js'
@@ -1666,7 +1666,7 @@ recoverInterruptedNaming()
 app.use('/api', voiceRouter)
 app.use('/api', glossaryRouter)
 app.use('/api', homeAreaRouter)
-app.use('/api', createSttSettingsRouter({ recordingLive: () => getActiveTranscriptionSessionCount() > 0 }))
+app.use('/api', createSttSettingsRouter({ recordingLive: () => isTranscriptionRecordingLive() }))
 // 6.95.0: speaker merge shadow mode, read only (GET proposals and status).
 app.use('/api', createSpeakerShadowRouter())
 app.use('/api', handoffsRouter)
@@ -2094,7 +2094,7 @@ listenRequiredServers(listeners).then(() => {
       if (swept.restored) console.log('[stt] Restored the Parakeet install a crash left mid-swap')
       sweepStaleParakeetTmp()
     } catch { /* best effort */ }
-    setRecordingLiveProbe(() => getActiveTranscriptionSessionCount() > 0)
+    installRecordingLiveProbe()
     // Hash the pinned FluidAudio CLI once at boot so the first Settings GET already knows `installable`.
     void findPinnedCli().catch(() => null)
     startPreviewWarmLoop()

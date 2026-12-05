@@ -191,9 +191,14 @@ export interface StrandedSweepResult {
  * Boot recovery: does a persisted session come back open? Idle past the retention closes it as expired, except a
  * Mac capture, whose audio COS Control still holds and may deliver after this restart (6.73.9, same incident as the
  * sweep guard below).
+ *
+ * 7.0.123: except an EMPTY Mac capture (lib/empty-mac-capture.ts: no audio of any kind ever reached the server). Idle
+ * past the retention there is nothing server-side to recover, and restoring it kept a 72 h shell in the session map
+ * that held the Parakeet warm-up off (mac_54df7e5d, 2026-12-05). Below the retention it still restores, so Control can
+ * deliver after a crash; the minute sweeper closes it once it has been quiet a full window after boot.
  */
-export function restoresAtBoot(sessionId: string, idleMs: number, retentionMs: number): boolean {
-  return MAC_CAPTURE.test(sessionId) || idleMs < retentionMs
+export function restoresAtBoot(sessionId: string, idleMs: number, retentionMs: number, emptyMacCapture = false): boolean {
+  return (MAC_CAPTURE.test(sessionId) && !emptyMacCapture) || idleMs < retentionMs
 }
 
 export function sweepStrandedSessions(input: StrandedSweepInput): StrandedSweepResult {
