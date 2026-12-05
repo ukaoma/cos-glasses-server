@@ -96,7 +96,7 @@ import {
   warnEvenSpeakerRoleApplyNotImplemented,
   type EvenSpeakerRoleHistogram,
 } from '../lib/even-hub-speaker-role.js'
-import { archiveSessionAudio, runMeetingAudioRetention } from '../lib/meeting-audio-archive.js'
+import { archiveSessionAudio, runMeetingAudioRetentionAsync } from '../lib/meeting-audio-archive.js'
 import { sweepStalePendingBatch } from '../lib/pending-batch-retention.js'
 import {
   DISCARDED_RETENTION_MS,
@@ -1413,8 +1413,9 @@ setInterval(() => {
   // Meeting audio for review: 7-day window, then an 8 GB budget as a backstop.
   // Order matters — sweep expiry FIRST so the cap only ever evicts audio still
   // inside its window instead of racing the sweeper for the same files.
-  try {
-    const { swept, capped } = runMeetingAudioRetention()
+  // 2026-12-05: off the event loop. The sync pass stat-walked every retained chunk twice
+  // (25k files: 2.7 to 5.4 s blocked, every minute). One pass at a time.
+  void runMeetingAudioRetentionAsync().then(({ swept, capped }) => {
     if (swept.removed.length > 0) {
       console.log(`[meeting-audio] Retention swept ${swept.removed.length} session(s), freed ${(swept.bytesFreed / 1e6).toFixed(1)} MB`)
     }
@@ -1424,7 +1425,7 @@ setInterval(() => {
         + `${(capped.bytesBefore / 1e9).toFixed(2)} GB -> ${(capped.bytesAfter / 1e9).toFixed(2)} GB`,
       )
     }
-  } catch { /* non-critical */ }
+  }).catch(() => { /* non-critical */ })
 
   // Purge training-audio WAVs past the retention window. Per file, not per
   // directory: chunks for one speaker accumulate over weeks, so an
