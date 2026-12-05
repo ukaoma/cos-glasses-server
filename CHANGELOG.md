@@ -2,6 +2,9 @@
 
 - A Mac recording that never received any sound no longer stays open forever. On 7.0.122 one such recording kept live preview and Mac dictation on Whisper instead of Parakeet, and made COS Control say a recording was in progress. Parakeet now warms, and can be installed, whenever no recording is receiving audio, whatever older recordings the server still holds.
 - A Mac recording with no audio of any kind (no system chunk, no microphone chunk, no saved audio) closes after 30 quiet minutes, or at startup once it has been idle for 4 hours. Its file moves to stale-active-session-files, where it is kept for 7 days. A recording with any audio, the microphone track included, is never closed this way.
+- The server no longer freezes for seconds at a time. On a large Mac its event loop was blocked 2 to 27 seconds about 40 times an hour, and the phone showed "Server updates: Reconnecting" during each one. The meeting-merge pass (8 to 12 seconds), the meetings list (0.6 to 2.8 seconds per request) and the audio checks in health and the minute cleanup (1 to 5 seconds) no longer block it. The meetings list runs on a background thread and returns the same rows; a merge pass takes a little longer but no longer blocks anything.
+- Health's review-audio figures can be up to 30 seconds old: health answers with the remembered figure and refreshes it in the background. After a sweep or an eviction it still waits for a fresh one.
+- When the server is blocked for more than 2 seconds, its log adds a second line saying what blocked it: the request or job, the file work it did and a short stack. COS_STALL_ATTRIBUTION=0 turns that off, and COS_MEETING_LIST_WORKER=0 keeps the meetings list on the main thread.
 
 ## 7.0.122
 
