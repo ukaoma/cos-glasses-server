@@ -1,3 +1,13 @@
+## 7.0.123-stall.1 (private candidate)
+
+The server no longer freezes for seconds at a time. On a large Mac its event loop was blocked 2 to 27 seconds about 40 times an hour, and the phone showed "Server updates: Reconnecting" during each one. Three jobs did it, measured on a copy of a real Mac's files:
+
+- The meeting-merge pass read every operations sidecar on the main thread whenever one changed: 8 to 12 seconds. It now reads one file at a time without blocking.
+- The meetings list read every saved meeting's notes on the main thread: 0.6 to 2.8 seconds per request. It now runs on a background thread and returns the same rows.
+- Health and the once-a-minute audio cleanup checked every kept audio chunk on the main thread: 1 to 5 seconds. They now check off the main thread and remember folders that have not changed.
+
+When the server is blocked for more than 2 seconds, its log now says what blocked it: the request or job, the file work it did and a short stack.
+
 ## 7.0.122
 
 - Attach up to ten photos or files per turn. One tap on the paperclip opens the system picker. Messages shows the attachment count, keeps thumbnails in a compact tray and leaves room to read while typing. Model and effort options sit below the reply field.
