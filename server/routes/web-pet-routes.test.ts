@@ -140,7 +140,7 @@ it('Same as my Mac follows its marked pack and exposes four Session 1 strips onl
   const pack = path.join(support, 'Session Pet Pack')
   fs.mkdirSync(pack)
   const marker = path.join(pack, '.cos-sprite-pack-v1')
-  const variants = Array.from('abcd', letter => ({ id: 'working-' + letter, file: `windu-crossstep-final-working-${letter}-1x-1.png` }))
+  const variants = Array.from('abcd', letter => ({ id: 'working-' + letter, file: `windu-crossstep-final-working-${letter}-1x-1.png`, bodyFile: 'tail.png', entryFile: 'clear.png' }))
   try {
     for (const v of variants) fs.writeFileSync(path.join(pack, v.file), strip(177, 8, 8))
     fs.writeFileSync(path.join(pack, 'duel.png'), strip(148, 8, 8))
@@ -163,5 +163,41 @@ it('Same as my Mac follows its marked pack and exposes four Session 1 strips onl
     expect((await fetch(base + '/web-pet/sheet/duel/0?variant=1')).status).toBe(404)
     fs.unlinkSync(path.join(pack, variants[2].file))
     expect((await manifest()).poses.working.opponents).toBeUndefined()
+  } finally { fs.rmSync(pack, { recursive: true, force: true }) }
+})
+
+// 7.0.125: the rotation gate reads the pack's own manifest. 7.0.124 matched the 0.5.450 cross-step's file names, 177 frames and
+// handoff 164, so Control 0.5.452's polished cross-step (142 frames, handoff 131, new names) played cast A only on Today.
+it('rotates any Session 1 pack whose casts share one tail, and no pack whose casts carry their own', async () => {
+  const pack = path.join(support, 'Session Pet Pack')
+  fs.mkdirSync(pack)
+  try {
+    fs.writeFileSync(path.join(pack, '.cos-sprite-pack-v1'), '.cos-sprite-pack-v1')
+    const variants = Array.from('abcd', letter => ({ id: 'working-' + letter, file: `windu-crossstep-polish-working-${letter}-1x-1.png`,
+      bodyFile: 'windu-crossstep-polish-patrol-handoff-1x-1.png', entryFile: 'windu-crossstep-polish-clear-1x-1.png' }))
+    for (const v of variants) fs.writeFileSync(path.join(pack, v.file), strip(142, 8, 8))
+    const write = (row: object) => fs.writeFileSync(path.join(pack, 'session-pet-states.json'), JSON.stringify({ poses: { working: row } }))
+    const manifest = async () => (await fetch(base + '/web-pet?pet=mac')).json()
+    const polished = { frames: 142, interval: 0.02, file: variants[0].file, rotation: { version: 1, handoffFrame: 131, variants } }
+    write(polished)
+    const { working } = (await manifest()).poses
+    expect(working).toMatchObject({ frames: 142, interval: 0.02 })
+    expect(working.opponents).toHaveLength(4)
+    for (const urls of working.opponents.slice(1)) expect((await fetch(base + urls[0].slice(4))).status).toBe(200)
+    // Casts with their own body layers end differently: swapping whole strips would cut a different tail in.
+    write({ ...polished, rotation: { ...polished.rotation, variants: variants.map(v => ({ ...v, bodyFile: v.id + '-body.png' })) } })
+    expect((await manifest()).poses.working.opponents).toBeUndefined()
+    write({ ...polished, rotation: { ...polished.rotation, variants: variants.map(v => ({ ...v, entryFile: v.id + '-entry.png' })) } })
+    expect((await manifest()).poses.working.opponents).toBeUndefined()
+    write({ ...polished, rotation: { ...polished.rotation, handoffFrame: 143 } })
+    expect((await manifest()).poses.working.opponents).toBeUndefined()
+    write({ ...polished, rotation: { ...polished.rotation, version: 2 } })
+    expect((await manifest()).poses.working.opponents).toBeUndefined()
+    write({ ...polished, rotation: { ...polished.rotation, variants: [...variants, { ...variants[0], id: 'working-e' }] } })
+    expect((await manifest()).poses.working.opponents).toBeUndefined()
+    write({ ...polished, rotation: { ...polished.rotation, variants: [{ ...variants[0], file: '../outside.png' }, ...variants.slice(1)] } })
+    expect((await manifest()).poses.working.opponents).toBeUndefined()
+    write(polished)
+    expect((await manifest()).poses.working.opponents).toHaveLength(4)
   } finally { fs.rmSync(pack, { recursive: true, force: true }) }
 })

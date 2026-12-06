@@ -2432,6 +2432,7 @@
     return merged;
   }
   var PET_HEIGHT = 140;
+  var PET_INSET = 1; // display px trimmed from each side of a frame (Session 1 polish, 2026-12-06)
   // 6.99.27 (Miles 11/07 09:29, "there wasn't an option for the pet to interact with the questions"): the questions
   // this page holds (panes/questions.js), the ones that can be answered here. One key per session, as Needs you keys
   // them.
@@ -2534,8 +2535,11 @@
     var chunk = Math.floor(frame / spec.perChunk), inChunk = frame % spec.perChunk;
     var count = Math.min(spec.perChunk, spec.frames - chunk * spec.perChunk);
     el.style.backgroundImage = 'url("' + spec.chunks[chunk] + '")';
-    el.style.backgroundSize = Math.round(count * spec.frameWidth * scale) + 'px ' + PET_HEIGHT + 'px';
-    el.style.backgroundPosition = '-' + Math.round(inChunk * spec.frameWidth * scale) + 'px 0';
+    // Each frame's offset comes from the drawn sheet's own cell width, and the window shows the cell less
+    // PET_INSET px per side, so a rounded offset or a fractional page zoom never samples a neighbouring cell.
+    var sheetWidth = Math.round(count * spec.frameWidth * scale);
+    el.style.backgroundSize = sheetWidth + 'px ' + PET_HEIGHT + 'px';
+    el.style.backgroundPosition = '-' + (Math.round(inChunk * sheetWidth / count) + PET_INSET) + 'px 0';
   }
   function petLoadImages(spec) {
     return Promise.all(spec.chunks.map(function (url) {
@@ -2711,7 +2715,7 @@
           box.querySelector('.pet-caption').textContent = label;
           petButtonState(box, c, label);
           var el = box.querySelector('.pet-sprite'), scale = PET_HEIGHT / spec.height;
-          el.style.width = Math.round(spec.frameWidth * scale) + 'px';
+          el.style.width = (Math.floor(spec.frameWidth * scale) - 2 * PET_INSET) + 'px';
           petPaint(el, spec, 0, scale);
           if (still || spec.frames < 2) return;
           if (rotate === true) { playPetOpponents(box, el, spec, scale, token); return; }

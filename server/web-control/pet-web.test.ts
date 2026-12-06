@@ -145,7 +145,10 @@ it('Today plays all four opponents at authored elapsed time, then switches to th
     await vi.advanceTimersByTimeAsync(5)
     const seen = [art().backgroundImage]
     await vi.advanceTimersByTimeAsync(16)
-    expect(art().backgroundPosition).toBe('-88px 0')
+    // 7.0.125: the offset comes from the drawn sheet's cell width (87.5 px here) plus the 1 px inset, and the window is
+    // the cell less 1 px per side, so a rounded offset or a fractional zoom never shows a neighbouring frame's edge.
+    expect(art().backgroundPosition).toBe('-89px 0')
+    expect(art().width).toBe('85px')
     await vi.advanceTimersByTimeAsync(177 * 16 - 16)
     for (let n = 1; n <= 4; n++) {
       seen.push(art().backgroundImage)

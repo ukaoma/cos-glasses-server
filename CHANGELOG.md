@@ -1,3 +1,8 @@
+## 7.0.125
+
+- On Today, Same as my Mac rotates all four opponents for the polished Miles Windu cross-step in COS Control 0.5.452. Opponent rotation now follows the pet pack's own manifest: a Session 1 rotation whose casts share one ending turns it on. 7.0.124 recognized only the 0.5.450 cross-step's exact files, so the polished one played a single opponent.
+- The Today pet draws each frame from the drawn sheet's own cell width and trims 1 px from each side, so a neighbouring frame's edge never shows as a thin line, at any page zoom.
+
 ## 7.0.124
 
 - On Today, Same as my Mac follows the active pet pack. With one running session, Miles Windu plays the cross-step at its Mac timing and cycles through four opponents.

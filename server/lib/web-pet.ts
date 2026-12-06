@@ -63,7 +63,7 @@ function insideDir(dir: string, name: unknown): string | null {
 
 /** Read the Mac's pet. Poses with a missing, unreadable or mismatched strip are left out. */
 export function readPetSources(dir: string): Partial<Record<WebPetPose, PetPoseSource>> {
-  let map: { poses?: Record<string, { file?: unknown; frames?: unknown; interval?: unknown; rotation?: { version?: number; handoffFrame?: number; variants?: { id?: string; file?: string }[] } }> }
+  let map: { poses?: Record<string, { file?: unknown; frames?: unknown; interval?: unknown; rotation?: { version?: number; handoffFrame?: number; variants?: { id?: string; file?: string; bodyFile?: string; entryFile?: string }[] } }> }
   const mapFile = path.join(dir, 'session-pet-states.json')
   try {
     // Only a regular file is read: readFileSync on a FIFO blocks the event loop.
@@ -87,25 +87,32 @@ export function readPetSources(dir: string): Partial<Record<WebPetPose, PetPoseS
       pose, file, frames, interval: Number.isFinite(interval) && interval >= 0.01 && interval <= 2 ? interval : 0.12,
       width: size.width, height: size.height, size: stat.size, mtimeMs: stat.mtimeMs,
     }
-    // These four finished strips share a pixel-identical patrol tail and transparent incoming layer
-    // from frame 164. Changing full strips at the loop boundary reproduces the native handoff.
-    const variants = row.rotation?.variants
-    if (pose === 'working' && row.file === 'windu-crossstep-final-working-a-1x-1.png'
-        && frames === 177 && row.rotation?.version === 1 && row.rotation.handoffFrame === 164
-        && Array.isArray(variants) && variants.length === 4) {
+    // Session 1's casts rotate here when its own manifest says they share one ending: a version 1 rotation of 2 to 4
+    // full strips, the first being the row's strip, all with one body and one entry layer. The native player draws
+    // that shared body from the handoff frame on, so every cast ends on the same solo tail and changing whole strips
+    // at the loop boundary reproduces the native handoff. (7.0.124 matched the 0.5.450 file names, 177 frames and
+    // handoff 164 literally, so the polished 142-frame cross-step in Control 0.5.452 played one cast only.) Casts
+    // with their own body layers (every duel, trio and swarm, and the older Session 1 packs) stay off.
+    const rotation = row.rotation
+    const variants = rotation?.variants
+    const handoff = rotation?.handoffFrame
+    if (pose === 'working' && rotation?.version === 1 && Number.isInteger(handoff) && handoff! > 1 && handoff! <= frames
+        && Array.isArray(variants) && variants.length >= 2 && variants.length <= 4 && variants[0]?.file === row.file
+        && variants.every(v => typeof v?.file === 'string' && typeof v.bodyFile === 'string' && typeof v.entryFile === 'string'
+          && v.bodyFile === variants[0].bodyFile && v.entryFile === variants[0].entryFile)) {
       const opponents: PetPoseSource[] = []
-      for (const [i, letter] of ['a', 'b', 'c', 'd'].entries()) {
-        const name = `windu-crossstep-final-working-${letter}-1x-1.png`
-        if (variants[i]?.file !== name || variants[i]?.id !== `working-${letter}`) break
-        const candidate = path.join(dir, name)
+      for (const v of variants) {
+        const candidate = insideDir(dir, v.file)
+        if (!candidate) break
         const geometry = pngSize(candidate)
         if (geometry?.width !== size.width || geometry.height !== size.height) break
         try {
           const info = fs.statSync(candidate)
+          if (!info.isFile()) break
           opponents.push({ ...out[pose]!, file: candidate, size: info.size, mtimeMs: info.mtimeMs })
         } catch { break }
       }
-      if (opponents.length === 4) out[pose]!.opponents = opponents
+      if (opponents.length === variants.length) out[pose]!.opponents = opponents
     }
   }
   return out
