@@ -1,3 +1,10 @@
+## 7.0.126
+
+- Work has a Coordination view, after History. It shows the record your Claude, Codex and Cursor build sessions keep in COORD, one row per build: its versions, who owns it, and its steps drawn as a line, filled in that platform's colour. A tap opens the steps, the lane and its swift-slot lease, and that build's latest lines. Above the rows, which platform owns how many and whether the swift slot is held; below them, the latest lines sessions wrote.
+- Add a note, on that view and in each build's row, appends one line to COORD from you, marked "Miles via COS web (signed-in)". It is refused with the API token, keeps your words if anything goes wrong, and says what it adds before you send it. A note is a request, not an approval.
+- COS reads COORD in chunks and never blocks the server while it does; when the file has not changed a read takes about 2 ms.
+- Steps are counted from lines a session writes: START, then STEP n/N or MILESTONE, then END. HEAVY START and HEAVY END mark a test run and never end a build. Without those lines the view reads the stage from words like BUILT, INSTALLED and PUBLISHED and says so, or shows no count.
+
 ## 7.0.125
 
 - On Today, Same as my Mac rotates all four opponents for the polished Miles Windu cross-step in COS Control 0.5.452. Opponent rotation now follows the pet pack's own manifest: a Session 1 rotation whose casts share one ending turns it on. 7.0.124 recognized only the 0.5.450 cross-step's exact files, so the polished one played a single opponent.
