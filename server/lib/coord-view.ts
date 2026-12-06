@@ -323,7 +323,7 @@ export interface CoordMarkers {
   step: number
   problem: 'blocked' | 'held' | null
   to: string | null
-  /** Step convention: START (or HEAVY START) opens, `STEP n/N` and MILESTONE mark progress, END (or HEAVY END) closes. */
+  /** Step convention: START opens, `STEP n/N` and MILESTONE mark progress, END closes. HEAVY START/END bracket a test run only. */
   opens: boolean
   closes: boolean
   stepOf: { n: number; total: number } | null
@@ -333,9 +333,11 @@ export interface CoordMarkers {
 /**
  * THE STEP CONVENTION (Coordination tab owner, 2026-12-06). COORD has no step field, so a lane that wants its progress
  * counted writes it into its own lines:
- *   START (or HEAVY START)      opens the work
+ *   START                       opens the work
  *   STEP n/N  or  MILESTONE     one milestone per line; `STEP 2/5` names its place and the total
- *   END (or HEAVY END)          closes it
+ *   END                         closes it
+ * HEAVY START and HEAVY END bracket one heavy test or build run inside the work, so they neither open nor close it:
+ * "STEP 3/7" then "HEAVY END" (the suite finished) must still read 3 of 7, never 7 of 7.
  * A coordination with any STEP n/N or MILESTONE line has stepsSource "convention". Without one, the milestone words
  * (BUILT, PASS, GREEN, INSTALLED, BETA, PUBLISHED...) give an "inferred" step over COORD_STEPS; with neither,
  * stepsSource is "none" and the UI shows no count.
@@ -394,8 +396,8 @@ export function coordMarkersOf(entry: Pick<CoordEntry, 'kind' | 'head' | 'lease'
   const milestone = add('MILESTONE', /\bMILESTONE\b/.test(t))
   return {
     markers, step, problem, to: to ? to[1].trim() : null,
-    opens: markers.includes('START') || markers.includes('HEAVY START'),
-    closes: markers.includes('END') || markers.includes('HEAVY END'),
+    opens: markers.includes('START'),
+    closes: markers.includes('END'),
     stepOf, milestone,
   }
 }

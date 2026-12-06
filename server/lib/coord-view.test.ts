@@ -250,9 +250,24 @@ describe('grouping into coordinations', () => {
     let c = buildCoordinations(parseText(lines.join('\n')).entries, { now: NOW }).coordinations[0]
     expect(c.stepsSource).toBe('convention')
     expect(c.step).toMatchObject({ index: 3, total: null, label: '0.5.460 MILESTONE notarized' })
+    // HEAVY END closes a test run, not the work: still open, no total.
     lines.push('- 2026-12-06 08:30 CST Codex lane (bbbb2222) 0.5.460 HEAVY END')
     c = buildCoordinations(parseText(lines.join('\n')).entries, { now: NOW }).coordinations[0]
+    expect(c.step).toMatchObject({ index: 3, total: null })
+    lines.push('- 2026-12-06 08:40 CST Codex lane (bbbb2222) 0.5.460 END')
+    c = buildCoordinations(parseText(lines.join('\n')).entries, { now: NOW }).coordinations[0]
     expect(c.step).toMatchObject({ index: 4, total: 4 })
+  })
+
+  it('a HEAVY END after STEP 3/7 keeps 3 of 7 (a finished suite is not a finished build)', () => {
+    const lines = [
+      '- 2026-12-06 08:00 CST Claude lead (aaaa1111) START server 7.0.203',
+      '- 2026-12-06 08:10 CST Claude lead (aaaa1111) 7.0.203 STEP 3/7 built',
+      '- 2026-12-06 08:15 CST Claude lead (aaaa1111) 7.0.203 HEAVY START full suite',
+      '- 2026-12-06 08:30 CST Claude lead (aaaa1111) 7.0.203 HEAVY END full suite',
+    ]
+    const c = buildCoordinations(parseText(lines.join('\n')).entries, { now: NOW }).coordinations[0]
+    expect(c.step).toMatchObject({ index: 3, total: 7 })
   })
 
   it('stepsSource is none when no line carries a step or milestone word', () => {
