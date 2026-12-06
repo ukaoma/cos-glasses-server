@@ -315,5 +315,7 @@ describe('Work > Coordination: house rules in the CSS', () => {
     for (const sel of green) expect(sel, sel).toMatch(/co-live|co-slot\.held|\.wk\[data-tab='coord'\]/)
     expect(WORK_CSS).not.toMatch(/\.co-composer \{[^}]*position: (fixed|sticky)/)
     expect(WORK_CSS).not.toMatch(/\.co-[\w-]+[^{]*\{[^}]*text-transform: uppercase/)
+    // Five words in the switch: on the folded Duo at 85% (rail beside the page) a 14 px gap put More on a second line.
+    expect(WORK_CSS).toMatch(/@media \(max-width: 599px\) \{ \.wk-tabs \{ column-gap: 10px; \} \}/)
   })
 })
