@@ -1021,7 +1021,9 @@
     // Anand slide 18: Refresh is the header's own icon (or a pull), so no copy of it here.
     work: { acts: [
       { label: 'Add task', icon: 'plus', go: '[data-wk="capture-toggle"]', bar: true, rail: false },
-      { label: 'Filters', icon: 'filter', go: '#wk-filter-btn', bar: true, rail: false }] },
+      { label: 'Filters', icon: 'filter', go: '#wk-filter-btn', bar: true, rail: false },
+      // 7.0.126: Coordination's Add a note (drawn only on that tab, so the bar shows it only there).
+      { label: 'Add a note', icon: 'compose', go: '[data-wk="co-note-open"]', bar: true, rail: false }] },
     meetings: { when: function (r) { return r.args.length > 0; }, acts: [
       { label: 'Ask about this meeting', icon: 'ask', field: '.mt-ask-input', bar: true }] },
     // due (navActsDue only): the route on which the action is sure to draw. Ask the graph is drawn in the Knowledge
@@ -12251,6 +12253,7 @@
   // Today as a place to act (panes/today-actions.js, Miles 11/06): what the Today cards show, a repaint after a
   // decision, and the Sessions reader's own pieces, so the overlay sends and reads through the reader's code.
   window.COSWeb.pane = function (name) { return PANES[name] || null; };
+  window.COSWeb.providerGlyph = sxGlyph;   // 7.0.126: Work's Coordination draws each platform's own mark
   // S1: shell.js's pane shortcuts ask the same question Cmd/Ctrl+K does: is a layer on screen?
   window.COSWeb.modalLayer = modalLayer;
   window.COSWeb.apiReadTimeoutMs = API_READ_TIMEOUT_MS;   // a pane's own read gives up when api()'s reads do (settings.js)

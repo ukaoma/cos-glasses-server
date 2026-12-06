@@ -116,6 +116,10 @@ describe('parser on a real COORD excerpt', () => {
     expect(coordPlatformOf('unattributed')).toBe('unknown')
     expect(splitCoordAuthor('Claude windu-s1-polish (local_b1da6fe6) TO CODEX (Windu lane): ready').author).toBe('Claude windu-s1-polish (local_b1da6fe6)')
     expect(splitCoordAuthor('Verified notarized Mac candidate 0.5.450 (505), commit x').author).toBe('unattributed')
+    // A marker word right after the name ends the author (7.0.126: "owner MILESTONE" split one session into two owners).
+    expect(splitCoordAuthor('Claude coord-view owner MILESTONE: three mocks landed').author).toBe('Claude coord-view owner')
+    expect(splitCoordAuthor('Claude windu-s1-polish (local_b1da6fe6) NOTE swift-slot: held').author).toBe('Claude windu-s1-polish (local_b1da6fe6)')
+    expect(splitCoordAuthor('Claude lead (8a3945bb) STEP 2/5 routes wired').author).toBe('Claude lead (8a3945bb)')
   })
 
   it('uses America/Chicago for an unlabelled time', () => {

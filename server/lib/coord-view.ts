@@ -177,7 +177,7 @@ function excerpt(text: string, max = COORD_EXCERPT_CHARS): string {
 
 const AGENT_WORD = '(?:Claude|Codex|Cursor|Miles|Fable|Grok|Opus|COS|Gemini|ONB\\d+|[A-Z]{2,5}\\d{1,2})'
 const AUTHOR_PAREN = new RegExp(`^(${AGENT_WORD}(?:\\s+[\\w.-]+){0,4}?\\s*\\([^()]{1,90}\\))`)
-const AUTHOR_WORDS = new RegExp(`^(${AGENT_WORD}\\b[^:,.;()\\[\\]]{0,50}?)(?=\\s+(?:TO|FOR|ACK|START|HEAVY|STATUS|PASS|FAIL|FAILED|GREEN|END|HANDOVER|BLOCKER|ACCEPTANCE|HELD|READY|BUILT|INSTALLED|per|on|in|at)\\b|\\s*[:,.;]|\\s*$)`)
+const AUTHOR_WORDS = new RegExp(`^(${AGENT_WORD}\\b[^:,.;()\\[\\]]{0,50}?)(?=\\s+(?:TO|FOR|ACK|START|HEAVY|STATUS|PASS|FAIL|FAILED|GREEN|END|HANDOVER|BLOCKER|ACCEPTANCE|HELD|READY|BUILT|INSTALLED|MILESTONE|STEP|NOTE|PROGRESS|OWNERSHIP|per|on|in|at)\\b|\\s*[:,.;]|\\s*$)`)
 
 /** The author at the start of an entry's text, and the rest. `unattributed` when none is written. */
 export function splitCoordAuthor(rest: string): { author: string; body: string } {

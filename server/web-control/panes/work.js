@@ -131,7 +131,7 @@
     tasks: null, caps: {}, complete: false, boardError: '', loading: false, loadedAt: 0,
     domains: null, open: null, openAvailable: false, openCaps: {}, openError: '', openAt: 0,
     sessions: {}, intake: null, intakeCaps: {}, intakeError: '', intakeLoading: false,
-    tab: ['review', 'board', 'history', 'focus'].indexOf(saved.tab) >= 0 ? saved.tab : 'board',
+    tab: ['review', 'board', 'history', 'focus', 'coord'].indexOf(saved.tab) >= 0 ? saved.tab : 'board',
     q: '', domain: '', scope: 'all', orders: saved.orders && typeof saved.orders === 'object' ? saved.orders : {},
     captureOpen: false, captureText: '', captureDomain: '', captureBusy: false, captureError: '',
     moreOpen: false, filtersOpen: false, mentionedOpen: false, mentionedAll: false, showAllDecisions: false, columnAll: {},
@@ -536,6 +536,7 @@
     if (poll) return;
     poll = setInterval(function () {
       if (W.parseRoute().pane !== 'work' || document.hidden) return;
+      if (S.tab === 'coord' && !W.parseRoute().args.length) coLoad(false);
       Promise.all([loadOpen(), loadSessions()]).then(function () {
         var key = activityKey();
         if (key === S.activityKey) return;   // nothing a card shows has changed
@@ -566,7 +567,7 @@
   function listBusy() {
     var a = document.activeElement;
     if (a && pane.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
-    return S.moreOpen || (S.captureOpen && !!S.captureText.trim()) || S.captureBusy;
+    return S.moreOpen || (S.captureOpen && !!S.captureText.trim()) || S.captureBusy || (S.tab === 'coord' && (S.co.sending || (!!S.co.composer && !!S.co.draft.trim())));
   }
   function backgroundPaint() {
     var r = W.parseRoute();
@@ -584,8 +585,19 @@
     (S.tasks || []).forEach(function (t) { if (t.domain) names[t.domain] = 1; });
     return Object.keys(names).sort();
   }
+  function coHeroLine() {
+    var list = coList(), live = list.filter(coLive).length, held = S.co.view && (S.co.view.leases || []).some(function (l) { return l && l.held; });
+    if (!S.co.view) return S.co.loading ? 'Reading COORD…' : 'The record your build sessions write.';
+    return list.length + (list.length === 1 ? ' coordination' : ' coordinations') + ' in the last ' + CO_HOURS + ' hours, ' + live + ' working now. Swift slot ' + (held ? 'held.' : 'free.');
+  }
   function hero() {
-    var line = S.tasks && !S.complete && !S.loading ? 'Showing available work. Task inventory is not confirmed complete.' : 'Your decisions, connected to the work.';
+    var coord = S.tab === 'coord';
+    var line = coord ? coHeroLine() : S.tasks && !S.complete && !S.loading ? 'Showing available work. Task inventory is not confirmed complete.' : 'Your decisions, connected to the work.';
+    if (coord) return '<header class="cx-hero" data-tint="work"><span class="cx-glyph">' + icon('work') + '</span>' +
+      '<div class="cx-hero-text"><h1 class="cx-title">Work</h1><p class="cx-detail-line">' + esc(line) + '</p></div>' +
+      '<div class="cx-actions"><button type="button" class="cx-btn quiet wk-add" data-wk="co-note-open" aria-expanded="' + (!!S.co.composer && S.co.composer.anchor === 'feed') + '">' +
+      icon('compose') + '<span>Add a note</span></button>' +
+      '<button type="button" class="cx-btn quiet wk-icon-btn pg-refresh" data-wk="refresh" aria-label="Refresh coordination" title="Refresh coordination"' + (S.co.loading ? ' disabled' : '') + '>' + icon('refresh') + '</button></div></header>';
     return '<header class="cx-hero" data-tint="work"><span class="cx-glyph">' + icon('work') + '</span>' +
       '<div class="cx-hero-text"><h1 class="cx-title">Work</h1><p class="cx-detail-line">' + esc(line) + '</p></div>' +
       // Anand slide 11: on the folded Duo this is "+ New task" beside the title (panes/work.css); elsewhere Add task.
@@ -607,7 +619,7 @@
       (S.intake || S.intakeError ? '<button type="button" role="menuitem" data-wk="tab" data-tab="sort">' + esc(sortTitle()) + '</button>' : '') +
       (S.caps.workBatch === 1 && S.caps.writable === true ? '<button type="button" role="menuitem" data-wk="tab" data-tab="waiting">Waiting on</button>' : '') + '</div>' : '';
     return '<div class="cx-switch wk-tabs" role="group" aria-label="Work view">' + tab('review', 'Your move', S.tab === 'review') + tab('board', 'Board', S.tab === 'board') +
-      tab('history', 'History', S.tab === 'history') +
+      tab('history', 'History', S.tab === 'history') + tab('coord', 'Coordination', S.tab === 'coord') +
       '<span class="wk-more"><button type="button" data-wk="more" aria-haspopup="menu" aria-expanded="' + S.moreOpen + '" aria-pressed="' + (moreOn ? 'true' : 'false') + '">' +
       esc(moreOn ? (S.tab === 'focus' ? 'Focus view' : S.tab === 'sort' ? 'Sort' : 'Waiting on') : 'More') + '<span class="wk-caret"></span></button>' + menu + '</span></div>';
   }
@@ -2611,6 +2623,219 @@
     });
   }
 
+  // ── Coordination (7.0.126, Miles 2026-12-06: direction A, stage lines) ──
+  // COORD, the line-by-line record the build sessions write, read through GET /api/coord/view (lib/coord-view.ts on the
+  // server: chunked async parse, never a blocking read). One row per coordination with its steps drawn as a line of
+  // segments; a tap opens the steps, its lanes and leases, and its own latest lines. "Add a note" appends one line through
+  // POST /api/coord/note (signed-in Control Web only; the line says "Miles via COS web (signed-in)"). Grouping and steps
+  // are derived by the server from the prose, so the page says so. Read on entering the tab, on Refresh, and with the
+  // 30 s check while the tab shows; a background read never repaints over a note being typed (listBusy).
+  var CO_HOURS = 48, CO_ENTRIES = 6, CO_FEED = 8, CO_MAX = 2000;
+  var CO_STATE = { building: 'Building', testing: 'Testing', ready: 'Ready', installed: 'Installed', beta: 'On beta', published: 'Published',
+    active: 'Active', held: 'Held', blocked: 'Blocked' };
+  var CO_PLATFORMS = [['claude', 'Claude'], ['codex', 'Codex'], ['cursor', 'Cursor']];
+  S.co = { view: null, loading: false, error: '', at: 0, open: {}, composer: null, draft: '', sending: false, sendError: '', sent: '' };
+  function coLoad(user) {
+    if (S.co.loading) return Promise.resolve();
+    S.co.loading = true; if (user) S.co.error = '';
+    return api('/api/coord/view?hours=' + CO_HOURS + '&entries=' + CO_ENTRIES).then(function (d) {
+      if (!d || d.v !== 1 || !Array.isArray(d.coordinations)) throw Object.assign(new Error('COORD could not be read.'), { status: 0 });
+      S.co.view = d; S.co.error = ''; S.co.at = Date.now();
+    }, function (err) {
+      S.co.error = err && err.status === 404 ? 'This server does not have Coordination yet. Update COS on your Mac.'
+        : err && err.status === 503 ? 'COS on your Mac could not read the COORD file. ' + rwLater('to try again.')
+        : (err && err.message) || 'COORD could not be read.';
+    }).then(function () { S.co.loading = false; if (S.tab !== 'coord') return; if (user) renderList(); else backgroundPaint(); });
+  }
+  function coShort(name) { return String(name || '').replace(/\s*\([^)]*\)/g, '').replace(/\s+(?:MILESTONE|STEP|NOTE|PROGRESS|START)\b.*$/, '').trim() || 'Unsigned'; }
+  function coPlatform(p) { return p === 'claude' || p === 'codex' || p === 'cursor' ? p : ''; }
+  function coGlyph(p) {
+    p = coPlatform(p);
+    if (p && W.providerGlyph) return W.providerGlyph(p);
+    return '<span class="co-glyph co-' + (p || 'none') + '" aria-hidden="true"></span>';
+  }
+  function coClock(iso) {
+    var d = W.toDate ? W.toDate(iso) : new Date(iso);
+    if (!d) return '';
+    var now = new Date(), same = d.toDateString() === now.toDateString();
+    var t = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    return same ? t : d.toLocaleDateString(undefined, { weekday: 'short' }) + ' ' + t;
+  }
+  function coAbout(c) {
+    if (!c) return '';
+    if (c.versions && c.versions.length) return c.versions.map(function (v) { return v.token; }).join(' + ');
+    return c.lanes && c.lanes[0] ? 'lane ' + c.lanes[0].lane : '';
+  }
+  function coTitle(c) { return c.id === 'coord-general' ? 'Other notes' : c.title || 'Coordination'; }
+  function coHeld(c) { return (c.leases || []).some(function (l) { return l && l.held; }); }
+  function coLive(c) {
+    if (coHeld(c)) return true;
+    var d = W.toDate ? W.toDate(c.lastAt) : null;
+    return !!d && Date.now() - d.getTime() < 15 * 60000 && ['building', 'testing', 'active'].indexOf(c.state) >= 0;
+  }
+  function coList() { return S.co.view && Array.isArray(S.co.view.coordinations) ? S.co.view.coordinations : []; }
+  function coById(id) { return coList().filter(function (c) { return c.id === id; })[0] || null; }
+  function coStateWord(c) {
+    var word = CO_STATE[c.state] || 'Active';
+    if (c.state === 'blocked' || c.state === 'held') return '<span class="co-needs">' + esc(word) + '</span>';
+    if (coLive(c)) return '<span class="co-live"><i aria-hidden="true"></i>' + esc(word) + '</span>';
+    return '<span class="co-quiet">' + esc(word) + '</span>';
+  }
+  // The line: one segment per step. Done steps take the colour of the platform that owns the coordination (the server
+  // does not say who wrote each step); a convention with no total yet ends in one open segment.
+  function coSegments(c) {
+    var st = c.step || {}, src = c.stepsSource;
+    if (src === 'none' || !st.index && !st.total) return null;
+    var total = st.total || (st.index + 1), done = Math.min(st.index || 0, total), owner = (c.owners || [])[0], p = coPlatform(owner && owner.platform) || 'none';
+    var names = src === 'inferred' ? st.steps || [] : [];
+    var segs = [];
+    for (var i = 0; i < total; i++) {
+      var cls = i < done ? 'done co-' + p : (!st.total && i === total - 1) ? 'open' : (i === done ? 'next' : '');
+      segs.push('<span class="co-seg ' + cls + '"' + (names[i] ? ' title="' + esc(CO_STATE[names[i]] || names[i]) + '"' : '') + '></span>');
+    }
+    var aria = st.total ? done + ' of ' + st.total + ' steps' : done + ' steps so far, no total yet';
+    var end = src === 'inferred' ? 'Published' : st.total ? 'Step ' + st.total : '';
+    return '<span class="co-line-wrap"><span class="co-line" role="img" aria-label="' + esc(aria) + '">' + segs.join('') + '</span>' +
+      '<span class="co-ends"><span>' + (c.firstAt ? 'Started ' + esc(coClock(c.firstAt)) : '') + '</span><span>' + esc(end) + '</span></span></span>';
+  }
+  function coNow(c) {
+    var st = c.step || {};
+    if (c.stepsSource === 'inferred') return 'Read from the lines: <b>' + esc(CO_STATE[st.label] || st.label || '') + '</b>, ' + st.index + ' of ' + st.total + '.';
+    if (c.stepsSource === 'convention') return (st.total ? 'Step ' + st.index + ' of ' + st.total : 'Step ' + st.index + ', no total yet') + ': <b>' + esc(st.label || '') + '</b>';
+    var last = (c.lastEntries || []).filter(function (e) { return e.kind === 'note'; }).slice(-1)[0];
+    return 'No steps written yet.' + (last ? ' <span>Latest: ' + esc(last.text.slice(0, 140)) + '</span>' : '');
+  }
+  function coSteps(c) {
+    var st = c.step || {}, names = st.steps || [];
+    if (c.stepsSource === 'none' || !names.length) return '';
+    var owner = (c.owners || [])[0], p = coPlatform(owner && owner.platform) || 'none';
+    return '<ol class="co-steps">' + names.map(function (n, i) {
+      var done = c.stepsSource === 'inferred' ? i < st.index : true;
+      return '<li class="' + (done ? '' : 'todo') + '"><span class="co-tick' + (done ? ' done co-' + p : '') + '" aria-hidden="true"></span><span class="co-s-t">' +
+        esc(c.stepsSource === 'inferred' ? (CO_STATE[n] || n) : n) + '</span></li>';
+    }).join('') + '</ol>';
+  }
+  function coLanes(c) {
+    var rows = (c.lanes || []).map(function (l) {
+      return '<li><span class="co-slot' + (l.held ? ' held' : '') + '" aria-hidden="true"></span><span>Lane ' + esc(l.lane) + (l.held ? ' holds the swift slot' : '') +
+        '. <span class="co-sub">' + (l.lastAt ? 'Last lease line ' + esc(coClock(l.lastAt)) : '') + '</span></span></li>';
+    });
+    return rows.length ? '<ul class="co-lanes">' + rows.join('') + '</ul>' : '';
+  }
+  function coEntryRow(e, c) {
+    var mine = /^Miles\b/.test(e.author || '');
+    var who = mine ? 'Your note' : e.kind === 'lease' ? 'coord.py' : coShort(e.author);
+    return '<li class="co-e ' + (mine ? 'mine' : e.kind) + '"><span class="co-e-t">' + esc(coClock(e.at)) + '</span>' + coGlyph(e.platform) +
+      '<span class="co-e-who">' + esc(who) + (c ? ' <span class="co-e-job">· ' + esc(coTitle(c)) + '</span>' : '') + '</span>' +
+      '<p class="co-e-text">' + esc(e.text) + '</p></li>';
+  }
+  function coFeed() {
+    var seen = {}, rows = [];
+    coList().forEach(function (c) { (c.lastEntries || []).forEach(function (e) { if (!seen[e.id]) { seen[e.id] = 1; rows.push({ e: e, c: c }); } }); });
+    rows.sort(function (a, b) { return String(b.e.at).localeCompare(String(a.e.at)) || String(b.e.id).localeCompare(String(a.e.id)); });
+    return rows.slice(0, CO_FEED);
+  }
+  function coComposer() {
+    var cmp = S.co.composer, c = cmp.id ? coById(cmp.id) : null, about = coAbout(c);
+    var len = S.co.draft.trim().length;
+    return '<form class="co-composer" data-wk-form="co-note"><label for="wk-co-text">Add a note to COORD</label>' +
+      '<textarea id="wk-co-text" class="field" rows="3" maxlength="' + CO_MAX + '" placeholder="Say it the way you would in chat.">' + esc(S.co.draft) + '</textarea>' +
+      '<label class="co-about"><span>About</span><select id="wk-co-about" class="field"><option value="">Everything</option>' +
+      coList().filter(function (x) { return x.id !== 'coord-general'; }).map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === cmp.id ? ' selected' : '') + '>' + esc(coTitle(x)) + '</option>'; }).join('') +
+      '</select></label>' +
+      '<p class="co-preview" id="wk-co-preview">Adds: Miles via COS web (signed-in): ' + esc((about ? 're ' + about + ': ' : '') + (S.co.draft.trim() || '...')) + '</p>' +
+      '<p class="co-fine">A note is a request, not an approval. Sessions read it at their next COORD check.</p>' +
+      (S.co.sendError ? '<p class="co-error" role="alert">' + esc(S.co.sendError) + '</p>' : '') +
+      '<div class="co-row"><button type="submit" class="cx-btn co-add" id="wk-co-send"' + (!len || len > CO_MAX || S.co.sending ? ' disabled' : '') + '>' + (S.co.sending ? 'Adding…' : 'Add to COORD') + '</button>' +
+      '<button type="button" class="cx-btn quiet" data-wk="co-note-cancel">Cancel</button></div></form>';
+  }
+  function coAnchor(id) { return S.co.composer && S.co.composer.anchor === id ? coComposer() : ''; }
+  function coView() {
+    var co = S.co, list = coList();
+    if (!co.view && co.loading) return W.skeletonRows(4);
+    var html = '';
+    if (co.error) html += '<div class="cx-notice warn wk-note"><span>' + esc(rwNow(co.error)) + '</span></div>';
+    if (co.sent) html += '<div class="cx-notice wk-note" role="status"><span>' + esc(co.sent) + '</span><button type="button" class="wk-text-btn" data-wk="co-sent-dismiss">Dismiss</button></div>';
+    if (!co.view) return html;
+    if (co.view.available === false) return html + '<p class="wk-muted wk-pad">No COORD file was found on your Mac.</p>';
+    // Share of the build: which platform owns each coordination, and the lines each wrote in the window.
+    var lines = { claude: 0, codex: 0, cursor: 0 }, owns = { claude: 0, codex: 0, cursor: 0 };
+    list.forEach(function (c) {
+      (c.owners || []).forEach(function (o) { var p = coPlatform(o.platform); if (p) lines[p] += o.entries || 0; });
+      var top = coPlatform(((c.owners || [])[0] || {}).platform); if (top) owns[top] += 1;
+    });
+    var total = lines.claude + lines.codex + lines.cursor;
+    var ownedBy = CO_PLATFORMS.filter(function (p) { return owns[p[0]]; });
+    var sentence = !list.length ? 'Nothing written to COORD in the last ' + CO_HOURS + ' hours.'
+      : ownedBy.length === 1 ? ownedBy[0][1] + ' owns ' + (owns[ownedBy[0][0]] === list.length ? (list.length === 1 ? 'it' : 'all ' + list.length) : owns[ownedBy[0][0]] + ' of ' + list.length) + '.'
+      : ownedBy.map(function (p) { return p[1] + ' owns ' + owns[p[0]]; }).join(', ') + '.';
+    var held = (co.view.leases || []).filter(function (l) { return l && l.held; });
+    var slot = held.length ? '<span class="co-slot held" aria-hidden="true"></span><span>Swift slot held by <b>' + esc(held[0].lane || held[0].holder || 'a lane') + '</b>' + (held[0].acquiredAt ? ' since ' + esc(coClock(held[0].acquiredAt)) : '') + '.</span>'
+      : '<span class="co-slot" aria-hidden="true"></span><span>Swift slot free.' + ((co.view.leases || [])[0] && co.view.leases[0].lastEventAt ? ' <span class="co-sub">Last lease line ' + esc(coClock(co.view.leases[0].lastEventAt)) + '.</span>' : '') + '</span>';
+    html += '<section class="co-sum" aria-label="Share of the build"><div><p class="co-sum-line">' + esc(sentence) + (total ? ' <b>Lines in the last ' + CO_HOURS + ' hours: ' + total + '.</b>' : '') + '</p>' +
+      (total ? '<div class="co-share" role="img" aria-label="' + esc(CO_PLATFORMS.map(function (p) { return p[1] + ' ' + lines[p[0]]; }).join(', ')) + '">' +
+        CO_PLATFORMS.map(function (p) { return lines[p[0]] ? '<i class="co-' + p[0] + '" style="width:' + (lines[p[0]] / total * 100).toFixed(1) + '%"></i>' : ''; }).join('') + '</div>' : '') +
+      '<ul class="co-key">' + CO_PLATFORMS.map(function (p) { return '<li><span class="co-dot co-' + p[0] + '" aria-hidden="true"></span>' + p[1] + ' <b>' + lines[p[0]] + '</b></li>'; }).join('') + '</ul></div>' +
+      '<p class="co-slot-line">' + slot + '</p></section>';
+    html += '<div class="co-h"><h2 class="co-h2">Coordinations</h2><span class="co-sub">Grouped from COORD lines' + (co.at ? ', read ' + esc(coClock(new Date(co.at).toISOString())) : '') + '</span></div>';
+    if (!list.length) html += '<p class="wk-muted wk-pad">No coordinations in the last ' + CO_HOURS + ' hours.</p>';
+    html += '<ul class="co-jobs">' + list.map(function (c) {
+      var open = !!co.open[c.id], owner = (c.owners || [])[0], segs = coSegments(c);
+      var row = '<li class="co-job"><button type="button" class="co-job-head" data-wk="co-toggle" data-id="' + esc(c.id) + '" aria-expanded="' + open + '">' +
+        '<span class="co-job-id"><span class="co-title">' + esc(coTitle(c)) + '</span>' + (c.versions && c.versions.length ? '<span class="co-ver">' + esc(c.versions.map(function (v) { return (v.product === 'server' ? 'server ' : v.product === 'control' ? 'Control ' : v.product === 'glasses' ? 'glasses ' : '') + v.token; }).join(' + ')) + '</span>' : '') + '</span>' +
+        '<span class="co-state">' + coStateWord(c) + '</span>' +
+        (owner ? '<span class="co-who">' + coGlyph(owner.platform) + '<b>' + esc(coShort(owner.name)) + '</b> owns it' + ((c.owners || []).length > 1 ? ', with ' + ((c.owners.length - 1) === 1 ? 'one other' : (c.owners.length - 1) + ' others') : '') + '</span>' : '') +
+        (segs || '') + '<span class="co-now">' + coNow(c) + '</span>' +
+        (c.stateReason ? '<span class="co-flag">' + esc(c.stateReason) + '</span>' : '') + '</button>';
+      if (open) {
+        row += '<div class="co-more">' + (coSteps(c) || '<p class="wk-muted">No steps written. A session counts its steps with STEP n/N or MILESTONE lines.</p>') +
+          '<div class="co-more-side">' + coLanes(c) + coAnchor(c.id) +
+          (S.co.composer && S.co.composer.anchor === c.id ? '' : '<div class="co-acts"><button type="button" class="cx-btn" data-wk="co-note-open" data-id="' + esc(c.id) + '">' + icon('compose') + 'Add a note</button></div>') +
+          '<h3 class="co-h3">Latest on this</h3><ul class="co-feed">' + (c.lastEntries || []).slice().reverse().map(function (e) { return coEntryRow(e, null); }).join('') + '</ul></div></div>';
+      }
+      return row + '</li>';
+    }).join('') + '</ul>';
+    html += '<div class="co-h"><h2 class="co-h2">Latest in COORD</h2></div>' + coAnchor('feed') +
+      '<ul class="co-feed">' + coFeed().map(function (r) { return coEntryRow(r.e, r.c); }).join('') + '</ul>' +
+      '<p class="co-sub co-foot">' + esc((co.view.source && co.view.source.file) || 'COORD') + ', the last ' + CO_HOURS + ' hours.</p>';
+    return html;
+  }
+  function coOpenComposer(id) {
+    S.co.composer = { id: id || '', anchor: id || 'feed' }; S.co.sendError = ''; S.co.sent = '';
+    if (id) S.co.open[id] = true;
+    renderList();
+    var box = $('wk-co-text');
+    if (box) { box.focus({ preventScroll: true }); if (box.scrollIntoView) box.scrollIntoView({ block: 'center', behavior: scrollBehavior() }); }
+  }
+  // A note is one COORD line: line breaks become spaces (the server refuses control characters).
+  function coNoteText() { return S.co.draft.replace(/\s*[\r\n]+\s*/g, ' ').trim(); }
+  var CO_ERRORS = {
+    web_session_required: 'Notes can only be added from a signed-in COS Control Web.',
+    text_required: 'Write the note first.', text_too_long: 'That note is too long. Keep it under 2,000 characters.',
+    text_control_chars: 'That note has characters COORD cannot hold. Remove them and try again.',
+    coordination_unknown: 'That coordination is no longer in the last 48 hours. Pick another, or Everything.',
+    coordination_id_invalid: 'That coordination could not be found. Pick another, or Everything.',
+    coord_file_not_found: 'No COORD file was found on your Mac.', coord_lock_busy: 'COORD was busy. Try again in a moment.'
+  };
+  function coSend() {
+    var text = coNoteText();
+    if (!text || text.length > CO_MAX || S.co.sending || !S.co.composer) return;
+    var id = S.co.composer.id, body = { text: text };
+    if (id) body.coordinationId = id;
+    S.co.sending = true; S.co.sendError = ''; renderList();
+    api('/api/coord/note', { method: 'POST', body: body }).then(function (d) {
+      var at = d && d.entry && d.entry.at;
+      S.co.sending = false; S.co.draft = ''; S.co.composer = null;
+      S.co.sent = 'Added to COORD' + (at ? ' at ' + coClock(at) : '') + '. Sessions read it at their next COORD check.';
+      renderList(); return coLoad(true);
+    }, function (err) {
+      S.co.sending = false;
+      var code = err && err.status === 403 ? 'web_session_required' : err && err.code;
+      S.co.sendError = ((code && CO_ERRORS[code]) || (err && err.status === 404 ? 'This server does not take notes yet. Update COS on your Mac.' : (err && err.message) || 'The note was not added.')) + ' Your note is still here.';
+      renderList(); var box = $('wk-co-text'); if (box) box.focus({ preventScroll: true });
+    });
+  }
+
   // ── render ───────────────────────────────────────────────
   function body() {
     if (!S.tasks) return W.skeletonRows(5);
@@ -2619,11 +2844,12 @@
     if (S.tab === 'focus') return focusView();
     if (S.tab === 'sort') return sortView();
     if (S.tab === 'waiting') return waitingView();
+    if (S.tab === 'coord') return coView();
     return board();
   }
   function listHtml() {
     return '<div class="cx wk" data-tint="work" data-tab="' + esc(S.tab) + '">' + hero() + captureForm() +
-      '<div class="wk-controls">' + tabs() + filters() + '</div>' + notices() + body() + '</div>';
+      '<div class="wk-controls">' + tabs() + (S.tab === 'coord' ? '' : filters()) + '</div>' + (S.tab === 'coord' ? '' : notices()) + body() + '</div>';
   }
   // Every scroller marked data-keep keeps its place across a repaint; the page keeps its own.
   function writeList(html) {
@@ -2661,7 +2887,7 @@
     // A tap on the card's own controls first lets go of the Work chat box, so its repaint is not held for the keyboard.
     if (act !== 'chat-plan' && chatComposerFocused()) { var held = $('wk-chat-text'); if (held) held.blur(); S.chatDeferred = false; }
     switch (act) {
-      case 'refresh': return refreshAll();
+      case 'refresh': if (S.tab === 'coord') { S.co.sent = ''; renderList(); return coLoad(true); } return refreshAll();
       case 'capture-toggle':
         S.captureOpen = !S.captureOpen;
         if (S.captureOpen && !S.captureDomain) S.captureDomain = S.domain || ((S.domains || [])[0] || {}).name || '';
@@ -2671,10 +2897,15 @@
         S.tab = t.getAttribute('data-tab'); S.moreOpen = false; S.pendingComplete = null; persist();
         if (S.tab === 'sort' && !S.intake && !S.intakeLoading) loadIntake(true);
         if (S.tab === 'waiting') { S.waiting = null; S.dropped = null; loadWaiting(); }
+        if (S.tab === 'coord' && !S.co.loading && (!S.co.view || Date.now() - S.co.at > 30000)) coLoad(true);
         if (W.parseRoute().args.length) return W.go('work');
         window.scrollTo(0, 0);
         return renderList();
       case 'more': S.moreOpen = !S.moreOpen; return renderList();
+      case 'co-toggle': S.co.open[id] = !S.co.open[id]; return renderList();
+      case 'co-note-open': return coOpenComposer(id || '');
+      case 'co-note-cancel': S.co.composer = null; S.co.draft = ''; S.co.sendError = ''; return renderList();
+      case 'co-sent-dismiss': S.co.sent = ''; return renderList();
       // 7.0.110 8A: Filter opens and closes the choices; an x resets its one filter. Focus stays on Filter either way
       // (the x it was on is gone), without scrolling the page.
       case 'filters': S.filtersOpen = !S.filtersOpen; renderList(); keepFilterFocus(); return;
@@ -2830,6 +3061,7 @@
       return;
     }
     if (el.id === 'wk-capture-domain') { S.captureDomain = el.value; return renderList(); }
+    if (el.id === 'wk-co-about' && S.co.composer) { S.co.composer.id = el.value; var box = $('wk-co-text'); if (box) S.co.draft = box.value; renderList(); var again = $('wk-co-about'); if (again) again.focus({ preventScroll: true }); return; }
     if (el.id === 'wk-link-month' && S.linkMeeting) { if (/^\d{4}-\d{2}$/.test(el.value)) { S.linkMeeting.month = el.value; loadPickerMeetings(); it = current(); if (it) renderDetail(it.id); } return; }
     if (el.name === 'wk-mode' || el.hasAttribute('data-wk-start')) {
       it = current(); if (!it) return;
@@ -2855,6 +3087,13 @@
     if (el.id === 'wk-q') {
       S.q = el.value;
       clearTimeout(typing); typing = setTimeout(renderList, 180);
+      return;
+    }
+    if (el.id === 'wk-co-text') {
+      S.co.draft = el.value; if (S.co.sendError) S.co.sendError = '';
+      var cmp = S.co.composer, c = cmp && cmp.id ? coById(cmp.id) : null, about = coAbout(c), n = coNoteText().length;
+      var pv = $('wk-co-preview'); if (pv) pv.textContent = 'Adds: Miles via COS web (signed-in): ' + (about ? 're ' + about + ': ' : '') + (coNoteText() || '...');
+      var sb = $('wk-co-send'); if (sb) sb.disabled = !n || n > CO_MAX || S.co.sending;
       return;
     }
     if (el.id === 'wk-capture-text') {
@@ -2925,6 +3164,7 @@
     if (!f) return;
     e.preventDefault();
     if (f === 'capture') return capture();
+    if (f === 'co-note') { var nb = $('wk-co-text'); if (nb) S.co.draft = nb.value; return coSend(); }
     if (f === 'search') { clearTimeout(typing); S.q = ($('wk-q') || {}).value || ''; renderList(); if (S.tab === 'board') searchMeaning(); }
   });
   // Sort's keys (j, k, s, e), as in Control, while Sort is showing and nothing is being typed.
@@ -2965,12 +3205,14 @@
       // included, and the read starts before the first paint, so a new card waits for it instead of reading as gone.
       if (S.reloadNext && !S.loading) { S.reloadNext = false; loadBoard(); }
       render();   // one paint now; loads that finish later go through backgroundPaint
+      if (S.tab === 'coord' && !args.length && !S.co.loading && (!S.co.view || Date.now() - S.co.at > 30000)) coLoad(true);
       if (!S.tasks && !S.loading) loadBoard();
       else if (!args.length && Date.now() - S.loadedAt > 60000 && !S.loading) loadBoard();
     },
     leave: function () { stopPoll(); stopHandoffPolls(); chatSave(true); },
     // For web-control/work-composer-web.test.ts: Work chat's steps, run against a fake server.
     // For web-control/work-filters-7110-web.test.ts: the list and the filter model.
+    _coord: { S: S, view: coView, load: coLoad, send: coSend, segments: coSegments, short: coShort, hero: coHeroLine },
     _filters: { S: S, filters: filters, listHtml: listHtml, renderList: renderList, changed: changedFilters, reset: resetFilter, scrollBehavior: scrollBehavior },
     _chat: { S: S, WM: WM, catalog: workModelCatalog, of: chatOf, plan: chatPlan, send: chatSend, stop: chatStop, again: chatAgain, poll: chatPoll, caps: loadChatCaps, readCaps: chatReadCaps,
       find: chatFindRound, planBody: chatPlanBody, context: chatContext, meter: chatMeter, readPlan: chatReadPlan, readInput: chatReadInput,

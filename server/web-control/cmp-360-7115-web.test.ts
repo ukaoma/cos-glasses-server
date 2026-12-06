@@ -66,10 +66,12 @@ describe('one pill row for every composer (panes/composer.css)', () => {
 describe('the open pane\'s actions, one table (folded rail; the open Duo\'s bar)', () => {
   const fn = (name: string) => { const a = APP.indexOf('  function ' + name + '('); let i = APP.indexOf('{', a), d = 0; for (; i < APP.length; i++) { if (APP[i] === '{') d++; else if (APP[i] === '}' && --d === 0) break } return APP.slice(a, i + 1) }
   const TABLE = APP.slice(APP.indexOf('  var RAIL_TABLE = {'), APP.indexOf('  function railPaneKey('))
-  function kit(sx: { view: string } = { view: 'sessions' }) {
+  // `absent`: controls not drawn. 7.0.126: Coordination's Add a note is drawn only on that tab, so by default it is absent.
+  function kit(sx: { view: string } = { view: 'sessions' }, absent: string[] = ['[data-wk="co-note-open"]']) {
     const el = (id: string) => ({ id, attrs: {} as Record<string, string>, innerHTML: '', hidden: true, getAttribute(k: string) { return this.attrs[k] ?? null }, setAttribute(k: string, v: string) { this.attrs[k] = v } })
     const ids: Record<string, any> = { 'rail-pane-acts': el('rail-pane-acts'), 'nav-pane-actions': el('nav-pane-actions') }
     const targets: Record<string, any[]> = {}
+    for (const sel of absent) targets[sel] = []
     const clicked: string[] = [], focused: string[] = []
     const document = { querySelectorAll: (sel: string) => (targets[sel] ||= [{ sel, getClientRects: () => [1], click() { clicked.push(sel) }, focus() { focused.push(sel) }, scrollIntoView() {} }]) }
     // eslint-disable-next-line no-new-func
@@ -94,6 +96,15 @@ describe('the open pane\'s actions, one table (folded rail; the open Duo\'s bar)
       expect([count(k.ids['rail-pane-acts'].innerHTML), k.ids['rail-pane-acts'].hidden], tag + ' rail').toEqual([rail, rail === 0])
       expect([count(k.ids['nav-pane-actions'].innerHTML), k.ids['nav-pane-actions'].hidden], tag + ' bar').toEqual([bar, bar === 0])
     }
+  })
+  it('7.0.126: on Work\'s Coordination tab the bar carries Add a note alone (Add task and Filters are not drawn there)', () => {
+    const k = kit(undefined, ['[data-wk="capture-toggle"]', '#wk-filter-btn'])
+    k.api.paint({ pane: 'work', args: [] })
+    expect([count(k.ids['nav-pane-actions'].innerHTML), count(k.ids['rail-pane-acts'].innerHTML)]).toEqual([1, 0])
+    expect(k.ids['nav-pane-actions'].innerHTML).toContain('data-rail-pane="work:2"')
+    expect(k.ids['nav-pane-actions'].innerHTML).toContain('aria-label="Add a note"')
+    expect(k.api.go('work:2')).toBe(true)
+    expect(k.clicked).toEqual(['[data-wk="co-note-open"]'])
   })
   it('repaints the same route when a target disappears and preserves action indices', () => {
     const k = kit(), r = { pane: 'work', args: [] }
