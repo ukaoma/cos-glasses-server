@@ -35,7 +35,7 @@ const VIEW = {
     { id: 'coord-v-0.5.460', title: 'Control 0.5.460', versions: [{ token: '0.5.460', product: 'control' }], state: 'testing', stateReason: null,
       stepsSource: 'convention', step: { index: 3, total: null, label: 'notarized', steps: ['start', 'signed', 'notarized'] },
       owners: [{ name: 'Codex lane (bbbb2222)', platform: 'codex', entries: 3, share: 1 }], lanes: [], leases: [], entryCount: 3, firstAt: iso(200), lastAt: iso(120),
-      lastEntries: [entry('e5', 120, 'Codex lane', 'codex', 'MILESTONE notarized')] },
+      lastEntries: [entry('e5', 120, 'Codex lane', 'codex', 'MILESTONE notarized'), entry('e6', 1, 'coord.py', 'tool', 'lease RELEASED swift-slot', 'lease')] },
     { id: 'coord-v-6.12.692', title: 'COS Glasses 6.12.692', versions: [{ token: '6.12.692', product: 'glasses' }], state: 'blocked', stateReason: 'FAIL after BUILT',
       stepsSource: 'inferred', step: { index: 3, total: 6, label: 'ready', steps: ['building', 'testing', 'ready', 'installed', 'beta', 'published'] },
       owners: [{ name: 'Claude lead (8a3945bb)', platform: 'claude', entries: 2, share: 1 }], lanes: [], leases: [], entryCount: 2, firstAt: iso(300), lastAt: iso(60),
@@ -196,6 +196,14 @@ describe('Work > Coordination: rows', () => {
     expect(r[0]).toContain('<b>Claude coord-view owner</b> owns it, with one other')
     expect(r[0]).not.toContain('8a3945bb')
   })
+  it('the version line shows only when the title does not already name the versions; unsigned lines are not an owner', async () => {
+    const h = load({ api: () => { const v = JSON.parse(JSON.stringify(VIEW)); v.coordinations[1].title = 'Lane codex-pack'; return Promise.resolve(v) } })
+    const r = rows(await onTab(h))
+    expect(r[0]).not.toContain('<span class="co-ver">')                    // "Server 7.0.126" already says 7.0.126
+    expect(r[1]).toContain('<span class="co-ver">Control 0.5.460</span>')    // "Lane codex-pack" does not
+    expect(r[3]).toContain('<span>Unsigned lines</span>')
+    expect(r[3]).not.toContain('owns it')
+  })
   it('a tap opens the row: its steps, its lanes, Add a note, and its own latest lines newest first', async () => {
     const h = load()
     await onTab(h)
@@ -218,6 +226,7 @@ describe('Work > Coordination: latest in COORD', () => {
     expect(ids[0]).toBe('STEP 2/5 routes wired <script>x</script>')
     expect(ids.filter(t => t === 'dup of e20')).toHaveLength(0)   // same entry id: drawn once
     expect(ids).toHaveLength(5)
+    expect(ids).not.toContain('lease RELEASED swift-slot')   // lease lines stay in their row, not the global feed
     expect(feed).not.toContain('<script>')
     expect(feed).toContain('<li class="co-e mine">')
     expect(feed).toContain('Your note')

@@ -2666,6 +2666,16 @@
     if (c.versions && c.versions.length) return c.versions.map(function (v) { return v.token; }).join(' + ');
     return c.lanes && c.lanes[0] ? 'lane ' + c.lanes[0].lane : '';
   }
+  // The server titles a coordination from its versions; the version line is drawn only when it adds something.
+  function coVersionsInTitle(c) { var t = String(c.title || ''); return (c.versions || []).every(function (v) { return t.indexOf(v.token) >= 0; }); }
+  function coUnsigned(o) { return !o || !coPlatform(o.platform) && /^(unattributed|unknown)$/i.test(coShort(o.name)); }
+  function coWho(c) {
+    var owners = c.owners || [], owner = owners[0];
+    if (!owner) return '';
+    if (coUnsigned(owner)) return '<span class="co-who">' + coGlyph('') + '<span>Unsigned lines' + (owners.length > 1 ? ', with ' + (owners.length - 1 === 1 ? 'one session' : (owners.length - 1) + ' sessions') : '') + '</span></span>';
+    var others = owners.length - 1;
+    return '<span class="co-who">' + coGlyph(owner.platform) + '<b>' + esc(coShort(owner.name)) + '</b> owns it' + (others > 0 ? ', with ' + (others === 1 ? 'one other' : others + ' others') : '') + '</span>';
+  }
   function coTitle(c) { return c.id === 'coord-general' ? 'Other notes' : c.title || 'Coordination'; }
   function coHeld(c) { return (c.leases || []).some(function (l) { return l && l.held; }); }
   function coLive(c) {
@@ -2731,7 +2741,8 @@
   }
   function coFeed() {
     var seen = {}, rows = [];
-    coList().forEach(function (c) { (c.lastEntries || []).forEach(function (e) { if (!seen[e.id]) { seen[e.id] = 1; rows.push({ e: e, c: c }); } }); });
+    // What sessions said: coord.py's lease lines are summed up in the swift slot line and stay in each row's own list.
+    coList().forEach(function (c) { (c.lastEntries || []).forEach(function (e) { if (e.kind !== 'lease' && !seen[e.id]) { seen[e.id] = 1; rows.push({ e: e, c: c }); } }); });
     rows.sort(function (a, b) { return String(b.e.at).localeCompare(String(a.e.at)) || String(b.e.id).localeCompare(String(a.e.id)); });
     return rows.slice(0, CO_FEED);
   }
@@ -2782,9 +2793,9 @@
     html += '<ul class="co-jobs">' + list.map(function (c) {
       var open = !!co.open[c.id], owner = (c.owners || [])[0], segs = coSegments(c);
       var row = '<li class="co-job"><button type="button" class="co-job-head" data-wk="co-toggle" data-id="' + esc(c.id) + '" aria-expanded="' + open + '">' +
-        '<span class="co-job-id"><span class="co-title">' + esc(coTitle(c)) + '</span>' + (c.versions && c.versions.length ? '<span class="co-ver">' + esc(c.versions.map(function (v) { return (v.product === 'server' ? 'server ' : v.product === 'control' ? 'Control ' : v.product === 'glasses' ? 'glasses ' : '') + v.token; }).join(' + ')) + '</span>' : '') + '</span>' +
+        '<span class="co-job-id"><span class="co-title">' + esc(coTitle(c)) + '</span>' + (c.versions && c.versions.length && !coVersionsInTitle(c) ? '<span class="co-ver">' + esc(c.versions.map(function (v) { return (v.product === 'server' ? 'server ' : v.product === 'control' ? 'Control ' : v.product === 'glasses' ? 'glasses ' : '') + v.token; }).join(' + ')) + '</span>' : '') + '</span>' +
         '<span class="co-state">' + coStateWord(c) + '</span>' +
-        (owner ? '<span class="co-who">' + coGlyph(owner.platform) + '<b>' + esc(coShort(owner.name)) + '</b> owns it' + ((c.owners || []).length > 1 ? ', with ' + ((c.owners.length - 1) === 1 ? 'one other' : (c.owners.length - 1) + ' others') : '') + '</span>' : '') +
+        coWho(c) +
         (segs || '') + '<span class="co-now">' + coNow(c) + '</span>' +
         (c.stateReason ? '<span class="co-flag">' + esc(c.stateReason) + '</span>' : '') + '</button>';
       if (open) {
