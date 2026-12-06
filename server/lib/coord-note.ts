@@ -1,0 +1,141 @@
+/**
+ * Miles's note from COS Control Web into the COORD file (POST /api/coord/note, routes/coord-view.ts).
+ *
+ * One line, appended, never a rewrite:
+ *
+ *   - YYYY-MM-DD HH:MM CST Miles via COS web (signed-in): <text>
+ *
+ * stamped from this Mac's clock in America/Chicago (CDT in summer). "(signed-in)" says what proved
+ * it: the browser's COS Control Web sign-in, not a phone-key approval. The write opens the file
+ * O_WRONLY|O_APPEND with no O_CREAT (a missing COORD file is an error, never a new file), under an
+ * exclusive lock, and checks the file only grew. The lock is an O_EXCL lock file in the server's
+ * data folder, not beside the COORD file: the operations tree syncs through iCloud, which would make
+ * conflict copies of a lock file. coord.py appends its prose lines with O_APPEND and no lock; an
+ * O_APPEND write of one line is atomic against those on a local disk, so the lock only orders our
+ * own writers (two browsers, two server processes).
+ */
+
+import { constants as fsc, promises as fsp } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import type { FileHandle } from 'node:fs/promises'
+
+export const COORD_NOTE_MAX_CHARS = 2000
+/**
+ * Who a note is from, as written into COORD. v1 is the signed-in Control Web session (the cookie the /api gate
+ * verifies), so the label says "signed-in".
+ * TODO(coord-note approval kind): add a phone-key approval kind for COORD notes (the signed envelope only addresses
+ * an agent session today), then label phone-verified notes differently from signed-in ones.
+ */
+export const COORD_NOTE_AUTHOR = 'Miles via COS web (signed-in)'
+const LOCK_WAIT_MS = 3_000
+const LOCK_STALE_MS = 30_000
+
+export class CoordNoteError extends Error {
+  constructor(readonly code: 'coord_file_missing' | 'coord_not_a_file' | 'coord_lock_busy' | 'coord_append_short', message?: string) {
+    super(message ?? code)
+  }
+}
+
+/** C0 and C1 controls (newline and tab included), DEL, line and paragraph separators, and bidi overrides. */
+const FORBIDDEN_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/
+
+export function validateCoordNoteText(raw: unknown): { ok: true; text: string } | { ok: false; reason: 'text_required' | 'text_too_long' | 'text_control_chars' } {
+  if (typeof raw !== 'string') return { ok: false, reason: 'text_required' }
+  if (FORBIDDEN_CHARS.test(raw)) return { ok: false, reason: 'text_control_chars' }
+  const text = raw.trim()
+  if (!text) return { ok: false, reason: 'text_required' }
+  if (text.length > COORD_NOTE_MAX_CHARS) return { ok: false, reason: 'text_too_long' }
+  return { ok: true, text }
+}
+
+let stampFmt: Intl.DateTimeFormat | null = null
+
+/** `YYYY-MM-DD HH:MM CST` (or CDT) for an instant, in America/Chicago. */
+export function chicagoStamp(at: Date): string {
+  stampFmt ??= new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short',
+  })
+  const parts = Object.fromEntries(stampFmt.formatToParts(at).map(p => [p.type, p.value]))
+  const zone = /^(CST|CDT)$/.test(parts.timeZoneName ?? '') ? parts.timeZoneName : 'CST'
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute} ${zone}`
+}
+
+/** The one line a note becomes. `about` (a coordination's version tokens) keeps the note in that coordination. */
+export function coordNoteLine(stamp: string, text: string, about?: string | null): string {
+  const re = about && /^[0-9A-Za-z .+/_-]{1,80}$/.test(about) ? `re ${about}: ` : ''
+  return `- ${stamp} ${COORD_NOTE_AUTHOR}: ${re}${text}`
+}
+
+async function takeLock(lockPath: string, waitMs: number, staleMs: number): Promise<() => Promise<void>> {
+  const token = `${process.pid}:${randomBytes(8).toString('hex')}`
+  const deadline = Date.now() + waitMs
+  for (;;) {
+    try {
+      const fh = await fsp.open(lockPath, 'wx', 0o600)
+      try { await fh.writeFile(token) } finally { await fh.close() }
+      return async () => {
+        try { if ((await fsp.readFile(lockPath, 'utf8')) === token) await fsp.unlink(lockPath) } catch { /* already gone */ }
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+      try {
+        const st = await fsp.stat(lockPath)
+        if (Date.now() - st.mtimeMs > staleMs) { await fsp.unlink(lockPath).catch(() => {}); continue }
+      } catch { continue }
+      if (Date.now() >= deadline) throw new CoordNoteError('coord_lock_busy')
+      await new Promise(r => setTimeout(r, 40))
+    }
+  }
+}
+
+export interface AppendResult {
+  /** Byte offset where the line begins (the view's entry id is `e<offset>`), or null if another writer appended at the same moment. */
+  offset: number | null
+  bytes: number
+  sizeBefore: number
+  sizeAfter: number
+}
+
+/**
+ * Append one line to `file`. Never creates, truncates or rewrites it: the only write is one O_APPEND
+ * write of the line (with a leading newline when the file does not already end in one).
+ */
+export async function appendCoordNote(file: string, line: string, opts: { lockPath: string; lockWaitMs?: number; staleMs?: number }): Promise<AppendResult> {
+  if (/[\r\n]/.test(line)) throw new Error('coord note line must be one line')
+  const release = await takeLock(opts.lockPath, opts.lockWaitMs ?? LOCK_WAIT_MS, opts.staleMs ?? LOCK_STALE_MS)
+  try {
+    let fh: FileHandle
+    try {
+      fh = await fsp.open(file, fsc.O_WRONLY | fsc.O_APPEND)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw new CoordNoteError('coord_file_missing')
+      throw err
+    }
+    try {
+      const before = await fh.stat()
+      if (!before.isFile()) throw new CoordNoteError('coord_not_a_file')
+      let prefix = ''
+      if (before.size > 0) {
+        const rh = await fsp.open(file, 'r')
+        try {
+          const last = Buffer.alloc(1)
+          await rh.read(last, 0, 1, before.size - 1)
+          if (last[0] !== 0x0a) prefix = '\n'
+        } finally { await rh.close() }
+      }
+      const buf = Buffer.from(`${prefix}${line}\n`, 'utf8')
+      let written = 0
+      while (written < buf.length) {
+        const { bytesWritten } = await fh.write(buf, written, buf.length - written, null)
+        if (bytesWritten <= 0) throw new CoordNoteError('coord_append_short')
+        written += bytesWritten
+      }
+      const after = await fh.stat()
+      if (after.size < before.size + buf.length) throw new CoordNoteError('coord_append_short')
+      const alone = after.size === before.size + buf.length
+      return { offset: alone ? before.size + Buffer.byteLength(prefix) : null, bytes: buf.length, sizeBefore: before.size, sizeAfter: after.size }
+    } finally { await fh.close() }
+  } finally {
+    await release()
+  }
+}

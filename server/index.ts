@@ -254,6 +254,7 @@ import { isPublicApiRequest, requireApiToken } from './lib/api-auth.js'
 import { PairingState, pairingHostsFrom } from './lib/glasses-pairing.js'
 import { createPairingRouter } from './routes/pairing.js'
 import { createWebControlRouter, isAllowedCorsOrigin, webControlCsp, webControlEnabled } from './routes/web-control.js'
+import { createCoordViewRouter } from './routes/coord-view.js'
 import { webControlOffnetResponse } from './lib/web-control-offnet-page.js'
 import { createWebControlStatic } from './lib/web-control-static.js'
 import { isWebControlSocketAllowed, isWebSessionAuthorized, setWebSessionEpochFile } from './lib/web-session-auth.js'
@@ -1858,6 +1859,8 @@ if (webControlEnabled()) {
       return name ? { backendState: 'Running', selfIps: [], selfDnsName: name, certDomains: [] } : null
     },
   }))
+  // The Coordination tab's server half: GET /api/coord/view (read-only) and POST /api/coord/note (signed-in web session).
+  app.use('/api', createCoordViewRouter())
 }
 /**
  * Let a slow large upload finish instead of killing its socket mid-body.
