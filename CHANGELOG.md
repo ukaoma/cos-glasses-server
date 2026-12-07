@@ -1,3 +1,9 @@
+## 7.0.130
+
+- Work > Coordination on a Mac without a COORD file (every public install): the header says "No coordination log on this Mac." and the tab explains in one plain paragraph that there is nothing to show and notes are off. Add a note is not drawn, in the header or the bar, and a stray tap opens nothing. No reason code, file path or Swift slot line is shown. Refresh stays, so a log added later appears.
+- A COORD file COS cannot read now answers 200 with available:false and reason coord_unreadable (it was a 503 and an error banner). The page says COS can't read the log, that notes are off, and what to check. A note to an unwritable file is a 409 with coord_file_unwritable instead of a 500. A COORD file removed since it was found reads as not found, and the next file is found on the next read.
+- Development only: a routine-titles test pinned to a fixed clock. It read "an hour from now", which between 23:00 and midnight is tomorrow, so it failed the release gate for that hour every night.
+
 ## 7.0.129
 
 - One release for tonight's server work: everything in 7.0.126 to 7.0.128 (Work > Coordination, its fixes, and confirming a COORD note with the phone key), plus the two items below.
