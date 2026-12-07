@@ -177,7 +177,7 @@ function excerpt(text: string, max = COORD_EXCERPT_CHARS): string {
 
 const AGENT_WORD = '(?:Claude|Codex|Cursor|Miles|Fable|Grok|Opus|COS|Gemini|ONB\\d+|[A-Z]{2,5}\\d{1,2})'
 const AUTHOR_PAREN = new RegExp(`^(${AGENT_WORD}(?:\\s+[\\w.-]+){0,4}?\\s*\\([^()]{1,90}\\))`)
-const AUTHOR_WORDS = new RegExp(`^(${AGENT_WORD}\\b[^:,.;()\\[\\]]{0,50}?)(?=\\s+(?:TO|FOR|ACK|START|HEAVY|STATUS|PASS|FAIL|FAILED|GREEN|END|HANDOVER|BLOCKER|ACCEPTANCE|HELD|READY|BUILT|INSTALLED|MILESTONE|STEP|NOTE|PROGRESS|OWNERSHIP|per|on|in|at)\\b|\\s*[:,.;]|\\s*$)`)
+const AUTHOR_WORDS = new RegExp(`^(${AGENT_WORD}\\b[^:,.;()\\[\\]]{0,50}?)(?=\\s+(?:TO|FOR|ACK|START|HEAVY|STATUS|PASS|FAIL|FAILED|GREEN|END|HANDOVER|BLOCKER|ACCEPTANCE|HELD|READY|BUILT|INSTALLED|MILESTONE|STEP|NOTE|PROGRESS|OWNERSHIP|per|on|in|at)\\b|\\s*(?:→|->)|\\s*[:,.;]|\\s*$)`)
 
 /** The author at the start of an entry's text, and the rest. `unattributed` when none is written. */
 export function splitCoordAuthor(rest: string): { author: string; body: string } {
@@ -191,6 +191,18 @@ export function splitCoordAuthor(rest: string): { author: string; body: string }
   const words = AUTHOR_WORDS.exec(s)
   if (words && words[1].trim()) return { author: words[1].trim(), body: s.slice(words[1].length).replace(/^[\s:,.;–—-]+/, '') }
   return { author: 'unattributed', body: s }
+}
+
+/** A dated heading's author: as splitCoordAuthor, else the name before its first colon ("### <time>: Windu S1 lane (Claude): …"). */
+const HEADING_AUTHOR = /^([^:.;!?\[\]]{2,60}?):\s+\S/
+export function splitCoordHeadingAuthor(rest: string): { author: string; body: string } {
+  const plain = splitCoordAuthor(rest)
+  if (plain.author !== 'unattributed') return plain
+  const s = rest.replace(/^[\s,:.;–—-]+/, '').replace(/^\*\*/, '')
+  const m = HEADING_AUTHOR.exec(s)
+  // Only a name that says who it is: a platform word, or a lane, session or lead. "Release plan: step one" stays unsigned.
+  if (!m || (coordPlatformOf(m[1]) === 'unknown' && !/\b(?:lane|session|lead)\b/i.test(m[1]))) return plain
+  return { author: m[1].trim(), body: s.slice(m[0].length - 1).trim() }
 }
 
 export function coordPlatformOf(author: string): CoordPlatform {
@@ -221,6 +233,8 @@ export class CoordParser {
   private current: CoordEntry | null = null
   private currentIsBlock = false
   private sawBlank = false
+  /** A blank line came after the open block heading: its later bullets are entries of their own. */
+  private blockBroken = false
   private lastDate: { y: number; mo: number; d: number } | null = null
   private lastAt: number | null = null
   orphanLines = 0
@@ -229,6 +243,7 @@ export class CoordParser {
     const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
     if (!line.trim()) {
       this.sawBlank = true
+      this.blockBroken = true
       if (!this.currentIsBlock) this.current = null
       return
     }
@@ -255,11 +270,12 @@ export class CoordParser {
     this.entries.push(full)
     this.current = full
     this.currentIsBlock = block
+    this.blockBroken = false
     return true
   }
 
   private dated(offset: number, at: number | null, rest: string, block = false): true {
-    const { author, body } = splitCoordAuthor(rest)
+    const { author, body } = block ? splitCoordHeadingAuthor(rest) : splitCoordAuthor(rest)
     const head = rest.trim().slice(0, ENTRY_TEXT_CAP)
     return this.open({ offset, at, timeInferred: false, kind: 'note', author, head, text: (body || head).slice(0, ENTRY_TEXT_CAP) }, block)
   }
@@ -306,6 +322,9 @@ export class CoordParser {
       const rest = hd.index === 0 ? after : `${before}${after ? `: ${after}` : ''}`
       return this.dated(offset, at, rest, true)
     }
+    // Undated bullets right under a dated heading (no blank line between) are that entry's own lines, so they keep its
+    // author: feed() appends them. After a blank line, or under a coord.py lease line, an undated bullet is its own entry.
+    if (this.current && this.currentIsBlock && !this.blockBroken && this.current.kind === 'note' && UNDATED_BULLET.test(line)) return false
     if (UNDATED_BULLET.test(line) && !/^\s/.test(line)) {
       const rest = line.replace(/^[-*]\s+/, '')
       const { author, body } = splitCoordAuthor(rest)

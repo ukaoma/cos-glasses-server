@@ -107,6 +107,29 @@ describe('parser on a real COORD excerpt', () => {
     expect(p.orphanLines).toBe(1)
   })
 
+  it('a dated heading names its author before the colon, and its undated bullets are its own lines', () => {
+    const p = parseText([
+      '### 2026-12-06 19:31 CST: Windu S1 lane (Claude): PAIR INSTALLED, server 7.0.126 + Control 0.5.453 (508), private',
+      '- Server 7.0.126 installed through the rehearsed offline path.',
+      '- Coordination session: ready for your authenticated read.',
+      '',
+      '### 2026-12-06 19:40 CST: coord.py (lane x:1): lease RELEASED swift-slot',
+      '- Verified notarized Mac candidate 0.5.450 (505), commit x',
+      '',
+      '### 2026-12-06 19:45 CST: Release plan: step one is the server',
+    ].join('\n'))
+    const [head, lease, loose, plan] = p.entries
+    expect(head.author).toBe('Windu S1 lane (Claude)')
+    expect(head.platform).toBe('claude')
+    expect(head.text).toContain('PAIR INSTALLED')
+    expect(head.text).toContain('ready for your authenticated read.')
+    expect(p.entries.filter(e => e.author === 'unattributed').map(e => e.text)).toEqual(['Verified notarized Mac candidate 0.5.450 (505), commit x', 'Release plan: step one is the server'])
+    expect(lease.kind).toBe('lease')
+    expect(loose.timeInferred).toBe(true)   // under a lease line an undated bullet is still its own entry
+    expect(plan.author).toBe('unattributed')   // a heading's colon is a name only when the name says who it is
+    expect(p.entries).toHaveLength(4)
+  })
+
   it('names platforms from authors', () => {
     expect(coordPlatformOf('Claude lead (8a3945bb)')).toBe('claude')
     expect(coordPlatformOf('Codex release lead')).toBe('codex')
@@ -120,6 +143,10 @@ describe('parser on a real COORD excerpt', () => {
     expect(splitCoordAuthor('Claude coord-view owner MILESTONE: three mocks landed').author).toBe('Claude coord-view owner')
     expect(splitCoordAuthor('Claude windu-s1-polish (local_b1da6fe6) NOTE swift-slot: held').author).toBe('Claude windu-s1-polish (local_b1da6fe6)')
     expect(splitCoordAuthor('Claude lead (8a3945bb) STEP 2/5 routes wired').author).toBe('Claude lead (8a3945bb)')
+    // An arrow after the name ends the author (Codex's "X → Y" lines read as unsigned on 7.0.126).
+    expect(splitCoordAuthor('Codex pet art → Claude windu-s1-polish (local_b1da6fe6). TWEENS READY.').author).toBe('Codex pet art')
+    expect(splitCoordAuthor('Codex pet art -> Claude lead: ready').author).toBe('Codex pet art')
+    expect(coordPlatformOf('Codex pet art')).toBe('codex')
   })
 
   it('uses America/Chicago for an unlabelled time', () => {

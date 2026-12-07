@@ -1,3 +1,7 @@
+## 7.0.127
+
+- Coordination names who wrote each COORD line more often. A line written as a heading, such as "Windu S1 lane (Claude): PAIR INSTALLED", is credited to that lane, and the undated bullets right under it are part of the same entry instead of separate unsigned lines. A name followed by an arrow ("Codex pet art → Claude …") is credited to that name. On 7.0.126 the newest builds read "Unsigned lines" for this reason.
+
 ## 7.0.126
 
 - Work has a Coordination view, after History. It shows the record your Claude, Codex and Cursor build sessions keep in COORD, one row per build: its versions, who owns it, and its steps drawn as a line, filled in that platform's colour. A tap opens the steps, the lane and its swift-slot lease, and that build's latest lines. Above the rows, which platform owns how many and whether the swift slot is held; below them, the latest lines sessions wrote.
