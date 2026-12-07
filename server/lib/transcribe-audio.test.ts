@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 describe('fast local transcription ownership', () => {
   let transcribeAudioBuffer: typeof import('./transcribe-audio.js').transcribeAudioBuffer
   let transcribeLocal: ReturnType<typeof vi.fn>
   let transcribeHighQuality: ReturnType<typeof vi.fn>
-  let getKeyStatus: ReturnType<typeof vi.fn>
+  // vitest 4: a typed mock (an untyped vi.fn() is also constructable, so calling it does not type-check).
+  let getKeyStatus: Mock<() => { hasKey: boolean; source: string }>
   let fetchSpy: ReturnType<typeof vi.fn>
 
   beforeEach(async () => {

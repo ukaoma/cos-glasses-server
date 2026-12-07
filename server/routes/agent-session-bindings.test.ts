@@ -3975,7 +3975,7 @@ describe('6.62.0 (plan 3.6, W8): a BUSY Codex thread goes straight into the Code
 
 describe('6.49.1: one turn timing line per answered request', () => {
   const timingLines = (spy: ReturnType<typeof vi.spyOn>): string[] =>
-    spy.mock.calls.map(call => String(call[0])).filter(line => line.includes('turn timing'))
+    spy.mock.calls.map((call: unknown[]) => String(call[0])).filter((line: string) => line.includes('turn timing'))
 
   it('writes the line on the 202 (queued), the ledger replay, the live 200 and a refusal', async () => {
     // QA ran the suite and tallied the lines: 68, none of them `queued` or `replayed`,

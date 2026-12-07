@@ -447,7 +447,7 @@ describe('strict Mac Parakeet saved HQ',()=>{
  })
  it('flags a window at the speech bar, and the windows after it still decode',async()=>{
   const {d}=deps({speechSeconds:()=>0.5})
-  vi.mocked(d.parakeet).mockImplementationOnce(async(_w,opts)=>({model:opts.model,text:'',words:[],processingSec:0.1,wallMs:1}) as any)
+  vi.mocked(d.parakeet).mockImplementationOnce(async(_w:unknown,opts:{model:string})=>({model:opts.model,text:'',words:[],processingSec:0.1,wallMs:1}) as any)
   const rows=await M.transcribeSegments(dir,[segment,{...segment,startChunkIdx:1}],noLiveWords,macId,strict,d)
   expect(rows.map(r=>r.text)).toEqual(['','we should ship the build Friday'])
   expect(rows[0].stt?.fallbackReason).toBe('parakeet_empty_over_speech')
@@ -469,7 +469,7 @@ describe('strict Mac Parakeet saved HQ',()=>{
   } finally { warn.mockRestore() }
  })
  it('does not accept a partial Mac HQ candidate when a later Parakeet window fails',async()=>{
-  const {d}=deps();vi.mocked(d.parakeet).mockImplementationOnce(async(_wav,opts)=>({model:opts.model,text:'we should ship',words:words('we should ship'),processingSec:0.1,wallMs:100})).mockRejectedValueOnce(new Error('busy'))
+  const {d}=deps();vi.mocked(d.parakeet).mockImplementationOnce(async(_wav:unknown,opts:{model:string})=>({model:opts.model,text:'we should ship',words:words('we should ship'),processingSec:0.1,wallMs:100}) as any).mockRejectedValueOnce(new Error('busy'))
   await expect(M.transcribeSegments(dir,[segment,{...segment,startChunkIdx:1}],entries,macId,plan({engine:'parakeet-ultra',secondOpinion:'off'}),d)).rejects.toThrow()
   expect(d.whisper).not.toHaveBeenCalled()
  })
