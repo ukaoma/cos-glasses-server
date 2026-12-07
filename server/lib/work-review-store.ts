@@ -5,7 +5,9 @@ import { durableAtomicWriteFileSync } from './atomic-fs.js'
 import { acquireServerInstanceLock, type ServerInstanceLock } from './server-instance-lock.js'
 
 export class WorkReviewError extends Error {
-  constructor(readonly code: string, readonly status = 409) { super(code) }
+  /** 7.0.131: `context` holds ids and model names only (never meeting text): logged by the route, and the public part
+   *  (`reply`) goes back to the client so it can say what to do. */
+  constructor(readonly code: string, readonly status = 409, readonly context: Record<string, string> = {}, readonly reply: Record<string, unknown> = {}) { super(code) }
 }
 export interface MeetingDescriptor { domain: string; month: string; filename: string; recordId?: string }
 export interface ReviewModel { id: string; provider: string; title: string; available: boolean; reason?: string }

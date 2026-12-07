@@ -31,7 +31,7 @@ function sourceRevision(detail: MeetingDetail): string {
     sources: detail.sources, actionId: detail.actionId }))
 }
 function assertRecord(detail: MeetingDetail, descriptor: MeetingDescriptor): void {
-  if (descriptor.recordId && descriptor.recordId !== canonical(detail, descriptor)) throw new WorkReviewError('meeting_identity_changed', 409)
+  if (descriptor.recordId && descriptor.recordId !== canonical(detail, descriptor)) throw new WorkReviewError('meeting_identity_changed', 409, { sentRecordId: descriptor.recordId, resolvedRecordId: canonical(detail, descriptor) })
 }
 /** No model output can establish or mutate a canonical task association. */
 export function proposeReviewTaskLinks(detail: MeetingDetail, tasks: ReviewTask[]): ReviewTaskLink[] {
@@ -76,14 +76,18 @@ export class WorkReviewRuntime {
       if (body.expectedRevision !== undefined && (typeof body.expectedRevision !== 'string' || !/^[a-f0-9]{64}$/.test(body.expectedRevision))) throw new WorkReviewError('invalid_expected_revision', 400)
       const detail = await this.deps.resolveMeeting(descriptor); assertRecord(detail, descriptor)
       const id = canonical(detail, descriptor); const revision = sourceRevision(detail)
-      if (body.expectedRevision && body.expectedRevision !== revision) throw new WorkReviewError('meeting_revision_changed', 409)
+      if (body.expectedRevision && body.expectedRevision !== revision) throw new WorkReviewError('meeting_revision_changed', 409, { expectedRevision: body.expectedRevision.slice(0, 12), revision: revision.slice(0, 12) })
       const existing = this.deps.store.list().find(r => r.canonicalMeetingId === id && r.source.revision === revision && r.policyVersion === 1)
       if (existing) {
-        if (existing.model !== body.model) throw new WorkReviewError('review_model_conflict_use_existing', 409)
+        if (existing.model !== body.model) throw new WorkReviewError('review_model_conflict_use_existing', 409, { model: body.model, existingModel: existing.model, existingReviewId: existing.id }, { existingReviewId: existing.id, existingModel: existing.model })
         return { review: publicReview(await this.reconcileRow(existing, false)), replayed: true }
       }
-      const model = (await this.deps.models()).find(m => m.id === body.model)
-      if (!model?.available || !['claude', 'ollama'].includes(model.provider)) throw new WorkReviewError('review_model_unavailable', 409)
+      const models = await this.deps.models(), model = models.find(m => m.id === body.model)
+      if (!model?.available || !['claude', 'ollama'].includes(model.provider)) {
+        const usable = models.filter(m => m.available && ['claude', 'ollama'].includes(m.provider))
+        throw new WorkReviewError('review_model_unavailable', 409, { model: body.model, reason: model?.reason ?? (model ? 'not available' : 'unknown model'), availableModels: usable.map(m => m.id).join(',') || 'none' },
+          { availableModels: usable.map(m => ({ id: m.id, title: m.title })) })
+      }
       const contextWarnings: string[] = ['Task links cover only same-domain source references and exact normalized action text (up to 2,000 tasks and 20 proposals). They are not semantic deduplication; an empty list does not prove no existing work.']
       let links: ReviewTaskLink[] = []
       try { links = proposeReviewTaskLinks(detail, (await this.deps.listTasks()).slice(0, 2000)) }

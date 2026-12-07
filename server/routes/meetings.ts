@@ -229,7 +229,11 @@ export function resolveSavedMeetingDetail(
     if (detail) return detail
   }
   const detail = store.detail(domain, month, filename)
-  return { ...detail, recordId: withStandaloneIdentity(detail).recordId }
+  // 7.0.131: the same identity the library row carries. store.list() reads the session from the chunk sidecar, and
+  // store.detail() never does, so a Mac or G2 capture saved here was listed as standalone:<sessionId> but resolved as
+  // standalone:<domain>:<month>:<file>, and every review of it was refused with meeting_identity_changed (409).
+  const sessionId = detail.sessionId || store.storedSessionId(month, detail.filename || filename)
+  return { ...detail, recordId: withStandaloneIdentity({ ...detail, ...(sessionId ? { sessionId } : {}) }).recordId }
 }
 
 /** The detail the routes answer with: `resolveSavedMeetingDetail` plus its 6.64.0 context keys. */
