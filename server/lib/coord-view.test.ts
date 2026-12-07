@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   buildCoordinations, buildCoordView, chicagoOffsetMinutes, coordMarkersOf, CoordParser, coordParseStats, coordPlatformOf, coordVersionsOf,
-  COORD_TAIL_BYTES, readCoordStateLeases, redactCoordText, resetCoordViewCache, resolveCoordFile, splitCoordAuthor, type CoordEntry,
+  COORD_TAIL_BYTES, readCoordStateLeases, redactCoordText, resetCoordViewCache, resolveCoordFile, splitCoordAuthor, coordConventionMarker, type CoordEntry,
 } from './coord-view.js'
 
 const FIXTURE = join(__dirname, '__fixtures__', 'coord-view', 'coord-excerpt.md')
@@ -105,6 +105,38 @@ describe('parser on a real COORD excerpt', () => {
     expect(undated.at).toBe(iso.at)
     expect(p.entries).toHaveLength(5)
     expect(p.orphanLines).toBe(1)
+  })
+
+  it('step words count only as the line\'s own marker, never quoted or mid-sentence (real COORD lines, 2026-12-06)', () => {
+    const k = (head: string) => coordConventionMarker(head)
+    // Prose that quoted the words: 7.0.126 counted these, and "Lane coord-view-server" read 7 of 7.
+    expect(k('Claude coord-view owner: Miles picked A, stage lines (answer relayed from COS Control Web, 12:5x). START building the Work > Coordination tab in server/web-control on claude/coord-view.')).toBeNull()
+    expect(k('Claude coord-view owner: reviewed server half 0eb7616b. Fixed one bug as 5749941b: HEAVY END closed a coordination, so STEP 3/7 then a finished suite read 7 of 7. Step convention is now START opens, STEP n/N or MILESTONE progress, END closes.')).toBeNull()
+    expect(k('Claude coord-view server (side session of lead 8a3945bb) HEAVY END. Branch claude/coord-view commit 0eb7616b, steps by convention (START, STEP n/N or MILESTONE, END) with stepsSource.')).toEqual({ kind: 'HEAVY END' })
+    expect(k('Claude coord-view owner HEAVY END js (FAIL) then HEAVY START js (third run): the 15:18 rerun failed')).toEqual({ kind: 'HEAVY END' })
+    // Where the convention puts them.
+    expect(k('[claude side session of local_c45644bf, empty-capture-hotfix] HEAVY START, swift-slot lease HELD')).toEqual({ kind: 'HEAVY START' })
+    expect(k('Claude coord-view owner MILESTONE: three Coordination mocks landed')).toEqual({ kind: 'MILESTONE' })
+    expect(k('Claude lead (8a3945bb) START Coordination tab for COS Control Web')).toEqual({ kind: 'START' })
+    expect(k('Claude lead (aaaa1111) 7.0.201 STEP 2/4 routes wired, suite GREEN')).toEqual({ kind: 'STEP', n: 2, total: 4 })
+    expect(k('Codex lane (bbbb2222) 0.5.460 MILESTONE signed')).toEqual({ kind: 'MILESTONE' })
+    expect(k('Claude lead (aaaa1111) server 7.0.126 + Control 0.5.453 END, handed over')).toEqual({ kind: 'END' })
+    // Lower case is prose; a word that only starts like a marker is not one.
+    expect(k('Claude lead (aaaa1111) start the build at noon')).toBeNull()
+    expect(k('Claude lead (aaaa1111) ENDPOINT moved')).toBeNull()
+    expect(k('Claude lead (aaaa1111) STEP 2/4x is not a step')).toBeNull()
+  })
+
+  it('a coordination whose only step words are quoted in prose has no convention steps', () => {
+    const lines = [
+      '- 2026-12-06 08:00 CST Claude lead (aaaa1111) looking at server 7.0.204: the plan says START, then STEP 1/3, then END',
+      '- 2026-12-06 08:10 CST Claude lead (aaaa1111) 7.0.204 is BUILT',
+    ]
+    const c = buildCoordinations(parseText(lines.join('\n')).entries, { now: NOW }).coordinations[0]
+    expect(c.stepsSource).not.toBe('convention')
+    const prose = coordMarkersOf({ kind: 'note', head: 'Claude lead (aaaa1111) looking at 7.0.204: the plan says START, then a MILESTONE, STEP 1/3, HEAVY START and END', lease: undefined })
+    expect(prose.markers.filter(m => /^(START|END|MILESTONE|HEAVY START|HEAVY END|STEP)/.test(m))).toEqual([])
+    expect([prose.opens, prose.closes, prose.milestone, prose.stepOf]).toEqual([false, false, false, null])
   })
 
   it('a dated heading names its author before the colon, and its undated bullets are its own lines', () => {

@@ -355,13 +355,14 @@ export interface CoordMarkers {
  *   START                       opens the work
  *   STEP n/N  or  MILESTONE     one milestone per line; `STEP 2/5` names its place and the total
  *   END                         closes it
+ * Each word counts only as the line's own marker: first in its body, after the author and at most a version tag
+ * (coordConventionMarker). The same words quoted in prose do not count.
  * HEAVY START and HEAVY END bracket one heavy test or build run inside the work, so they neither open nor close it:
  * "STEP 3/7" then "HEAVY END" (the suite finished) must still read 3 of 7, never 7 of 7.
  * A coordination with any STEP n/N or MILESTONE line has stepsSource "convention". Without one, the milestone words
  * (BUILT, PASS, GREEN, INSTALLED, BETA, PUBLISHED...) give an "inferred" step over COORD_STEPS; with neither,
  * stepsSource is "none" and the UI shows no count.
  */
-const STEP_CONVENTION = /\bSTEP\s+(\d{1,2})\s*(?:\/|of)\s*(\d{1,2})\b/
 
 const NEGATED_BEFORE = /\b(?:not|no|never|without|nor|until|before|pending|awaiting|isn't|wasn't|un)\b[^.;:]{0,18}$/i
 function hit(text: string, re: RegExp, guard = false): boolean {
@@ -375,6 +376,24 @@ function hit(text: string, re: RegExp, guard = false): boolean {
 }
 
 /** The markers in one entry's head line, the furthest step they show, and any problem they raise. */
+/**
+ * 7.0.127 (Miles 2026-12-06, "Yes, fix them"): the step convention's words count only as the line's OWN marker, where the
+ * convention puts it: first in the body, after the author and at most a version or product tag ("7.0.201 STEP 2/5 …",
+ * "server 7.0.126 + Control 0.5.453 END"). Quoted or mid-sentence ("… START building the tab", "STEP 3/7 then a finished
+ * suite") is prose. Upper case only; the first marker wins.
+ */
+const MARKER_LEAD = /^(?:(?:private\s+)?(?:server|Control|COS\s+Glasses|glasses)?\s*v?\d+\.\d+\.\d+(?:\s*(?:\+|and)\s*(?:server|Control|COS\s+Glasses|glasses)?\s*v?\d+\.\d+\.\d+)?(?:\s*\([^()]{1,40}\))?\s*[,:]?\s+)?/i
+const OWN_MARKER = /^(HEAVY START|HEAVY END|START(?:ED)?|END|MILESTONE|STEP\s+(\d{1,2})\s*(?:\/|of)\s*(\d{1,2}))(?![\w/-])/
+export function coordConventionMarker(head: string): { kind: 'HEAVY START' | 'HEAVY END' | 'START' | 'END' | 'MILESTONE' | 'STEP'; n?: number; total?: number } | null {
+  const body = splitCoordHeadingAuthor(head).body.replace(/^\*\*/, '').replace(/^[\s,:.;–—-]+/, '')
+  const lead = MARKER_LEAD.exec(body)
+  const m = OWN_MARKER.exec(body.slice(lead ? lead[0].length : 0))
+  if (!m) return null
+  if (m[2]) return { kind: 'STEP', n: Number(m[2]), total: Number(m[3]) }
+  const k = m[1].startsWith('START') ? 'START' : m[1]
+  return { kind: k as 'HEAVY START' | 'HEAVY END' | 'START' | 'END' | 'MILESTONE' }
+}
+
 export function coordMarkersOf(entry: Pick<CoordEntry, 'kind' | 'head' | 'lease'>): CoordMarkers {
   const markers: string[] = []
   let step = 0
@@ -387,10 +406,11 @@ export function coordMarkersOf(entry: Pick<CoordEntry, 'kind' | 'head' | 'lease'
   }
   const t = entry.head.slice(0, MARKER_SCAN_CHARS)
   const add = (name: string, cond: boolean) => { if (cond) markers.push(name); return cond }
-  if (add('HEAVY START', /\bHEAVY START\b/.test(t))) reach(2)
-  if (add('HEAVY END', /\bHEAVY END\b/.test(t))) reach(2)
-  if (add('START', /\bSTART(?:ED)?\b/.test(t.replace(/\bHEAVY START\b/g, '')))) reach(1)
-  add('END', /\bEND\b/.test(t.replace(/\bHEAVY END\b/g, '')))
+  const own = coordConventionMarker(entry.head)
+  if (add('HEAVY START', own?.kind === 'HEAVY START')) reach(2)
+  if (add('HEAVY END', own?.kind === 'HEAVY END')) reach(2)
+  if (add('START', own?.kind === 'START')) reach(1)
+  add('END', own?.kind === 'END')
   if (add('BUILT', /\bBUILT\b/.test(t))) reach(1)
   const suite = /\bSUITE EXIT (\d+)/.exec(t)
   if (suite) { markers.push(`SUITE EXIT ${suite[1]}`); if (suite[1] === '0') reach(3); else problem = 'blocked' }
@@ -408,11 +428,10 @@ export function coordMarkersOf(entry: Pick<CoordEntry, 'kind' | 'head' | 'lease'
   add('ACK', /\bACK\b/.test(t))
   const to = /\b(?:TO|FOR)\s+((?:CODEX|CLAUDE|CURSOR|MILES|FABLE)\b(?:\s*\([^)]{1,60}\))?|[A-Z][A-Za-z]+(?:\s+[A-Za-z0-9-]+){0,2}\s+(?:lead|session|lane)\b(?:\s+[0-9a-f]{6,10})?)/.exec(t)
   if (to) markers.push(`TO ${to[1].split(/\s+/)[0].toUpperCase()}`)
-  const stepMatch = STEP_CONVENTION.exec(t)
-  const n = stepMatch ? Number(stepMatch[1]) : 0, total = stepMatch ? Number(stepMatch[2]) : 0
-  const stepOf = stepMatch && n >= 1 && total >= n && total <= 50 ? { n, total } : null
+  const n = own?.kind === 'STEP' ? own.n! : 0, total = own?.kind === 'STEP' ? own.total! : 0
+  const stepOf = n >= 1 && total >= n && total <= 50 ? { n, total } : null
   if (stepOf) markers.push(`STEP ${n}/${total}`)
-  const milestone = add('MILESTONE', /\bMILESTONE\b/.test(t))
+  const milestone = add('MILESTONE', own?.kind === 'MILESTONE')
   return {
     markers, step, problem, to: to ? to[1].trim() : null,
     opens: markers.includes('START'),
@@ -606,7 +625,7 @@ function leaseLiveness(pid: number | null, host: string | null): 'alive' | 'dead
   try { process.kill(pid, 0); return 'alive' } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM' ? 'alive' : 'dead' }
 }
 
-/** Steps by the convention (see STEP_CONVENTION), or null when no line in the coordination uses it. */
+/** Steps by the convention (coordConventionMarker), or null when no line in the coordination uses it. */
 function conventionSteps(items: Array<{ e: CoordEntry; m: CoordMarkers }>): { stepsSource: 'convention'; step: CoordinationView['step'] } | null {
   const notes = items.filter(x => x.e.kind !== 'lease')
   const marks = notes.filter(x => x.m.stepOf || x.m.milestone)

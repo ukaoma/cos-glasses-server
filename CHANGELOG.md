@@ -1,6 +1,7 @@
 ## 7.0.127
 
 - Coordination names who wrote each COORD line more often. A line written as a heading, such as "Windu S1 lane (Claude): PAIR INSTALLED", is credited to that lane, and the undated bullets right under it are part of the same entry instead of separate unsigned lines. A name followed by an arrow ("Codex pet art → Claude …") is credited to that name. On 7.0.126 the newest builds read "Unsigned lines" for this reason.
+- Coordination counts a build's steps only from a line's own marker: START, STEP n/N, MILESTONE or END written first in the line, after the author and a version. The same words quoted inside a sentence no longer count, so a lane that only described the convention no longer reads 7 of 7.
 
 ## 7.0.126
 
