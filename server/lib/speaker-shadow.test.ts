@@ -440,4 +440,42 @@ describe('speaker shadow runner: restart and records', () => {
   })
 })
 
+describe('speaker shadow runner: opt-in step ratio', () => {
+  const STEP = 'COS_SPEAKER_SHADOW_STEP_RATIO'
+  const DEFAULT_FLAGS = ['--mode', 'offline', '--overlapping-segments', '--export-embeddings']
+  async function runOnce(env: Record<string, string>) {
+    const w = world('success', { env: () => env })
+    w.runner.notifyFinalized(w.session)
+    await waitFor(w.settled)
+    expect(w.records()).toHaveLength(1)
+    const [record] = w.records()
+    expect(record.status).toBe('proposed')
+    return { w, record, args: w.cliRuns()[0].args as string[] }
+  }
+
+  it('unset: the exact default invocation, no log line', async () => {
+    const { w, record, args } = await runOnce(ON)
+    expect(args).toHaveLength(9)
+    expect(args).not.toContain('--step-ratio')
+    expect(record.facts.tool.flags).toEqual(DEFAULT_FLAGS)
+    expect(w.logs.filter(l => l.includes(STEP))).toEqual([])
+  })
+
+  it('a valid value appends --step-ratio and records it', async () => {
+    const { w, record, args } = await runOnce({ ...ON, [STEP]: '0.1' })
+    expect(args.slice(-2)).toEqual(['--step-ratio', '0.1'])
+    expect(args).toHaveLength(11)
+    expect(record.facts.tool.flags).toEqual([...DEFAULT_FLAGS, '--step-ratio', '0.1'])
+    expect(w.logs.filter(l => l.includes(STEP))).toEqual([])
+  })
+
+  it('an invalid value is ignored with a log line', async () => {
+    const { w, record, args } = await runOnce({ ...ON, [STEP]: '1.5' })
+    expect(args).toHaveLength(9)
+    expect(args).not.toContain('--step-ratio')
+    expect(record.facts.tool.flags).toEqual(DEFAULT_FLAGS)
+    expect(w.logs.filter(l => l.includes(STEP))).toEqual([`ignoring ${STEP}="1.5": it must be a number above 0 and at most 1; running the default flags`])
+  })
+})
+
 vi.setConfig({ testTimeout: 30_000 })

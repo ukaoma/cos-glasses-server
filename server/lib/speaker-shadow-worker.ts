@@ -44,6 +44,42 @@ export const SHADOW_TMP_PREFIX = 'cos-speaker-shadow-'
 /** The CLI's flags, verbatim from round3/propose.py (via scripts/guard.py). */
 export const SHADOW_CLI_FLAGS = ['--mode', 'offline', '--overlapping-segments'] as const
 
+/**
+ * Opt-in research flag, OFF unless set: FluidAudio's offline segmentation step as a fraction
+ * of its window (`--step-ratio`). On the Oct 27 reference call 0.1 split the two cross-person
+ * clusters the default leaves (lanes/fluidaudio, 2026-12-06) at 1.1 to 2.1x the diarization
+ * time. Unset or blank runs exactly the default invocation above. The worker child gets a
+ * scrubbed env, so the runner reads this and passes the number in the job.
+ */
+export const SHADOW_STEP_RATIO_ENV = 'COS_SPEAKER_SHADOW_STEP_RATIO'
+
+/** A plain decimal above 0 and at most 1 ("0.1", ".25", "1"); no exponents, signs or hex. */
+export function parseShadowStepRatio(raw: string | undefined): { stepRatio: number | null; invalid: string | null } {
+  const text = (raw ?? '').trim()
+  if (!text) return { stepRatio: null, invalid: null }
+  const value = /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) ? Number(text) : Number.NaN
+  return validShadowStepRatio(value) ? { stepRatio: value, invalid: null } : { stepRatio: null, invalid: text.slice(0, 40) }
+}
+
+/** The worker re-checks the job's number: it crossed a process boundary as JSON. NaN fails > 0, Infinity fails <= 1. */
+export function validShadowStepRatio(value: unknown): value is number {
+  return typeof value === 'number' && value > 0 && value <= 1
+}
+
+/** What the CLI is asked to do. Without a valid step ratio, exactly the default invocation. */
+export function shadowCliArgs(wavPath: string, nativePath: string, embPath: string, stepRatio?: number): string[] {
+  const args = ['process', wavPath, '--mode', 'offline', '--output', nativePath, '--overlapping-segments', '--export-embeddings', embPath]
+  if (validShadowStepRatio(stepRatio)) args.push('--step-ratio', String(stepRatio))
+  return args
+}
+
+/** The flags recorded in the report's `tool.flags`. */
+export function shadowToolFlags(stepRatio?: number): string[] {
+  const flags: string[] = [...SHADOW_CLI_FLAGS, '--export-embeddings']
+  if (validShadowStepRatio(stepRatio)) flags.push('--step-ratio', String(stepRatio))
+  return flags
+}
+
 export interface ShadowJob {
   sessionId: string
   sidecarPath: string
@@ -59,6 +95,8 @@ export interface ShadowJob {
   homeDir: string
   tmpRoot: string
   cliTimeoutMs: number
+  /** COS_SPEAKER_SHADOW_STEP_RATIO, validated by the runner; absent runs the default flags. */
+  stepRatio?: number
   /** Separate default-off consumer, admitted independently from log-only shadow. */
   callProducer?: MacSpeakerCallProducerRequest
   shadowLogRequested?: boolean
@@ -130,7 +168,7 @@ const skip = (reason: ShadowSkipReason, detail: string): ShadowJobOutcome => ({ 
 const fail = (reason: ShadowFailReason, detail: string): ShadowJobOutcome => ({ status: 'failed', reason, detail: detail.slice(0, 300) })
 
 function runCli(job: ShadowJob, wavPath: string, nativePath: string, embPath: string, work: string, deps: ShadowWorkerDeps): Promise<{ code: number | null; signal: NodeJS.Signals | null; stderr: string; timedOut: boolean;closed:boolean; error?: string }> {
-  const args = ['-p', parakeetSandboxProfile(work, job.homeDir), job.cliPath, 'process', wavPath, '--mode', 'offline', '--output', nativePath, '--overlapping-segments', '--export-embeddings', embPath]
+  const args = ['-p', parakeetSandboxProfile(work, job.homeDir), job.cliPath, ...shadowCliArgs(wavPath, nativePath, embPath, job.stepRatio)]
   return new Promise(resolvePromise => {
     if(deps.signal?.aborted){resolvePromise({code:null,signal:null,stderr:'',timedOut:false,closed:false,error:'cancelled before native admission'});return}
     const deadline=Date.now()+job.cliTimeoutMs
@@ -176,7 +214,7 @@ export async function runShadowJob(job: ShadowJob, deps: ShadowWorkerDeps = {}):
     if (!models.ok) return skip(models.reason, models.detail)
     if (!existsSync(job.cliPath) || await sha256File(job.cliPath) !== job.cliSha256) return skip('cli_changed', 'the FluidAudio CLI changed since it was verified')
     // A build without these would fail every run and open the breaker; say so once instead.
-    const missingFlags = await cliMissingFlags(job.cliPath)
+    const missingFlags = validShadowStepRatio(job.stepRatio) ? await cliMissingFlags(job.cliPath, ['--export-embeddings', '--overlapping-segments', '--step-ratio']) : await cliMissingFlags(job.cliPath)
     if (missingFlags.length) return skip('cli_lacks_flags', `the installed fluidaudiocli has no ${missingFlags.join(' or ')} (COS Control's signed helper has both)`)
     if (!existsSync(job.sandboxExec)) return fail('sandbox_unavailable', 'sandbox-exec is missing, so the CLI cannot be proven offline and does not run')
 
@@ -260,7 +298,7 @@ export async function runShadowJob(job: ShadowJob, deps: ShadowWorkerDeps = {}):
       humanProtectedVoices,
       osTempDirsLeft,
       timing: { rebuildMs, nativeMs, totalMs: now() - started },
-      tool: { cliSha256: job.cliSha256, flags: [...SHADOW_CLI_FLAGS, '--export-embeddings'], modelRepo: SHADOW_MODEL_REPO, modelRevision: SHADOW_MODEL_REVISION, modelBytes: models.bytes },
+      tool: { cliSha256: job.cliSha256, flags: shadowToolFlags(job.stepRatio), modelRepo: SHADOW_MODEL_REPO, modelRevision: SHADOW_MODEL_REVISION, modelBytes: models.bytes },
     }
     const title = await readShadowMeetingTitle(job.sidecarPath)
     const chunkText = new Map(entries.map(e => [e.chunkIndex, typeof e.chunk.text === 'string' ? e.chunk.text : '']))

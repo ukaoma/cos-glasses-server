@@ -1,7 +1,7 @@
 // One shadow run, in process, against a fake fluidaudiocli. Importing server modules runs
 // them, so the data dir is a scratch dir set before any import.
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
@@ -246,5 +246,66 @@ describe('speaker shadow worker: one run', () => {
   it('names its temp dir with the prefix the boot sweep removes', () => {
     expect(SHADOW_TMP_PREFIX).toBe('cos-speaker-shadow-')
     expect(lstatSync(scratch).isDirectory()).toBe(true)
+  })
+})
+
+describe('speaker shadow worker: opt-in step ratio (COS_SPEAKER_SHADOW_STEP_RATIO)', () => {
+  const DEFAULT_ARGS = ['process', 'w.wav', '--mode', 'offline', '--output', 'n.json', '--overlapping-segments', '--export-embeddings', 'e.json']
+  const DEFAULT_FLAGS = ['--mode', 'offline', '--overlapping-segments', '--export-embeddings']
+
+  it('parses only a plain decimal above 0 and at most 1', async () => {
+    const { parseShadowStepRatio } = await import('./speaker-shadow-worker.js')
+    for (const raw of [undefined, '', '   ']) expect(parseShadowStepRatio(raw)).toEqual({ stepRatio: null, invalid: null })
+    expect(parseShadowStepRatio('0.1')).toEqual({ stepRatio: 0.1, invalid: null })
+    expect(parseShadowStepRatio(' .25 ')).toEqual({ stepRatio: 0.25, invalid: null })
+    expect(parseShadowStepRatio('1')).toEqual({ stepRatio: 1, invalid: null })
+    for (const raw of ['0', '0.0', '-0.1', '1.01', '2', 'fast', '1e-1', '0x1', 'NaN', 'Infinity', '0.1.2', '+0.5']) {
+      expect(parseShadowStepRatio(raw)).toEqual({ stepRatio: null, invalid: raw })
+    }
+  })
+
+  it('unset keeps the exact default args and flags; a valid ratio appends --step-ratio; an invalid one is ignored', async () => {
+    const { shadowCliArgs, shadowToolFlags } = await import('./speaker-shadow-worker.js')
+    expect(shadowCliArgs('w.wav', 'n.json', 'e.json')).toEqual(DEFAULT_ARGS)
+    expect(shadowToolFlags()).toEqual(DEFAULT_FLAGS)
+    expect(shadowCliArgs('w.wav', 'n.json', 'e.json', 0.1)).toEqual([...DEFAULT_ARGS, '--step-ratio', '0.1'])
+    expect(shadowToolFlags(0.1)).toEqual([...DEFAULT_FLAGS, '--step-ratio', '0.1'])
+    expect(shadowCliArgs('w.wav', 'n.json', 'e.json', 1)).toEqual([...DEFAULT_ARGS, '--step-ratio', '1'])
+    for (const bad of [0, -0.1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '0.1' as unknown as number]) {
+      expect(shadowCliArgs('w.wav', 'n.json', 'e.json', bad)).toEqual(DEFAULT_ARGS)
+      expect(shadowToolFlags(bad)).toEqual(DEFAULT_FLAGS)
+    }
+  })
+
+  it('a job with a step ratio runs the CLI with it and records it in tool.flags', async () => {
+    const t = setup('success')
+    const outcome = await runShadowJob({ ...t.job, stepRatio: 0.1 }, { verifyModels: okModels })
+    expect(outcome.status).toBe('proposed')
+    if (outcome.status !== 'proposed') return
+    const [run] = t.cliRuns()
+    expect(run.args).toEqual(['process', expect.stringMatching(/timeline\.wav$/), '--mode', 'offline', '--output', expect.stringMatching(/native\.json$/), '--overlapping-segments', '--export-embeddings', expect.stringMatching(/embeddings\.json$/), '--step-ratio', '0.1'])
+    expect(outcome.facts.tool.flags).toEqual([...DEFAULT_FLAGS, '--step-ratio', '0.1'])
+    expect(readdirSync(t.tmpRoot)).toEqual([])
+  })
+
+  it('an out-of-range number in the job is ignored: the default args and flags', async () => {
+    const t = setup('success')
+    const outcome = await runShadowJob({ ...t.job, stepRatio: 7 }, { verifyModels: okModels })
+    expect(outcome.status).toBe('proposed')
+    if (outcome.status !== 'proposed') return
+    const [run] = t.cliRuns()
+    expect(run.args).not.toContain('--step-ratio')
+    expect(run.args).toHaveLength(9)
+    expect(outcome.facts.tool.flags).toEqual(DEFAULT_FLAGS)
+  })
+
+  it('a CLI without --step-ratio is skipped when the ratio is set, and still runs the default when it is not', async () => {
+    const t = setup('success')
+    const old = join(t.root, 'cli', 'no-step-ratio-fluidaudiocli')
+    writeFileSync(old, readFileSync(t.cli.path, 'utf8').replaceAll('--step-ratio', '--z'))
+    chmodSync(old, 0o755)
+    expect(await runShadowJob({ ...t.job, cliPath: old, cliSha256: sha(old), stepRatio: 0.1 }, { verifyModels: okModels })).toMatchObject({ status: 'skipped', reason: 'cli_lacks_flags', detail: expect.stringContaining('--step-ratio') })
+    expect(t.cliRuns()).toEqual([])
+    expect(await runShadowJob({ ...t.job, cliPath: old, cliSha256: sha(old) }, { verifyModels: okModels })).toMatchObject({ status: 'proposed' })
   })
 })
