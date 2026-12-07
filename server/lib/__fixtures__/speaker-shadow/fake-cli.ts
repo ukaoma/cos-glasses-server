@@ -1,7 +1,7 @@
 // A fake fluidaudiocli for the speaker shadow tests, plus a sandbox-exec stand-in.
 //
 // The fake reads the real CLI's argument shape (`process <wav> --mode offline --output <p>
-// --overlapping-segments --export-embeddings <q>`), records that it ran, and then does what
+// --overlapping-segments --export-embeddings <q> [--step-ratio <r>]`), records that it ran, and then does what
 // its mode says. Its outputs are the synthetic meeting's FluidAudio files.
 
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -24,6 +24,9 @@ const succeed = () => {
 }
 if (args[0] !== 'process' || after('--mode') !== 'offline' || !args.includes('--overlapping-segments') || !output || !emb) {
   process.stderr.write('Error: Unknown option layout\n'); process.exit(64)
+}
+if (args.includes('--step-ratio') && !(Number(after('--step-ratio')) > 0 && Number(after('--step-ratio')) <= 1)) {
+  process.stderr.write('Error: --step-ratio must be in (0, 1]\n'); process.exit(64)
 }
 if (mode === 'success') succeed()
 else if (mode === 'crash') { process.stderr.write('Diarization failed: model load\nFluidAudio error: boom\n'); process.exit(1) }
@@ -60,7 +63,7 @@ export function writeFakeCli(dir: string, mode: FakeCliMode): FakeCli {
   const marker = join(dir, 'cli-runs.jsonl')
   const path = join(dir, `fluidaudiocli-${mode}`)
   // Like the real binary's help text, the file names the flags it supports (the worker checks).
-  writeFileSync(path, `#!/bin/sh\n# usage: process <wav> --mode <streaming|offline> --overlapping-segments --export-embeddings <file>\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} ${mode} ${JSON.stringify(fixtures)} ${JSON.stringify(marker)} "$@"\n`)
+  writeFileSync(path, `#!/bin/sh\n# usage: process <wav> --mode <streaming|offline> --overlapping-segments --export-embeddings <file> [--step-ratio <0-1>]\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} ${mode} ${JSON.stringify(fixtures)} ${JSON.stringify(marker)} "$@"\n`)
   chmodSync(path, 0o755)
   return { path, marker, fixtures }
 }

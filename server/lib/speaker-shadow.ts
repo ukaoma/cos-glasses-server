@@ -54,7 +54,7 @@ import { SHADOW_GATES } from './speaker-shadow-decide.js'
 import { shadowModelsPresent, speakerShadowHome, speakerShadowModelsDir, speakerShadowRoot } from './speaker-shadow-models.js'
 import { readShadowMeetingTitle, shadowEntries, shadowLabelsHash, shadowMeetingDay } from './speaker-shadow-timeline.js'
 import { renderShadowRunFacts, renderShadowSkipReport, shadowReportRelativePath } from './speaker-shadow-report.js'
-import { SHADOW_TMP_PREFIX, type ShadowJob, type ShadowJobOutcome, type ShadowRunFacts } from './speaker-shadow-worker.js'
+import { SHADOW_STEP_RATIO_ENV, SHADOW_TMP_PREFIX, parseShadowStepRatio, type ShadowJob, type ShadowJobOutcome, type ShadowRunFacts } from './speaker-shadow-worker.js'
 import type { ShadowProposals } from './speaker-shadow-decide.js'
 
 export const SPEAKER_SHADOW_ENV = 'COS_SPEAKER_SHADOW'
@@ -553,10 +553,13 @@ export class SpeakerShadowRunner {
         counted.runsToday += 1
         this.writeState(counted)
         this.deferredReason = null
+        const step = parseShadowStepRatio(this.deps.env()[SHADOW_STEP_RATIO_ENV])
+        if (step.invalid !== null) this.deps.log(`ignoring ${SHADOW_STEP_RATIO_ENV}=${JSON.stringify(step.invalid)}: it must be a number above 0 and at most 1; running the default flags`)
         const job: ShadowJob = {
           sessionId: item.sessionId, sidecarPath: item.sidecarPath, audioDir, expectedLabelsHash: item.labelsHash,
           cliPath: cli.path, cliSha256: cli.sha256, sandboxExec: this.deps.sandboxExec, modelsDir,
           homeDir: this.deps.homeDir(), tmpRoot: this.deps.tmpRoot, cliTimeoutMs: Math.max(5_000, limits.timeoutMs - 5_000),
+          ...(step.stepRatio !== null ? { stepRatio: step.stepRatio } : {}),
           ...(producerRequest?{callProducer:producerRequest,shadowLogRequested:this.enabled(),callProducerSwapStart:resourceStart!.swapBytes}:{}),
         }
         this.deps.log(`start ${item.sessionId}`)
