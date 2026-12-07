@@ -56,7 +56,8 @@ describe('a standalone Mac recording keeps one identity from the library row to 
     expect((result as any).review.canonicalMeetingId).toBe(`standalone:${ID}`)
     // A recordId that really names another meeting is still refused.
     await expect(runtime.request({ meeting: { ...descriptor, recordId: 'standalone:mac_00000000-0000-0000-0000-000000000000' }, model: 'opus' }))
-      .rejects.toMatchObject({ code: 'meeting_identity_changed', status: 409 })
+      .rejects.toMatchObject({ code: 'meeting_identity_changed', status: 409,
+        context: { sentRecordId: 'standalone:mac_00000000-0000-0000-0000-000000000000', resolvedRecordId: `standalone:${ID}` } })
     ;(runtime as any).stop?.()
   })
   it('a refused model names the ones that are available, and a second model points at the existing review', async () => {
