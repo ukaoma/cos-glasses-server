@@ -62,6 +62,8 @@ export const WEB_SIGNER_API_ALLOWLIST: ReadonlyArray<{ method: 'GET' | 'POST'; p
   { method: 'POST', path: /^\/api\/agent-sessions\/(?:claude|codex|cursor)\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/passkey-queued-turns$/ },
   { method: 'POST', path: /^\/api\/agent-sessions\/bindings\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}\/turns$/ },
   { method: 'GET', path: /^\/api\/agent-sessions\/bindings\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}\/turns\/[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/ },
+  // 7.0.128: a COORD note confirmed with the phone key (routes/coord-view.ts). A record, never an approval.
+  { method: 'POST', path: /^\/api\/coord\/note\/signed$/ },
 ])
 
 export function signerApiAllowed(method: string | undefined, pathname: string): boolean {

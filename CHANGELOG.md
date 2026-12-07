@@ -1,3 +1,11 @@
+## 7.0.128
+
+- In Work > Coordination, Add a note can be confirmed with your enrolled phone key. "Approve on this phone" opens the approval page, which shows the exact words, says the note is a record and not an approval, and adds one line: "Miles via COS web (phone key, turn <id>): …". The turn id is in the line so it can be checked against the phone-key log.
+- A phone-key note authorizes nothing. It counts only as a record in COORD; a session reading it reads relayed text. Phone-key notes and signed-in notes never move a build's steps or state in Coordination.
+- The note's approval can never reach a session, and a session's approval can never reach COORD: the approval format, the approval page and the server each refuse the mix. A note confirmed on the phone is used once; an expired, unused or replayed one writes nothing. A key revoked or reset after signing is refused when the note arrives. Each signed-in browser can have at most five notes waiting for the phone.
+- A note can no longer start like a COORD entry or heading ("- 2026-…", "### …"), and can no longer contain zero-width or direction-mark characters, which could hide text on the approval page. This applies to signed-in notes too.
+- Signed-in notes are unchanged: still the browser sign-in only, still "(signed-in)", still refused with the API token.
+
 ## 7.0.127
 
 - Coordination names who wrote each COORD line more often. A line written as a heading, such as "Windu S1 lane (Claude): PAIR INSTALLED", is credited to that lane, and the undated bullets right under it are part of the same entry instead of separate unsigned lines. A name followed by an arrow ("Codex pet art → Claude …") is credited to that name. On 7.0.126 the newest builds read "Unsigned lines" for this reason.

@@ -27,6 +27,15 @@ export const COORD_NOTE_MAX_CHARS = 2000
  * an agent session today), then label phone-verified notes differently from signed-in ones.
  */
 export const COORD_NOTE_AUTHOR = 'Miles via COS web (signed-in)'
+/**
+ * 7.0.128: a note confirmed with the enrolled phone key. The turn id is in the line so it can be audited against the
+ * web-key audit log. This is a RECORD, not an approval: a phone-verified turn counts only in the session that receives
+ * it (CLAUDE.md G2 Authority), and a session reading COORD reads relayed text. Nothing may treat this line as authority.
+ */
+export function coordNotePhoneKeyAuthor(turnId: string): string {
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/.test(turnId)) throw new Error('coord note turn id invalid')
+  return `Miles via COS web (phone key, turn ${turnId})`
+}
 const LOCK_WAIT_MS = 3_000
 const LOCK_STALE_MS = 30_000
 
@@ -37,14 +46,21 @@ export class CoordNoteError extends Error {
 }
 
 /** C0 and C1 controls (newline and tab included), DEL, line and paragraph separators, and bidi overrides. */
-const FORBIDDEN_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/
+// 7.0.128: also zero-width and directional marks, which can hide or reorder text on the phone's approval screen.
+const FORBIDDEN_CHARS = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/
 
-export function validateCoordNoteText(raw: unknown): { ok: true; text: string } | { ok: false; reason: 'text_required' | 'text_too_long' | 'text_control_chars' } {
+/**
+ * 7.0.128 (line forging): a note never begins like another COORD entry or a header, so it cannot pass as another
+ * author's line when read out of context: "- 2026-…", "* 2026-…", "1. 2026-…", "### …", "**2026-…", "[2026-…".
+ */
+const ENTRY_SHAPE = /^(?:[-*+]\s|\d+\.\s|#{1,6}(?:\s|$)|\*\*\s*\[?\d{4}-|\[\d{4}-\d{2}-\d{2}|\d{4}-\d{2}-\d{2}[ T]\d{1,2}:\d{2})/
+export function validateCoordNoteText(raw: unknown): { ok: true; text: string } | { ok: false; reason: 'text_required' | 'text_too_long' | 'text_control_chars' | 'text_looks_like_entry' } {
   if (typeof raw !== 'string') return { ok: false, reason: 'text_required' }
   if (FORBIDDEN_CHARS.test(raw)) return { ok: false, reason: 'text_control_chars' }
   const text = raw.trim()
   if (!text) return { ok: false, reason: 'text_required' }
   if (text.length > COORD_NOTE_MAX_CHARS) return { ok: false, reason: 'text_too_long' }
+  if (ENTRY_SHAPE.test(text)) return { ok: false, reason: 'text_looks_like_entry' }
   return { ok: true, text }
 }
 
@@ -61,9 +77,9 @@ export function chicagoStamp(at: Date): string {
 }
 
 /** The one line a note becomes. `about` (a coordination's version tokens) keeps the note in that coordination. */
-export function coordNoteLine(stamp: string, text: string, about?: string | null): string {
+export function coordNoteLine(stamp: string, text: string, about?: string | null, author: string = COORD_NOTE_AUTHOR): string {
   const re = about && /^[0-9A-Za-z .+/_-]{1,80}$/.test(about) ? `re ${about}: ` : ''
-  return `- ${stamp} ${COORD_NOTE_AUTHOR}: ${re}${text}`
+  return `- ${stamp} ${author}: ${re}${text}`
 }
 
 async function takeLock(lockPath: string, waitMs: number, staleMs: number): Promise<() => Promise<void>> {

@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { WebKeyEnrollments, WebKeyNonces, WebKeyPackets, WebKeyRegistry } from '../lib/web-key-registry.js'
 import { WebKeyAuthority } from '../lib/web-key-authority.js'
 import { WebKeySignHandoffs } from '../lib/web-key-handoff.js'
+import { WEB_SIGNER_CSP } from '../lib/web-key-signer-app.js'
 import { parseEnvelopeHeader } from '../lib/web-key-envelope.js'
 import { APPROVE_CHANNEL_EFFECT } from '../../shared/web-turn-envelope.js'
 import { kidOfSpki } from '../lib/web-key-envelope.js'
@@ -523,5 +524,110 @@ describe('the page markup and stylesheet', () => {
     const urls = [...CSS.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)].map(m => m[1])
     expect(urls.sort()).toEqual(['/fonts/DMSans.ttf', '/fonts/Fraunces.ttf'])
     expect(CSS).not.toMatch(/@import|data:|https?:|\/\//)
+  })
+})
+
+// ── 7.0.128: a COORD note confirmed with the phone key (a record, never an approval) ──────────────────────────────
+describe('COORD note: shown as plain text, signed for COORD only, returned to Coordination', () => {
+  const coordSeen: Array<{ verdict: unknown; headers: Record<string, string>; body: any }> = []
+  let coordMode: 'coord' | 'turn' = 'coord'
+  function coordRoute(path: string, method: string, body: any, headers: Record<string, string>) {
+    if (path === '/api/coord/note/signed' && method === 'POST') {
+      const open = handoffs.peekCoordNote(body.turnId)
+      if (!open.ok) return { status: 409, body: { error: open.reason } }
+      if (open.words !== body.text) return { status: 409, body: { error: 'words_changed' } }
+      const cand = { envelope: headers['x-cos-web-envelope'], signature: headers['x-cos-web-sig'], passkey: headers['x-cos-web-passkey'], requestOrigin: ORIGIN }
+      // coordMode 'turn': the same signed note sent to a session's turn path, which must refuse it by itself.
+      const verdict = coordMode === 'coord'
+        ? authority.accept(cand, { purpose: 'coord-note', provider: 'cos', sessionId: 'coord', bindingId: null, turnId: body.turnId, words: body.text, attachments: [] })
+        : authority.accept(cand, { provider: 'claude', sessionId: SID, bindingId: 'b-1', turnId: body.turnId, words: body.text, attachments: [] })
+      coordSeen.push({ verdict, headers, body })
+      if (!(verdict as { ok: boolean }).ok) return { status: 403, body: { error: (verdict as { reason: string }).reason } }
+      handoffs.consumeCoordNote(body.turnId)
+      return { status: 201, body: { ok: true, outcome: 'completed', turnId: body.turnId } }
+    }
+    return route(path, method, body, headers)
+  }
+  async function coordRig(words: string) {
+    let pair: CryptoKeyPair, der: Buffer, phone: TestKey
+    do {
+      pair = await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify'])
+      der = Buffer.from(await webcrypto.subtle.exportKey('spki', pair.publicKey))
+      phone = { der, spki: der.toString('base64url'), kid: kidOfSpki(der) } as unknown as TestKey
+    } while (Buffer.from(`cred-${phone.kid}`, 'base64url').toString('base64url') !== `cred-${phone.kid}`)
+    const passkey = p256()
+    const entry = anchoredEntry(anchor, phone, { passkey })
+    server([entry])
+    const record = { kid: phone.kid, keyPair: pair, spki: phone.spki, credentialId: entry.approval.passkey_credential_id, label: 'iPhone', state: 'enrolled', fingerprint: 'X' }
+    const created = handoffs.createCoordNote(words, 'coord-v-7.0.128', 'a'.repeat(32))
+    if (!created.ok) throw new Error(created.reason)
+    coordSeen.length = 0
+    const r = rig({ record, hash: '#h=' + created.handoffId, route: coordRoute, passkey, credentialId: entry.approval.passkey_credential_id })
+    await r.W.COSSigner.ready
+    return { r, turnId: created.turnId }
+  }
+
+  it('shows the exact words, COORD as the place, the record-not-approval line and its own button', async () => {
+    coordMode = 'coord'
+    const { r } = await coordRig('Hold the 7.0.128 install until the Duo check passes')
+    expect(r.visible()).toEqual(['sign'])
+    expect(r.el('sign-words').textContent).toBe('Hold the 7.0.128 install until the Duo check passes')
+    expect(r.el('sign-provider').textContent).toBe('COORD, the build log')
+    expect(r.el('sign-session').textContent).toBe('coord')
+    expect(r.el('sign-scope').textContent).toContain('It is a record, not an approval')
+    expect(r.el('sign-approve').textContent).toBe('Add to COORD with phone passkey')
+    expect(r.el('sign-packet').textContent).toBe('')
+  })
+  it('markup and script in the note stay text: shown and signed byte for byte, never parsed', async () => {
+    coordMode = 'coord'
+    const nasty = '<img src=x onerror=alert(1)><script>alert(2)</script> &amp; "quoted" שלום مرحبا ✓ ' + 'é'.repeat(1500)
+    const { r } = await coordRig(nasty)
+    expect(r.el('sign-words').textContent).toBe(nasty)
+    await r.el('sign-approve').tap(true)
+    expect(coordSeen).toHaveLength(1)
+    expect(coordSeen[0].body.text).toBe(nasty)
+    const env = parseEnvelopeHeader(coordSeen[0].headers['x-cos-web-envelope'])
+    expect(env.ok && env.envelope.wordsSha256).toBe(createHash('sha256').update(nasty, 'utf8').digest('hex'))
+  })
+  it('the page never writes HTML: no innerHTML, outerHTML, insertAdjacentHTML, document.write or DOMParser, and the CSP forbids it', () => {
+    for (const src of [PAGE_SRC, PROOF_SRC]) expect(src).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser|createContextualFragment/)
+    expect(WEB_SIGNER_CSP).toContain("require-trusted-types-for 'script'")
+    expect(WEB_SIGNER_CSP).toContain("trusted-types 'none'")
+    expect(WEB_SIGNER_CSP).toContain("script-src 'self'")
+  })
+  it('a tap signs for COORD (provider cos, session coord, scope coord-note), posts the note route and returns to Work', async () => {
+    coordMode = 'coord'
+    const { r, turnId } = await coordRig('Please add the Duo screenshots to the receipt')
+    await r.el('sign-approve').tap(true)
+    expect(r.fetches.map(f => f.path)).toEqual(['/api/web-key/handoff/claim', '/api/web-key/nonce', '/api/coord/note/signed'])
+    expect(coordSeen[0].verdict).toMatchObject({ ok: true, proof: { scope: { kind: 'coord-note', coordinationId: 'coord-v-7.0.128' } } })
+    expect(coordSeen[0].body).toEqual({ turnId, text: 'Please add the Duo screenshots to the receipt', coordinationId: 'coord-v-7.0.128' })
+    const env = parseEnvelopeHeader(coordSeen[0].headers['x-cos-web-envelope'])
+    expect(env.ok && [env.envelope.provider, env.envelope.sessionId, env.envelope.bindingId, env.envelope.turnId]).toEqual(['cos', 'coord', null, turnId])
+    expect(r.visible()).toEqual(['done'])
+    expect(r.navs).toContain(`replace https://${SELF_DNS}:3143/control/#/work`)
+  })
+  it('the same signed note sent to a session turn path is refused by the authority itself', async () => {
+    coordMode = 'turn'
+    const { r } = await coordRig('This must never reach a session')
+    await r.el('sign-approve').tap(true)
+    expect(coordSeen[0].verdict).toEqual({ ok: false, reason: 'coord_target_not_a_session' })
+    expect(r.visible()).toEqual(['problem'])
+    coordMode = 'coord'
+  })
+  it('a forged handoff that mixes the COORD target with another scope, or a note with a session, is refused on the phone', async () => {
+    for (const forged of [
+      { provider: 'cos', sessionId: 'coord', bindingId: null, scope: { kind: 'message' }, turn: { bindingId: 'b-1', epoch: 2, targetKey: 'tk', clientTurnId: 'turn-web-key-0001' } },
+      { provider: 'claude', sessionId: SID, bindingId: null, scope: { kind: 'coord-note', coordinationId: null }, turn: { delivery: 'coord', bindingId: null, clientTurnId: 'cnFORGEDturn0001' } },
+    ]) {
+      const passkey = p256()
+      server([])
+      const rr = rig({ record: { kid: 'k'.repeat(22), state: 'enrolled', label: 'iPhone' }, hash: '#h=' + 'F'.repeat(24), passkey, credentialId: 'c',
+        route: (path, method, body, headers) => path === '/api/web-key/handoff/claim'
+          ? { status: 200, body: { ok: true, handoff: { handoffId: 'F'.repeat(24), returnTag: 'a'.repeat(24), exp: NOW + 60000, words: 'x', packet: null, attachments: [], ...forged } } }
+          : route(path, method, body, headers) })
+      await rr.W.COSSigner.ready
+      expect(rr.visible(), JSON.stringify(forged.scope)).toEqual(['problem'])
+    }
   })
 })

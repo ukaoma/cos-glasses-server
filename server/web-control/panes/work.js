@@ -2758,7 +2758,9 @@
       '<p class="co-fine">A note is a request, not an approval. Sessions read it at their next COORD check.</p>' +
       (S.co.sendError ? '<p class="co-error" role="alert">' + esc(S.co.sendError) + '</p>' : '') +
       '<div class="co-row"><button type="submit" class="cx-btn co-add" id="wk-co-send"' + (!len || len > CO_MAX || S.co.sending ? ' disabled' : '') + '>' + (S.co.sending ? 'Adding…' : 'Add to COORD') + '</button>' +
-      '<button type="button" class="cx-btn quiet" data-wk="co-note-cancel">Cancel</button></div></form>';
+      (coPhoneCapable() ? '<button type="button" class="cx-btn" data-wk="co-note-phone"' + (!len || len > CO_MAX || S.co.sending ? ' disabled' : '') + '>Approve on this phone</button>' : '') +
+      '<button type="button" class="cx-btn quiet" data-wk="co-note-cancel">Cancel</button></div>' +
+      (coPhoneCapable() ? '<p class="co-fine">Approve on this phone confirms the note with your phone key. It is still a record, not an approval.</p>' : '') + '</form>';
   }
   function coAnchor(id) { return S.co.composer && S.co.composer.anchor === id ? coComposer() : ''; }
   function coView() {
@@ -2818,12 +2820,35 @@
     var box = $('wk-co-text');
     if (box) { box.focus({ preventScroll: true }); if (box.scrollIntoView) box.scrollIntoView({ block: 'center', behavior: scrollBehavior() }); }
   }
+  // 7.0.128: the phone can confirm a note when the Mac's phone approval is on (the same capability as the session composer).
+  function coPhoneCapable() { try { return !!(W.webKey && W.webKey.capable()); } catch (_e) { return false; } }
+  var CO_PHONE_ERRORS = { no_phone_key: 'No phone has a key yet. Set one up on the approval page first.', handoff_cap_reached: 'Too many notes are waiting for your phone. Finish one, or wait two minutes.',
+    origin_unavailable: 'Your Mac does not know its Tailscale name yet, so the approval page cannot open.', phone_approval_unavailable: 'Phone approval is turned off on the Mac.' };
+  function coPhone() {
+    var text = coNoteText();
+    if (!text || text.length > CO_MAX || S.co.sending || !S.co.composer || !coPhoneCapable()) return;
+    var id = S.co.composer.id, body = { text: text };
+    if (id) body.coordinationId = id;
+    S.co.sending = true; S.co.sendError = ''; renderList();
+    api('/api/coord/note/handoff', { method: 'POST', body: body }).then(function (d) {
+      S.co.sending = false;
+      if (!d || d.ok !== true || !W.webKey.signerUrlOk(d.signerUrl)) { S.co.sendError = 'The approval page could not be opened. Your note is still here.'; renderList(); return; }
+      S.co.sent = 'Opening the approval page.'; renderList();
+      window.location.assign(d.signerUrl);
+    }, function (err) {
+      S.co.sending = false;
+      var code = err && err.status === 403 ? 'web_session_required' : err && err.code;
+      S.co.sendError = ((code && (CO_PHONE_ERRORS[code] || CO_ERRORS[code])) || (err && err.message) || 'The approval page could not be opened.') + ' Your note is still here.';
+      renderList();
+    });
+  }
   // A note is one COORD line: line breaks become spaces (the server refuses control characters).
   function coNoteText() { return S.co.draft.replace(/\s*[\r\n]+\s*/g, ' ').trim(); }
   var CO_ERRORS = {
     web_session_required: 'Notes can only be added from a signed-in COS Control Web.',
     text_required: 'Write the note first.', text_too_long: 'That note is too long. Keep it under 2,000 characters.',
     text_control_chars: 'That note has characters COORD cannot hold. Remove them and try again.',
+    text_looks_like_entry: 'A note cannot start like a COORD entry or heading. Start it with your own words.',
     coordination_unknown: 'That coordination is no longer in the last 48 hours. Pick another, or Everything.',
     coordination_id_invalid: 'That coordination could not be found. Pick another, or Everything.',
     coord_file_not_found: 'No COORD file was found on your Mac.', coord_lock_busy: 'COORD was busy. Try again in a moment.'
@@ -2916,6 +2941,7 @@
       case 'co-toggle': S.co.open[id] = !S.co.open[id]; return renderList();
       case 'co-note-open': return coOpenComposer(id || '');
       case 'co-note-cancel': S.co.composer = null; S.co.draft = ''; S.co.sendError = ''; return renderList();
+      case 'co-note-phone': { var pb = $('wk-co-text'); if (pb) S.co.draft = pb.value; return coPhone(); }
       case 'co-sent-dismiss': S.co.sent = ''; return renderList();
       // 7.0.110 8A: Filter opens and closes the choices; an x resets its one filter. Focus stays on Filter either way
       // (the x it was on is gone), without scrolling the page.
@@ -3105,6 +3131,7 @@
       var cmp = S.co.composer, c = cmp && cmp.id ? coById(cmp.id) : null, about = coAbout(c), n = coNoteText().length;
       var pv = $('wk-co-preview'); if (pv) pv.textContent = 'Adds: Miles via COS web (signed-in): ' + (about ? 're ' + about + ': ' : '') + (coNoteText() || '...');
       var sb = $('wk-co-send'); if (sb) sb.disabled = !n || n > CO_MAX || S.co.sending;
+      var pb2 = pane.querySelector('[data-wk="co-note-phone"]'); if (pb2) pb2.disabled = !n || n > CO_MAX || S.co.sending;
       return;
     }
     if (el.id === 'wk-capture-text') {
@@ -3223,7 +3250,7 @@
     leave: function () { stopPoll(); stopHandoffPolls(); chatSave(true); },
     // For web-control/work-composer-web.test.ts: Work chat's steps, run against a fake server.
     // For web-control/work-filters-7110-web.test.ts: the list and the filter model.
-    _coord: { S: S, view: coView, load: coLoad, send: coSend, segments: coSegments, short: coShort, hero: coHeroLine },
+    _coord: { S: S, view: coView, load: coLoad, send: coSend, phone: coPhone, segments: coSegments, short: coShort, hero: coHeroLine },
     _filters: { S: S, filters: filters, listHtml: listHtml, renderList: renderList, changed: changedFilters, reset: resetFilter, scrollBehavior: scrollBehavior },
     _chat: { S: S, WM: WM, catalog: workModelCatalog, of: chatOf, plan: chatPlan, send: chatSend, stop: chatStop, again: chatAgain, poll: chatPoll, caps: loadChatCaps, readCaps: chatReadCaps,
       find: chatFindRound, planBody: chatPlanBody, context: chatContext, meter: chatMeter, readPlan: chatReadPlan, readInput: chatReadInput,

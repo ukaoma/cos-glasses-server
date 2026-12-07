@@ -99,11 +99,12 @@ class Dom {
 }
 
 type Call = { path: string; opts?: any }
-function load(opts: { stored?: Record<string, unknown>; api?: (path: string, o?: any) => Promise<any> } = {}) {
+function load(opts: { stored?: Record<string, unknown>; api?: (path: string, o?: any) => Promise<any>; phone?: boolean } = {}) {
   const dom = new Dom()
   const defs: Record<string, any> = {}
   const storage: Record<string, string> = { 'cos.web.work': JSON.stringify(opts.stored ?? {}) }
   const calls: Call[] = []
+  const assigned: string[] = []
   const api = opts.api ?? ((path: string) => Promise.resolve(path.startsWith('/api/coord/view') ? JSON.parse(JSON.stringify(VIEW)) : {}))
   const W: Record<string, unknown> = {
     $: (id: string) => (id === 'pane-work' ? dom.pane : dom.els.find(e => e.id === id) ?? null), esc, md: (s: unknown) => esc(s), plain: (s: unknown) => String(s),
@@ -114,11 +115,12 @@ function load(opts: { stored?: Record<string, unknown>; api?: (path: string, o?:
     registerPane: (name: string, def: unknown) => { defs[name] = def }, parseRoute: () => ({ pane: 'work', args: [] }), go: () => {}, goBack: () => {},
     replace: () => {}, setCrumb: () => {}, copyText: () => Promise.resolve(), domainLabel: () => '', sessionList: () => Promise.resolve({ sessions: [] }),
     providerGlyph: (p: string) => '<span class="sx-glyph ' + p + '"></span>',
+    webKey: { capable: () => !!opts.phone, status: () => Promise.resolve({ activeKeys: 1 }), signerUrlOk: (u: string) => /^https:\/\/mac\.tail0000\.ts\.net:3144\/#h=[A-Za-z0-9_-]{16,64}$/.test(u) },
     api: (path: string, o?: any) => { calls.push({ path, opts: o }); return api(path, o) },
   }
   const document = { addEventListener: () => {}, querySelector: () => null, querySelectorAll: () => [], get activeElement() { return dom.active }, hidden: false }
   const window: Record<string, unknown> = { COSWeb: W, scrollTo: () => {}, scrollBy: () => {}, scrollY: 0, scrollX: 0, innerHeight: 800, innerWidth: 1280,
-    addEventListener: () => {}, navigator: { platform: 'MacIntel', userAgent: 'test' }, matchMedia: (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }) }
+    addEventListener: () => {}, navigator: { platform: 'MacIntel', userAgent: 'test' }, location: { assign: (u: string) => { assigned.push(u) } }, matchMedia: (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }) }
   const ctx = vm.createContext({ window, document, navigator: window.navigator, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {},
     console, Date, JSON, Math, Promise, Array, Object, String, Number, Set, Map, Error, RegExp, isNaN, encodeURIComponent, decodeURIComponent, crypto: globalThis.crypto, CSS: { escape: (s: string) => s } })
   vm.runInContext(SOURCE, ctx)
@@ -127,7 +129,7 @@ function load(opts: { stored?: Record<string, unknown>; api?: (path: string, o?:
   const paint = () => { f.renderList(); return dom.html }
   const click = (el: El | null) => { expect(el, 'the control is on screen').toBeTruthy(); dom.fire('click', { closest: (s: string) => el!.closest(s) }) }
   const q = (sel: string) => dom.pane.querySelector(sel) as El | null
-  return { f, co, S, dom, calls, storage, paint, click, q, defs }
+  return { f, co, S, dom, calls, storage, paint, click, q, defs, assigned }
 }
 async function onTab(h: ReturnType<typeof load>) {
   h.paint(); h.click(h.q('button[data-tab="coord"]')); await flush(); return h.dom.html
@@ -317,5 +319,51 @@ describe('Work > Coordination: house rules in the CSS', () => {
     expect(WORK_CSS).not.toMatch(/\.co-[\w-]+[^{]*\{[^}]*text-transform: uppercase/)
     // Five words in the switch: on the folded Duo at 85% (rail beside the page) a 14 px gap put More on a second line.
     expect(WORK_CSS).toMatch(/@media \(max-width: 599px\) \{ \.wk-tabs \{ column-gap: 10px; \} \}/)
+  })
+})
+
+describe('Work > Coordination: Approve on this phone (7.0.128)', () => {
+  function phoneHarness(answer: (body: any) => Promise<any>, phone = true) {
+    const sent: any[] = []
+    const h = load({ phone, api: (path, o) => {
+      if (path === '/api/coord/note/handoff') { sent.push(o); return answer(o.body) }
+      return Promise.resolve(JSON.parse(JSON.stringify(VIEW)))
+    } })
+    return { h, sent }
+  }
+  async function compose(h: ReturnType<typeof load>, text: string) {
+    await onTab(h); h.click(h.q('button[data-wk="co-note-open"]'))
+    const box = h.q('#wk-co-text')!; box.value = text; h.dom.fire('input', box)
+  }
+  it('is drawn only where the Mac offers phone approval, and says the note is still a record', async () => {
+    const off = phoneHarness(() => Promise.resolve({}), false).h
+    await compose(off, 'x')
+    expect(off.dom.html).not.toContain('data-wk="co-note-phone"')
+    const on = phoneHarness(() => Promise.resolve({})).h
+    await compose(on, 'x')
+    expect(on.dom.html).toContain('data-wk="co-note-phone"')
+    expect(on.dom.html).toContain('It is still a record, not an approval.')
+  })
+  it('asks the Mac for a handoff with the note and opens only a genuine signer link', async () => {
+    const { h, sent } = phoneHarness(() => Promise.resolve({ ok: true, signerUrl: 'https://mac.tail0000.ts.net:3144/#h=' + 'A'.repeat(24) }))
+    await compose(h, 'please hold\nthe install')
+    h.click(h.q('button[data-wk="co-note-phone"]')); await flush()
+    expect(sent).toEqual([{ method: 'POST', body: { text: 'please hold the install' } }])
+    expect(h.assigned).toEqual(['https://mac.tail0000.ts.net:3144/#h=' + 'A'.repeat(24)])
+  })
+  it('a link that is not the signer is never opened, and the words stay', async () => {
+    const { h } = phoneHarness(() => Promise.resolve({ ok: true, signerUrl: 'https://evil.example/#h=' + 'A'.repeat(24) }))
+    await compose(h, 'keep me')
+    h.click(h.q('button[data-wk="co-note-phone"]')); await flush()
+    expect(h.assigned).toEqual([])
+    expect(h.dom.html).toContain('The approval page could not be opened. Your note is still here.')
+    expect(h.q('#wk-co-text')!.value).toBe('keep me')
+  })
+  it('a refusal says why in plain words and keeps the note', async () => {
+    const { h } = phoneHarness(() => Promise.reject(Object.assign(new Error('x'), { status: 409, code: 'no_phone_key' })))
+    await compose(h, 'keep me')
+    h.click(h.q('button[data-wk="co-note-phone"]')); await flush()
+    expect(h.assigned).toEqual([])
+    expect(h.dom.html).toContain('No phone has a key yet. Set one up on the approval page first. Your note is still here.')
   })
 })

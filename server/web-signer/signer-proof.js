@@ -28,6 +28,9 @@
   var NONCE = /^[A-Za-z0-9_-]{22,64}$/
   var HEX64 = /^[0-9a-f]{64}$/
   var PROVIDERS = { claude: 1, codex: 1, cursor: 1 }
+  // 7.0.128: a COORD note's target. It is not a session; it pairs only with the coord-note scope, both ways.
+  var COORD_TARGET = { provider: 'cos', sessionId: 'coord' }
+  var COORD_ID = /^coord-[a-z0-9.-]{1,80}$/
   // P-256 SubjectPublicKeyInfo DER header for an uncompressed point (what node and WebCrypto export).
   var SPKI_P256_PREFIX = [0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00, 0x04]
 
@@ -133,6 +136,11 @@
       if (manifest && (s.artifact !== manifest || !/^sha256:[0-9a-f]{64}$/.test(s.digest))) throw fail('scope_not_allowed')
       return { kind: 'approve', action: s.action, artifact: s.artifact, version: s.version, digest: s.digest, channel: s.channel, packetSha256: s.packetSha256 }
     }
+    if (s.kind === 'coord-note') {
+      if (Object.keys(s).length !== 2 || !Object.prototype.hasOwnProperty.call(s, 'coordinationId')
+        || (s.coordinationId !== null && (typeof s.coordinationId !== 'string' || !COORD_ID.test(s.coordinationId)))) throw fail('scope_not_allowed')
+      return { kind: 'coord-note', coordinationId: s.coordinationId }
+    }
     throw fail('scope_not_allowed')
   }
 
@@ -155,7 +163,15 @@
   function validateHandoffPacket(h, nowMs) {
     return Promise.resolve().then(function () {
       var scope = scopeOf(h && h.scope), p = h && h.packet
+      // 7.0.128: the COORD target pairs only with a coord-note scope, checked before any other scope is accepted.
+      if (scope.kind !== 'coord-note' && h && (h.provider === COORD_TARGET.provider || h.sessionId === COORD_TARGET.sessionId)) throw fail('destination_mismatch')
       if (scope.kind === 'message') { if (p != null) throw fail('packet_mismatch'); return null }
+      if (scope.kind === 'coord-note') {
+        if (p != null) throw fail('packet_mismatch')
+        if (!h || h.provider !== COORD_TARGET.provider || h.sessionId !== COORD_TARGET.sessionId || h.bindingId != null
+          || !h.turn || h.turn.delivery !== 'coord') throw fail('destination_mismatch')
+        return null
+      }
       var keys = ['v', 'packetId', 'action', 'artifact', 'version', 'digest', 'channel', 'provider', 'sessionId', 'createdAt', 'exp']
       if (!isPlain(p) || Object.keys(p).length !== keys.length || keys.some(function (k) { return !Object.prototype.hasOwnProperty.call(p, k) })
         || p.v !== 'cos-web-packet/1' || !/^[A-Za-z0-9_-]{16}$/.test(p.packetId)
@@ -183,7 +199,10 @@
     if (!Number.isSafeInteger(f.epoch) || f.epoch < 0) throw fail('epoch_invalid')
     if (typeof f.turnId !== 'string' || !TURN_ID.test(f.turnId)) throw fail('turn_id_invalid')
     if (typeof f.nonce !== 'string' || !NONCE.test(f.nonce)) throw fail('nonce_invalid')
-    if (!PROVIDERS[f.provider]) throw fail('provider_invalid')
+    var scopeKind = f.scope && f.scope.kind
+    if (scopeKind === 'coord-note') {
+      if (f.provider !== COORD_TARGET.provider || f.sessionId !== COORD_TARGET.sessionId || f.bindingId !== null) throw fail('destination_mismatch')
+    } else if (!PROVIDERS[f.provider]) throw fail('provider_invalid')
     if (typeof f.sessionId !== 'string' || !f.sessionId || f.sessionId.length > 128) throw fail('session_invalid')
     if (f.bindingId !== null && (typeof f.bindingId !== 'string' || !f.bindingId || f.bindingId.length > 128)) throw fail('binding_invalid')
     var nowS = Math.floor(Number(f.nowMs) / 1000)

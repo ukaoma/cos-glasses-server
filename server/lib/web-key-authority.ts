@@ -30,7 +30,7 @@ import type { WebKeyNonces, WebKeyPackets, WebKeyRegistry } from './web-key-regi
 import { webKeyRpId } from './web-key-origin.js'
 import { parsePasskeyHeader, turnPasskeyChallenge, verifyPasskeyAssertion, WEB_PASSKEY_HEADER, type PasskeyAssertion } from './web-key-passkey.js'
 import {
-  signedWordsText, WEB_TURN_IAT_SKEW_S, WEB_TURN_MAX_LIFETIME_S, type WebTurnEnvelope, type WebTurnScope,
+  signedWordsText, WEB_TURN_IAT_SKEW_S, WEB_TURN_MAX_LIFETIME_S, type WebTurnEnvelope, type WebTurnScope, COORD_NOTE_TARGET
 } from '../../shared/web-turn-envelope.js'
 
 export const WEB_ENVELOPE_HEADER = 'x-cos-web-envelope'
@@ -104,6 +104,13 @@ export interface WebKeyContext {
   turnId: string
   /** The words exactly as received, BEFORE any files block. */
   words: string
+  /**
+   * 7.0.128: who is consuming the approval. Absent or 'turn': a session's turn delivery, which refuses the COORD target
+   * and the coord-note scope by itself (defense in depth: even if the envelope parser were wrong). 'coord-note': only the
+   * COORD note consumer, which takes nothing but a coord-note scope on the COORD target. A coord note is a record, never
+   * an approval (shared/web-turn-envelope.ts COORD_NOTE_TARGET).
+   */
+  purpose?: 'turn' | 'coord-note'
   /** The ordered manifest (id + content hash). Null: the files could not be read (unvouched). */
   attachments: ReadonlyArray<{ id: string; sha256: string }> | null
   fork?: boolean
@@ -194,6 +201,14 @@ export class WebKeyAuthority {
     const parsed = parseEnvelopeHeader(candidate.envelope)
     if (!parsed.ok) return { ok: false, reason: parsed.reason }
     const env: WebTurnEnvelope = parsed.envelope
+    // 7.0.128, before any key work: the COORD target and a session's turn path never meet, in either direction.
+    const coordish = env.scope.kind === 'coord-note' || env.provider === COORD_NOTE_TARGET.provider || env.sessionId === COORD_NOTE_TARGET.sessionId
+    if ((ctx.purpose ?? 'turn') === 'turn') {
+      if (coordish || ctx.provider === COORD_NOTE_TARGET.provider) return { ok: false, reason: 'coord_target_not_a_session' }
+    } else if (ctx.purpose === 'coord-note') {
+      if (env.scope.kind !== 'coord-note' || env.provider !== COORD_NOTE_TARGET.provider || env.sessionId !== COORD_NOTE_TARGET.sessionId
+        || ctx.provider !== COORD_NOTE_TARGET.provider || ctx.sessionId !== COORD_NOTE_TARGET.sessionId) return { ok: false, reason: 'not_a_coord_note' }
+    } else return { ok: false, reason: 'purpose_unknown' }
     const registry = this.deps.registry
     const anchorRefusal = registry.anchorRefusal()
     if (anchorRefusal) return { ok: false, reason: anchorRefusal }

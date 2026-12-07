@@ -61,6 +61,18 @@ export const MESSAGE_SCOPE_NOT_AUTHORIZED: readonly string[] = Object.freeze([
   'install', 'publish', 'push-main', 'push-branch', 'hub-file',
 ])
 
+/**
+ * 7.0.128 (Miles 2026-12-06, follow-up 2): the phone key can confirm a COORD note. A note is a RECORD, not an approval.
+ * Under CLAUDE.md a phone-verified turn counts only in the session that receives it; a session reading COORD reads relayed
+ * text. So a coord-note authorizes nothing at all: no install, publish, push or message, and no code path may treat a
+ * "(phone key, turn <id>)" COORD line as authorizing anything.
+ */
+export const COORD_NOTE_TARGET = Object.freeze({ provider: 'cos', sessionId: 'coord' } as const)
+export const COORD_NOTE_ID_RE = /^coord-[a-z0-9.-]{1,80}$/
+export const COORD_NOTE_SCOPE_NOT_AUTHORIZED: readonly string[] = Object.freeze([
+  'install', 'publish', 'push-main', 'push-branch', 'hub-file', 'session-turn', 'any-approval',
+])
+
 /** The channels each approve action may name. Nothing else is signable (review B4). */
 export const APPROVE_ACTION_CHANNELS: Readonly<Record<'install' | 'publish', readonly string[]>> = Object.freeze({
   install: Object.freeze(['mac-local']),
@@ -113,6 +125,7 @@ export function approveFieldsValid(action: unknown, artifact: unknown, version: 
 /** The verifier's `notAuthorized` list for a scope: the never-list plus what this scope does not cover. */
 export function notAuthorizedFor(scope: WebTurnScope): string[] {
   if (scope.kind === 'message') return [...WEB_KEY_NEVER_AUTHORIZED, ...MESSAGE_SCOPE_NOT_AUTHORIZED]
+  if (scope.kind === 'coord-note') return [...WEB_KEY_NEVER_AUTHORIZED, ...COORD_NOTE_SCOPE_NOT_AUTHORIZED]
   const others = [...APPROVE_ACTIONS, ...APPROVE_ACTIONS_REMOVED].filter(a => a !== scope.action)
   return [...WEB_KEY_NEVER_AUTHORIZED, ...others, 'push-branch', 'hub-file', 'other-artifact-version-digest-or-channel']
 }
@@ -120,6 +133,7 @@ export function notAuthorizedFor(scope: WebTurnScope): string[] {
 export type WebTurnScope =
   | { kind: 'message' }
   | { kind: 'approve'; action: 'install' | 'publish'; artifact: string; version: string; digest: string; channel: string; packetSha256: string }
+  | { kind: 'coord-note'; coordinationId: string | null }
 
 export interface WebTurnAttachment { id: string; sha256: string; bytes: number; name: string }
 
@@ -221,6 +235,11 @@ export function parseWebTurnScope(v: unknown): WebTurnScope | null {
     if (typeof v.packetSha256 !== 'string' || !HEX64.test(v.packetSha256)) return null
     return { kind: 'approve', action: v.action as 'install' | 'publish', artifact: v.artifact as string, version: v.version as string, digest: v.digest as string, channel: v.channel as string, packetSha256: v.packetSha256 }
   }
+  if (v.kind === 'coord-note') {
+    if (!exactKeys(v, ['kind', 'coordinationId'])) return null
+    if (v.coordinationId !== null && (typeof v.coordinationId !== 'string' || !COORD_NOTE_ID_RE.test(v.coordinationId))) return null
+    return { kind: 'coord-note', coordinationId: v.coordinationId }
+  }
   return null
 }
 
@@ -243,7 +262,8 @@ export function parseWebTurnEnvelope(v: unknown): { ok: true; envelope: WebTurnE
   if (typeof v.turnId !== 'string' || !TURN_ID.test(v.turnId)) return { ok: false, reason: 'envelope_malformed' }
   if (typeof v.nonce !== 'string' || !/^[A-Za-z0-9_-]{22,64}$/.test(v.nonce)) return { ok: false, reason: 'envelope_malformed' }
   if (!nonNegInt(v.iat) || !nonNegInt(v.exp)) return { ok: false, reason: 'envelope_malformed' }
-  if (typeof v.provider !== 'string' || !PROVIDERS.has(v.provider)) return { ok: false, reason: 'envelope_malformed' }
+  // The coord target is not a session: its provider is accepted here only for a coord-note scope (checked below, both ways).
+  if (typeof v.provider !== 'string' || !(PROVIDERS.has(v.provider) || v.provider === COORD_NOTE_TARGET.provider)) return { ok: false, reason: 'envelope_malformed' }
   if (!SHORT(v.sessionId, 128)) return { ok: false, reason: 'envelope_malformed' }
   if (v.bindingId !== null && !SHORT(v.bindingId, 128)) return { ok: false, reason: 'envelope_malformed' }
   if (typeof v.fork !== 'boolean') return { ok: false, reason: 'envelope_malformed' }
@@ -259,6 +279,12 @@ export function parseWebTurnEnvelope(v: unknown): { ok: true; envelope: WebTurnE
   }
   const scope = parseWebTurnScope(v.scope)
   if (scope === null) return { ok: false, reason: 'scope_not_allowed' }
+  // 7.0.128: the coord target and the coord-note scope pair BOTH ways, so a note can never address a session and a
+  // message or approval can never address COORD. A coord note is never a fork, never bound and never carries files.
+  if (scope.kind === 'coord-note') {
+    if (v.provider !== COORD_NOTE_TARGET.provider || v.sessionId !== COORD_NOTE_TARGET.sessionId
+      || v.bindingId !== null || v.fork !== false || attachments.length !== 0) return { ok: false, reason: 'scope_not_allowed' }
+  } else if (v.provider === COORD_NOTE_TARGET.provider) return { ok: false, reason: 'scope_not_allowed' }
   return {
     ok: true,
     envelope: {

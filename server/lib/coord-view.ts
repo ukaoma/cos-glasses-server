@@ -404,6 +404,9 @@ export function coordMarkersOf(entry: Pick<CoordEntry, 'kind' | 'head' | 'lease'
     if (entry.lease.op === 'ACQUIRED' || entry.lease.op === 'RENEWED') reach(2)
     return { markers, step, problem, to: null, opens: false, closes: false, stepOf: null, milestone: false }
   }
+  // 7.0.128: a note from Miles via COS web (signed-in or phone key) is a record. Its words never drive steps or state,
+  // so a note cannot make a build read as built, installed or published, and it is never read as an approval.
+  if (/^\s*Miles via COS web\b/.test(entry.head)) return { markers, step, problem, to: null, opens: false, closes: false, stepOf: null, milestone: false }
   const t = entry.head.slice(0, MARKER_SCAN_CHARS)
   const add = (name: string, cond: boolean) => { if (cond) markers.push(name); return cond }
   const own = coordConventionMarker(entry.head)

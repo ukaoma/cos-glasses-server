@@ -26,7 +26,12 @@ import {
   buildCoordView, COORD_DEFAULT_LAST_ENTRIES, COORD_DEFAULT_WINDOW_HOURS, COORD_MAX_LAST_ENTRIES, COORD_MAX_WINDOW_HOURS,
   readCoordStateLeases, redactCoordText, resolveCoordFile, resolveCoordStateDir, COORD_VIEW_VERSION, type CoordView, type CoordViewEntry,
 } from '../lib/coord-view.js'
-import { appendCoordNote, chicagoStamp, CoordNoteError, coordNoteLine, COORD_NOTE_AUTHOR, validateCoordNoteText } from '../lib/coord-note.js'
+import { appendCoordNote, chicagoStamp, CoordNoteError, coordNoteLine, coordNotePhoneKeyAuthor, COORD_NOTE_AUTHOR, validateCoordNoteText } from '../lib/coord-note.js'
+import { webKeyCandidateOf, type WebKeyAuthority, type WebKeyVerdict } from '../lib/web-key-authority.js'
+import type { WebKeySignHandoffs } from '../lib/web-key-handoff.js'
+import { webSessionCookieFrom } from '../lib/web-session-auth.js'
+import { COORD_NOTE_TARGET } from '../../shared/web-turn-envelope.js'
+import { createHash } from 'node:crypto'
 import { API_AUTH_BY_LOCAL, WEB_SESSION_RECHECK_LOCAL } from '../lib/api-auth.js'
 import { dataPath } from '../lib/data-dir.js'
 
@@ -55,7 +60,19 @@ export interface CoordViewRouterDeps {
   stateDir?: () => string | null
   lockPath?: () => string
   now?: () => number
+  /** 7.0.128: the phone-key door for notes. Absent, or enabled() false: the handoff and signed routes answer 404. */
+  webKey?: {
+    enabled: () => boolean
+    authority: Pick<WebKeyAuthority, 'accept'>
+    handoffs: Pick<WebKeySignHandoffs, 'createCoordNote' | 'peekCoordNote' | 'consumeCoordNote'>
+    expectedOrigin: () => string | null
+    activeKeys: () => number
+    isSignerRequest: (req: Request) => boolean
+  }
 }
+
+function safeBool(fn: () => boolean): boolean { try { return fn() === true } catch { return false } }
+function safeValue<T>(fn: () => T): T | null { try { return fn() ?? null } catch { return null } }
 
 function intParam(raw: unknown, fallback: number, min: number, max: number): number {
   const n = typeof raw === 'string' && /^\d{1,4}$/.test(raw) ? Number(raw) : fallback
@@ -87,30 +104,28 @@ export function createCoordViewRouter(deps: CoordViewRouterDeps = {}): Router {
     }
   })
 
-  router.post('/coord/note', async (req: Request, res: Response) => {
-    res.set('Cache-Control', 'private, no-store')
-    const auth = signedInWebSession(res)
-    if (!auth.ok) return res.status(403).json({ error: 'web_session_required', reason: auth.reason })
-    const body = (req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}) as Record<string, unknown>
-    const valid = validateCoordNoteText(body.text)
-    if (!valid.ok) return res.status(400).json({ error: valid.reason })
-    const coordinationId = body.coordinationId
+  // ── shared by every note path: which coordination it is about, and the one append ──
+  type About = { ok: true; file: string; about: string | null } | { ok: false; status: number; error: string }
+  async function resolveAbout(coordinationId: unknown): Promise<About> {
     if (coordinationId !== undefined && coordinationId !== null && (typeof coordinationId !== 'string' || !COORDINATION_ID_RE.test(coordinationId))) {
-      return res.status(400).json({ error: 'coordination_id_invalid' })
+      return { ok: false, status: 400, error: 'coordination_id_invalid' }
     }
     let file: string | null
     try { file = await resolveFile() } catch { file = null }
-    if (!file) return res.status(404).json({ error: 'coord_file_not_found' })
+    if (!file) return { ok: false, status: 404, error: 'coord_file_not_found' }
     let about: string | null = null
     if (typeof coordinationId === 'string' && coordinationId !== 'coord-general') {
       let view: CoordView
-      try { view = await viewFor(file, COORD_DEFAULT_WINDOW_HOURS, 1) } catch { return res.status(503).json({ error: 'coord_unreadable' }) }
+      try { view = await viewFor(file, COORD_DEFAULT_WINDOW_HOURS, 1) } catch { return { ok: false, status: 503, error: 'coord_unreadable' } }
       const found = view.coordinations.find(c => c.id === coordinationId)
-      if (!found) return res.status(409).json({ error: 'coordination_unknown' })
+      if (!found) return { ok: false, status: 409, error: 'coordination_unknown' }
       about = found.versions.length ? found.versions.map(v => v.token).join(' + ') : (found.lanes[0] ? `lane ${found.lanes[0].lane}` : null)
     }
+    return { ok: true, file, about }
+  }
+  async function writeNote(res: Response, file: string, text: string, about: string | null, author: string, coordinationId: unknown, authLabel: string, extra: Record<string, unknown> = {}): Promise<Response> {
     const at = new Date(now())
-    const line = coordNoteLine(chicagoStamp(at), valid.text, about)
+    const line = coordNoteLine(chicagoStamp(at), text, about, author)
     try {
       const appended = await appendCoordNote(file, line, { lockPath: lockPath() })
       const entry: CoordViewEntry = {
@@ -118,14 +133,14 @@ export function createCoordViewRouter(deps: CoordViewRouterDeps = {}): Router {
         at: new Date(Math.floor(at.getTime() / 60_000) * 60_000).toISOString(),
         timeInferred: false,
         kind: 'note',
-        author: COORD_NOTE_AUTHOR,
+        author,
         platform: 'human',
         markers: [],
         to: null,
-        text: redactCoordText(about ? `re ${about}: ${valid.text}` : valid.text),
+        text: redactCoordText(about ? `re ${about}: ${text}` : text),
       }
-      console.log(`[coord-view] note appended bytes=${appended.bytes} auth=web-session`)
-      return res.status(201).json({ ok: true, coordinationId: typeof coordinationId === 'string' ? coordinationId : null, entry })
+      console.log(`[coord-view] note appended bytes=${appended.bytes} auth=${authLabel}`)
+      return res.status(201).json({ ok: true, ...extra, coordinationId: typeof coordinationId === 'string' ? coordinationId : null, entry })
     } catch (err) {
       if (err instanceof CoordNoteError) {
         const status = err.code === 'coord_file_missing' ? 404 : err.code === 'coord_lock_busy' ? 409 : 500
@@ -134,6 +149,92 @@ export function createCoordViewRouter(deps: CoordViewRouterDeps = {}): Router {
       console.warn(`[coord-view] note append failed: ${err instanceof Error ? err.message : String(err)}`)
       return res.status(500).json({ error: 'coord_append_failed' })
     }
+  }
+  const bodyOf = (req: Request): Record<string, unknown> => (req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}) as Record<string, unknown>
+
+  router.post('/coord/note', async (req: Request, res: Response) => {
+    res.set('Cache-Control', 'private, no-store')
+    const auth = signedInWebSession(res)
+    if (!auth.ok) return res.status(403).json({ error: 'web_session_required', reason: auth.reason })
+    const body = bodyOf(req)
+    const valid = validateCoordNoteText(body.text)
+    if (!valid.ok) return res.status(400).json({ error: valid.reason })
+    const about = await resolveAbout(body.coordinationId)
+    if (!about.ok) return res.status(about.status).json({ error: about.error })
+    return writeNote(res, about.file, valid.text, about.about, COORD_NOTE_AUTHOR, body.coordinationId, 'web-session')
+  })
+
+  // ── 7.0.128: confirm a note with the enrolled phone key (the existing web-key flow) ──────────────────────────────
+  // A "(phone key, turn <id>)" line is a RECORD that Miles confirmed these words on his phone. It is not an approval:
+  // a phone-verified turn counts only in the session that receives it (CLAUDE.md G2 Authority), and a session reading
+  // COORD reads relayed text. Nothing here, and nothing that reads COORD, may treat such a line as authority.
+  // Every refusal below writes nothing.
+
+  // Start (3143, the signed-in browser): the same cookie gate as /coord/note, the token refused, the same text checks.
+  router.post('/coord/note/handoff', async (req: Request, res: Response) => {
+    res.set('Cache-Control', 'private, no-store')
+    const wk = deps.webKey
+    if (!wk || !wk.enabled()) return res.status(404).json({ error: 'phone_approval_unavailable' })
+    const auth = signedInWebSession(res)
+    if (!auth.ok) return res.status(403).json({ error: 'web_session_required', reason: auth.reason })
+    if (safeBool(() => wk.isSignerRequest(req))) return res.status(403).json({ error: 'not_on_signer' })
+    const body = bodyOf(req)
+    const valid = validateCoordNoteText(body.text)
+    if (!valid.ok) return res.status(400).json({ error: valid.reason })
+    const about = await resolveAbout(body.coordinationId)
+    if (!about.ok) return res.status(about.status).json({ error: about.error })
+    const origin = safeValue(() => wk.expectedOrigin())
+    if (!origin) return res.status(503).json({ error: 'origin_unavailable' })
+    if ((safeValue(() => wk.activeKeys()) ?? 0) < 1) return res.status(409).json({ error: 'no_phone_key' })
+    const cookie = webSessionCookieFrom(req.headers.cookie)
+    if (!cookie) return res.status(403).json({ error: 'web_session_required', reason: 'cookie_missing' })
+    const owner = createHash('sha256').update(cookie).digest('hex').slice(0, 32)
+    const coordinationId = typeof body.coordinationId === 'string' ? body.coordinationId : null
+    const created = wk.handoffs.createCoordNote(valid.text, coordinationId, owner)
+    if (!created.ok) return res.status(created.reason === 'handoff_cap_reached' ? 409 : 400).json({ error: created.reason })
+    return res.status(201).json({ ok: true, handoffId: created.handoffId, returnTag: created.returnTag, exp: created.exp, signerUrl: `${origin}/#h=${created.handoffId}` })
+  })
+
+  // Consume (3144, the signer page): the handoff must still be open, the words and coordination must be the handoff's,
+  // and the authority must vouch for this exact envelope NOW (key revocation and the epoch are read at this moment).
+  router.post('/coord/note/signed', async (req: Request, res: Response) => {
+    res.set('Cache-Control', 'private, no-store')
+    const wk = deps.webKey
+    if (!wk || !wk.enabled()) return res.status(404).json({ error: 'phone_approval_unavailable' })
+    if (!safeBool(() => wk.isSignerRequest(req))) return res.status(403).json({ error: 'signer_origin_required' })
+    const origin = safeValue(() => wk.expectedOrigin())
+    if (!origin || req.headers.origin !== origin) return res.status(403).json({ error: 'signer_origin_required' })
+    const auth = signedInWebSession(res)
+    if (!auth.ok) return res.status(403).json({ error: 'web_session_required', reason: auth.reason })
+    const body = bodyOf(req)
+    const turnId = body.turnId
+    if (typeof turnId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/.test(turnId)) return res.status(400).json({ error: 'invalid_request' })
+    const valid = validateCoordNoteText(body.text)
+    if (!valid.ok) return res.status(400).json({ error: valid.reason })
+    // The words signed must be exactly the words checked: the validator trims, so untrimmed text is refused outright.
+    if (valid.text !== body.text) return res.status(400).json({ error: 'text_not_exact' })
+    const coordinationId = body.coordinationId === undefined ? null : body.coordinationId
+    const open = wk.handoffs.peekCoordNote(turnId)
+    if (!open.ok) return res.status(open.reason === 'handoff_unknown' ? 404 : open.reason === 'handoff_expired' ? 410 : 409).json({ error: open.reason })
+    if (open.words !== valid.text) return res.status(409).json({ error: 'words_changed' })
+    if (open.coordinationId !== coordinationId) return res.status(409).json({ error: 'coordination_changed' })
+    const candidate = webKeyCandidateOf(req.headers)
+    if (!candidate) return res.status(401).json({ error: 'signature_missing' })
+    let verdict: WebKeyVerdict
+    try {
+      verdict = wk.authority.accept(candidate, {
+        purpose: 'coord-note', provider: COORD_NOTE_TARGET.provider, sessionId: COORD_NOTE_TARGET.sessionId,
+        bindingId: null, turnId, words: valid.text, attachments: [], fork: false,
+      })
+    } catch { verdict = { ok: false, reason: 'web_key_check_failed' } }
+    if (!verdict.ok) return res.status(403).json({ error: verdict.reason })
+    if (verdict.proof.scope.kind !== 'coord-note' || verdict.proof.provider !== COORD_NOTE_TARGET.provider || verdict.proof.sessionId !== COORD_NOTE_TARGET.sessionId) {
+      return res.status(403).json({ error: 'not_a_coord_note' })
+    }
+    if (!wk.handoffs.consumeCoordNote(turnId)) return res.status(409).json({ error: 'handoff_consumed' })
+    const about = await resolveAbout(coordinationId)
+    if (!about.ok) return res.status(about.status).json({ error: about.error })
+    return writeNote(res, about.file, valid.text, about.about, coordNotePhoneKeyAuthor(turnId), coordinationId, 'phone-key', { outcome: 'completed', turnId })
   })
 
   return router

@@ -12253,7 +12253,9 @@
   // Today as a place to act (panes/today-actions.js, Miles 11/06): what the Today cards show, a repaint after a
   // decision, and the Sessions reader's own pieces, so the overlay sends and reads through the reader's code.
   window.COSWeb.pane = function (name) { return PANES[name] || null; };
-  window.COSWeb.providerGlyph = sxGlyph;   // 7.0.126: Work's Coordination draws each platform's own mark
+  window.COSWeb.providerGlyph = sxGlyph;
+  // 7.0.128: Work's Coordination asks whether the phone can confirm a COORD note, and checks the signer link it gets back.
+  window.COSWeb.webKey = { capable: function () { return webKeyCapable(); }, status: function () { return webKeyStatus(); }, signerUrlOk: function (u) { return webKeySignerUrlOk(u); } };   // 7.0.126: Work's Coordination draws each platform's own mark
   // S1: shell.js's pane shortcuts ask the same question Cmd/Ctrl+K does: is a layer on screen?
   window.COSWeb.modalLayer = modalLayer;
   window.COSWeb.apiReadTimeoutMs = API_READ_TIMEOUT_MS;   // a pane's own read gives up when api()'s reads do (settings.js)

@@ -13,7 +13,7 @@
 // builds and shows from these exact bytes.
 
 import { randomBytes } from 'node:crypto'
-import { parseWebApprovalPacket, parseWebTurnScope, type WebApprovalPacket, type WebTurnScope } from '../../shared/web-turn-envelope.js'
+import { COORD_NOTE_ID_RE, COORD_NOTE_TARGET, parseWebApprovalPacket, parseWebTurnScope, type WebApprovalPacket, type WebTurnScope } from '../../shared/web-turn-envelope.js'
 import { canonicalBytes, sha256Hex } from './web-key-envelope.js'
 
 export const WEB_KEY_HANDOFF_TTL_MS = 120_000
@@ -42,6 +42,15 @@ export interface QueueHandoffTurn {
   cosSessionId: string
 }
 
+/** 7.0.128: a COORD note to confirm with the phone key. Not a session turn: there is no binding and no delivery. */
+export interface CoordHandoffTurn {
+  delivery: 'coord'
+  bindingId: null
+  clientTurnId: string
+}
+/** Open coord-note handoffs one signed-in browser may hold at once (claimed or not, until consumed or expired). */
+export const WEB_KEY_COORD_HANDOFF_MAX_PER_OWNER = 5
+
 export interface SignHandoffRequest {
   words: string
   turn: SignHandoffTurn
@@ -57,7 +66,7 @@ export interface SignHandoffView {
   provider: string
   sessionId: string
   bindingId: string | null
-  turn: SignHandoffTurn | QueueHandoffTurn
+  turn: SignHandoffTurn | QueueHandoffTurn | CoordHandoffTurn
   scope: WebTurnScope
   /** Full canonical preimage of an approval packet, so the phone can verify and display it. */
   packet: WebApprovalPacket | null
@@ -88,7 +97,7 @@ export function parseHandoffRequest(body: unknown): HandoffParse {
   return { ok: true, request: { words: b.prompt, turn, packetSha256: typeof b.packetSha256 === 'string' ? b.packetSha256 : null } }
 }
 
-interface OpenHandoff { view: SignHandoffView; claimed: boolean }
+interface OpenHandoff { view: SignHandoffView; claimed: boolean; owner?: string; consumed?: boolean }
 
 export type HandoffClaim = { ok: true; handoff: SignHandoffView } | { ok: false; reason: 'handoff_unknown' | 'handoff_expired' | 'handoff_claimed' }
 
@@ -107,6 +116,8 @@ export class WebKeySignHandoffs {
     const at = this.now()
     this.prune(at)
     if (parseWebTurnScope(scope) === null) return { ok: false, reason: 'scope_not_allowed' }
+    // 7.0.128: a session handoff never names the COORD target or a coord-note scope (createCoordNote is the only door).
+    if (scope.kind === 'coord-note' || target.provider === COORD_NOTE_TARGET.provider || target.sessionId === COORD_NOTE_TARGET.sessionId) return { ok: false, reason: 'scope_not_allowed' }
     if (request.turn.bindingId === null && scope.kind !== 'message') return { ok: false, reason: 'scope_not_allowed' }
     if (scope.kind === 'approve') {
       const parsed = parseWebApprovalPacket(packet), encoded = parsed && canonicalBytes(parsed)
@@ -130,6 +141,65 @@ export class WebKeySignHandoffs {
       },
     })
     return { ok: true, handoffId, returnTag, exp }
+  }
+
+  /**
+   * 7.0.128: one COORD note for the phone to confirm. Words, coordination and a fresh turn id; the target is always the
+   * COORD target and the scope always coord-note. At most WEB_KEY_COORD_HANDOFF_MAX_PER_OWNER open per signed-in browser
+   * (`owner`, an opaque hash of its sign-in), under the store's own cap and TTL.
+   */
+  createCoordNote(words: string, coordinationId: string | null, owner: string): { ok: true; handoffId: string; returnTag: string; exp: number; turnId: string } | { ok: false; reason: 'handoff_cap_reached' | 'invalid_request' } {
+    const at = this.now()
+    this.prune(at)
+    if (typeof words !== 'string' || !words.trim() || words.length > WEB_KEY_HANDOFF_MAX_WORDS) return { ok: false, reason: 'invalid_request' }
+    if (coordinationId !== null && !COORD_NOTE_ID_RE.test(coordinationId)) return { ok: false, reason: 'invalid_request' }
+    if (typeof owner !== 'string' || !/^[0-9a-f]{16,64}$/.test(owner)) return { ok: false, reason: 'invalid_request' }
+    let live = 0, mine = 0
+    for (const h of this.open.values()) {
+      if (!h.claimed && at <= h.view.exp) live += 1
+      if (h.owner === owner && !h.consumed && at <= h.view.exp + WEB_KEY_HANDOFF_TTL_MS) mine += 1
+    }
+    if (live >= WEB_KEY_HANDOFF_MAX_OPEN || mine >= WEB_KEY_COORD_HANDOFF_MAX_PER_OWNER) return { ok: false, reason: 'handoff_cap_reached' }
+    const handoffId = this.random(18).toString('base64url')
+    const turnId = 'cn' + this.random(15).toString('base64url').replace(/[^A-Za-z0-9]/g, 'x')
+    const returnTag = sha256Hex(Buffer.from(handoffId)).slice(0, 24)
+    const exp = at + WEB_KEY_HANDOFF_TTL_MS
+    this.open.set(handoffId, {
+      claimed: false, owner, consumed: false,
+      view: {
+        handoffId, returnTag, exp, words, provider: COORD_NOTE_TARGET.provider, sessionId: COORD_NOTE_TARGET.sessionId,
+        bindingId: null, turn: { delivery: 'coord', bindingId: null, clientTurnId: turnId }, scope: { kind: 'coord-note', coordinationId }, packet: null, attachments: [],
+      },
+    })
+    return { ok: true, handoffId, returnTag, exp, turnId }
+  }
+
+  /** 7.0.128: the coord-note handoff for a turn id, if it is still claimed, unconsumed and inside the store's window. */
+  peekCoordNote(turnId: unknown): { ok: true; words: string; coordinationId: string | null } | { ok: false; reason: 'handoff_unknown' | 'handoff_not_claimed' | 'handoff_consumed' | 'handoff_expired' } {
+    const at = this.now()
+    this.prune(at)
+    if (typeof turnId !== 'string') return { ok: false, reason: 'handoff_unknown' }
+    for (const h of this.open.values()) {
+      const t = h.view.turn
+      if (!('delivery' in t) || t.delivery !== 'coord' || t.clientTurnId !== turnId || h.view.scope.kind !== 'coord-note') continue
+      if (h.consumed) return { ok: false, reason: 'handoff_consumed' }
+      if (!h.claimed) return { ok: false, reason: 'handoff_not_claimed' }
+      if (at > h.view.exp + WEB_KEY_HANDOFF_TTL_MS) return { ok: false, reason: 'handoff_expired' }
+      return { ok: true, words: h.view.words, coordinationId: h.view.scope.coordinationId }
+    }
+    return { ok: false, reason: 'handoff_unknown' }
+  }
+
+  /** 7.0.128: mark that coord-note handoff used. True once; any later call (a replay) is false. */
+  consumeCoordNote(turnId: string): boolean {
+    for (const h of this.open.values()) {
+      const t = h.view.turn
+      if (!('delivery' in t) || t.delivery !== 'coord' || t.clientTurnId !== turnId) continue
+      if (h.consumed || !h.claimed) return false
+      h.consumed = true
+      return true
+    }
+    return false
   }
 
   /** Once only, and only before it expires. */

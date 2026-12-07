@@ -52,8 +52,19 @@
   // Navigate only to this Mac's Control origin. The opaque tag allows Control to restore
   // the matching tab's draft. A fresh iOS window can still open the server-validated target.
   var returnTarget = ''
-  function controlUrl() { return 'https://' + W.location.hostname + ':3143/control/#/phone-return' + returnTarget }
+  function controlUrl() {
+    // 7.0.128: a COORD note returns to Work (Coordination), not to a session.
+    if (returnTarget === COORD_RETURN) return 'https://' + W.location.hostname + ':3143/control/#/work'
+    return 'https://' + W.location.hostname + ':3143/control/#/phone-return' + returnTarget
+  }
+  var COORD_RETURN = 'coord'
+  function isCoordNote(h) { return !!(h && h.scope && h.scope.kind === 'coord-note' && h.provider === 'cos' && h.sessionId === 'coord' && h.bindingId == null && h.turn && h.turn.delivery === 'coord') }
   function setReturnTarget(h) {
+    if (isCoordNote(h)) {
+      returnTarget = COORD_RETURN
+      ;['back', 'done-back'].forEach(function (id) { var link = $(id); if (link) { link.href = controlUrl(); link.textContent = 'Return to Coordination' } })
+      return
+    }
     if (typeof h.provider !== 'string' || typeof h.sessionId !== 'string' || typeof h.returnTag !== 'string' ||
         !/^(claude|codex|cursor)$/.test(h.provider) ||
         !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(h.sessionId) ||
@@ -138,12 +149,14 @@
   }
 
   // ── per-turn signing ──
-  function providerName(p) { return p === 'claude' ? 'Claude' : p === 'codex' ? 'Codex' : p === 'cursor' ? 'Cursor' : String(p) }
+  function providerName(p) { return p === 'claude' ? 'Claude' : p === 'codex' ? 'Codex' : p === 'cursor' ? 'Cursor' : p === 'cos' ? 'COORD, the build log' : String(p) }
   function scopeLine(scope) {
     // 7.0.53 (Miles 21:13, his words; the desk rule of 19:53): what a passkey-verified message counts as. Display only: the signed
     // words and packet are read back from sign-words and sign-packet, never from this line. Approve keeps its own line below.
     if (!scope || scope.kind === 'message') return 'Counts as you typing in this session. It can approve installs and public steps you name. It never approves credentials, payments, deleting data, sending messages or security settings.'
     if (scope.kind === 'approve') return 'Approve ' + scope.action + ': ' + scope.artifact + ' ' + scope.version + ' on ' + scope.channel + ' (' + scope.digest + ')'
+    // 7.0.128: a note is a record, never an approval (shared/web-turn-envelope.ts COORD_NOTE_TARGET).
+    if (scope.kind === 'coord-note') return 'Adds these exact words to COORD as a note from you, confirmed with this phone. It is a record, not an approval: it approves nothing, and sessions read it as relayed text.'
     return 'Unknown'
   }
   function deploymentMeaning(scope) {
@@ -176,7 +189,7 @@
     setText('sign-session', h.sessionId)
     var queued = h.turn && h.turn.delivery === 'queue'
     setText('sign-scope', scopeLine(h.scope) + (queued ? ' This message waits in this session’s queue and needs a current approval when it is delivered.' : ''))
-    setText('sign-approve', queued ? 'Queue with phone passkey' : 'Approve with phone passkey')
+    setText('sign-approve', isCoordNote(h) ? 'Add to COORD with phone passkey' : queued ? 'Queue with phone passkey' : 'Approve with phone passkey')
     state.shownPacket = h.packet ? P.canonicalJson(h.packet) + '\nPacket SHA-256: ' + h.scope.packetSha256 + '\nExpires: ' + new Date(h.packet.exp).toISOString() + deploymentMeaning(h.scope) : ''
     setText('sign-packet', state.shownPacket)
     var packetBox = $('sign-packet'); if (packetBox) packetBox.hidden = !state.shownPacket
@@ -209,6 +222,12 @@
       })
     }).then(function (proof) {
       if (proof.words !== shown) throw refusal('words_changed')
+      if (h.scope.kind === 'coord-note' || h.provider === 'cos' || h.sessionId === 'coord') {
+        if (!isCoordNote(h)) throw refusal('destination_mismatch')
+        setText('sign-status', 'Adding to COORD.')
+        submitted = true
+        return api('/api/coord/note/signed', { method: 'POST', headers: proof.headers, body: { turnId: h.turn.clientTurnId, text: proof.words, coordinationId: h.scope.coordinationId } })
+      }
       if (h.turn.delivery === 'queue') {
         if (h.bindingId !== null || h.scope.kind !== 'message') throw refusal('destination_mismatch')
         setText('sign-status', 'Queuing.')
@@ -222,6 +241,14 @@
       return api('/api/agent-sessions/bindings/' + encodeURIComponent(h.bindingId) + '/turns', { method: 'POST', headers: proof.headers, body: proof.body })
     }).then(function (t) {
       var b = t.body || {}
+      if (isCoordNote(h)) {
+        if (t.status === 201 && b.ok === true && b.turnId === h.turn.clientTurnId) {
+          setText('done-text', 'Added to COORD as a note confirmed with this phone.')
+          show('done')
+          try { W.location.replace(controlUrl()) } catch (_e) { /* the return link stays */ }
+        } else problem(b.error ? reasonCopy(b.error) : 'COORD did not take the note. Nothing was added.')
+        return undefined
+      }
       if (h.turn.delivery === 'queue') {
         if (t.status === 202 && b.queued === true && b.clientTurnId === h.turn.clientTurnId) b.outcome = 'queued'
         else if (t.status === 409 && b.error === 'duplicate_turn') {
@@ -251,7 +278,7 @@
       } else problem(b.reasonCopy || reasonCopy(b.reason || b.error || 'turn_refused'))
       return undefined
     }).catch(function (err) {
-      problem(submitted ? 'Delivery is unconfirmed. Return to chat and check this turn before sending again.' : reasonCopy(err && err.reason ? err.reason : 'signing_failed'))
+      problem(submitted ? (isCoordNote(h) ? 'COORD may not have the note. Return to Coordination and check before adding it again.' : 'Delivery is unconfirmed. Return to chat and check this turn before sending again.') : reasonCopy(err && err.reason ? err.reason : 'signing_failed'))
     }).then(function () {
       state.busy = false
       state.handoff = null

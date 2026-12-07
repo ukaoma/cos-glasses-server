@@ -1860,7 +1860,17 @@ if (webControlEnabled()) {
     },
   }))
   // The Coordination tab's server half: GET /api/coord/view (read-only) and POST /api/coord/note (signed-in web session).
-  app.use('/api', createCoordViewRouter())
+  app.use('/api', createCoordViewRouter({
+    // 7.0.128: confirm a COORD note with the phone key. Off with the web-key authority (the routes answer 404).
+    webKey: {
+      enabled: () => webKeyAuthorityEffective(),
+      authority: webKeyAuthority,
+      handoffs: webKeySignHandoffs,
+      expectedOrigin: () => webKeyAuthority.deps.expectedOrigin(),
+      activeKeys: () => webKeyRegistry.activeCount(webKeySelfDnsName()),
+      isSignerRequest: req => req.socket?.localPort === WEB_KEY_SIGNER_PORT,
+    },
+  }))
 }
 /**
  * Let a slow large upload finish instead of killing its socket mid-body.
