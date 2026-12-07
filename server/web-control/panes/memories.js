@@ -157,7 +157,7 @@
     started: false, loadedAt: 0,
     status: null, statusError: '', statusLoading: false,
     recent: list(), review: list(), applied: Object.assign(list(), { days: 7 }), mem: Object.assign(list(), { q: '', draft: '', hits: null, hitCursor: null }),
-    graph: null, graphError: '', setup: null, setupError: '', setupLoading: false, setupBusy: '', progress: null,
+    graph: null, graphError: '', graphErrorCode: '', setup: null, setupError: '', setupErrorCode: '', setupLoading: false, setupBusy: '', progress: null,
     ingest: null, ingestLimit: 10, building: '', folderDraft: '',
     detail: {}, memDetail: {}, passages: {}, loading: {},
     decisions: {}, decisionTs: {}, decided: {}, history: {},
@@ -325,7 +325,7 @@
       L.rows = stableOrder(more ? L.rows.concat(rows) : rows); L.total = d.total; L.cursor = d.nextCursor || null; L.coverage = d.coverage || {};
       L.loaded = true; L.error = '';
       L.rows.forEach(function (e) { if (e.lesson_id) ensureMem(e.lesson_id); });
-    }, function (e) { if (serial !== serials.applied) return; L.error = e.message; L.loaded = true; })
+    }, function (e) { if (serial !== serials.applied) return; L.error = e.message; L.errorCode = e.code || ''; L.loaded = true; })
       .then(function () { if (serial === serials.applied) L.loading = false; paint(); });
   }
   function setAppliedDays(days) {
@@ -334,11 +334,11 @@
   }
   function loadGraph() {
     return call('graph.status').then(function (d) {
-      S.graph = d; S.graphError = '';
+      S.graph = d; S.graphError = ''; S.graphErrorCode = '';
       var lk = d.lock || {};
       if (lk.state === 'exclusive' || lk.state === 'shared') watchIngest();
       if (d.entities == null && !S.ktabChosen) S.ktab = 'setup';
-    }, function (e) { S.graphError = e.message; }).then(paint);
+    }, function (e) { S.graphError = e.message; S.graphErrorCode = e.code || ''; }).then(paint);
   }
   // A bot-memory row is read from the memory store (memory.detail): the learning index cannot look those events up
   // by id ("learning_unavailable" after 8 s on 11/06). Governed rows read the workspace record; the rest, learning.event.
@@ -938,7 +938,7 @@
     var out = [], g = S.graph || {}, q = g.queue || {}, proc = g.processor || {}, c = S.cue.counts;
     if (S.statusError && !S.status) out.push('<b>Could not read this Mac\'s status.</b> ' + esc(S.statusError) + ' ' + textBtn('refresh', 'Try again'));
     // What COS learned could not be read at all (a later failed refresh keeps the last numbers and says nothing new).
-    if (S.recent.error && !S.recent.info) out.push('<b>Could not read what COS learned.</b> ' + esc(S.recent.error) + ' ' + textBtn('refresh', 'Try again'));
+    if (S.recent.error && !S.recent.info && !optionalMissing(S.recent.errorCode)) out.push('<b>Could not read what COS learned.</b> ' + esc(S.recent.error) + ' ' + textBtn('refresh', 'Try again'));
     var pending = Number(q.pending), age = Number(q.oldest_pending_age_s);
     if (isFinite(pending) && pending > 0 && isFinite(age) && age > KNOWLEDGE_BEHIND_S) {
       out.push('<b>Knowledge is behind.</b> ' + fmt(pending) + ' ' + plural(pending, 'document is', 'documents are') + ' waiting to be added, the oldest for ' +
@@ -1127,8 +1127,13 @@
   function groupHead(text, side) { return '<h2 class="group-title mm-group"><span>' + text + '</span>' + (side ? '<span>' + side + '</span>' : '') + '</h2>'; }
   // 7.0.33 A8: a list that failed because its part of COS is not set up on this Mac says that, once, with no Try again
   // (trying again cannot help); any other failure keeps its own title and Try again.
-  function failBox(L, title, retry) {
-    if (W.notSetUp && W.notSetUp(L.errorCode)) return stateBox('Not set up on this Mac.', L.error, null);
+  // 7.0.131: recent learning and Knowledge come from the COS pipeline, an optional part of COS. On a Mac without it every
+  // learning or graph read answers pipeline_missing (or cos_pipeline_not_configured), and that will not change on a
+  // second try, so those places say so in plain words and offer no Try again. Any other failure keeps its Try again.
+  var OPTIONAL_MISSING = 'Recent learning and Knowledge are optional parts of COS that this Mac does not have. Your saved memories still work.';
+  function optionalMissing(code) { return !!(W.notSetUp && W.notSetUp(code)); }
+  function failBox(L, title, retry, missing) {
+    if (optionalMissing(L.errorCode)) return stateBox('Not on this Mac', missing || L.error, null);
     return stateBox(title, L.error, retry);
   }
   function stateBox(title, body, retry) {
@@ -1184,7 +1189,7 @@
   function reviewWaitHtml(title) {
     var L = S.review;
     if (!L.loaded && L.loading) return loadingBox('Reading what is waiting for you');
-    if (L.error && !L.rows.length) return failBox(L, title, 'refresh');
+    if (L.error && !L.rows.length) return failBox(L, title, 'refresh', OPTIONAL_MISSING);
     return '';
   }
   function whoJobHtml() {
@@ -1244,13 +1249,14 @@
     var head = groupHead((L.days === 90 ? 'Used in 90 days' : 'Used this week') + (L.total != null ? ' · ' + fmt(L.total) : ''), toggle) +
       '<p class="mm-group-note">Memories later answers used. If one is wrong, take it out of recall.</p>';
     if (!L.loaded) return head + loadingBox('Reading which lessons later answers used');
-    if (!L.rows.length) { var c = appliedEmpty(); return head + stateBox(c.h, c.p, L.error ? 'applied-retry' : ''); }
+    if (!L.rows.length) { var c = appliedEmpty(); return head + stateBox(c.h, c.p, L.error && !optionalMissing(L.errorCode) ? 'applied-retry' : ''); }
     return head + '<div class="cx-list">' + L.rows.map(function (e) { return withWrong(e.lesson_id, appliedRowHtml(e, e.event_id === sel)); }).join('') + '</div>' +
       (L.cursor ? moreBtn('more-applied', 'Load more', L.loading) : '') + coverageNote(L.coverage);
   }
   // Empty copy by memory path: the bridge can detect use and saw none; the other paths cannot detect it at all.
   function appliedEmpty() {
     var L = S.applied, cov = (L.coverage && L.coverage.used) || (S.recent.coverage && S.recent.coverage.used) || {};
+    if (L.error && optionalMissing(L.errorCode)) return { h: 'Not on this Mac', p: OPTIONAL_MISSING };
     if (L.error) return { h: 'Applied is not available right now.', p: L.error };
     if (!S.status) return S.statusError ? { h: 'Could not read this Mac\'s status.', p: 'Applied says nothing about the memory path until your Mac answers. ' + S.statusError }
       : { h: 'Checking how this Mac stores memory…', p: 'Applied says nothing about use until your Mac has answered.' };
@@ -1517,6 +1523,7 @@
   }
   function syncCard() {
     var g = S.graph;
+    if (S.graphError && optionalMissing(S.graphErrorCode)) return '<section class="cx-card mm-card"><h3 class="mm-card-title">Sync</h3><p>' + esc(OPTIONAL_MISSING) + '</p></section>';
     if (S.graphError) return '<section class="cx-card mm-card"><h3 class="mm-card-title">Sync</h3><p class="mm-bad">' + esc(S.graphError) + '</p><div class="mm-actions">' + btn('graph-status', 'Try again') + '</div></section>';
     if (!g) return '<section class="cx-card mm-card"><h3 class="mm-card-title">Sync</h3><p class="cx-note">Reading the graph\'s state…</p></section>';
     if (fileGraph()) return '<section class="cx-card mm-card"><h3 class="mm-card-title">Document links</h3><p>Documents you grant and your own links build this local graph. Links describe associations; they do not establish causes.</p><dl class="mm-grid"><dt>Indexed</dt><dd>' + fmt(g.entities || 0) + ' points · ' + fmt(g.relationships || 0) + ' links</dd><dt>Index</dt><dd>' + esc(indexWord(g.index_state)) + '</dd></dl><div class="mm-actions">' + btn('steward', 'Current sources and rules') + '</div></section>';
@@ -1605,8 +1612,8 @@
   // ── Set up Knowledge: seven steps, each a live check with its own control ──
   function loadSetup() {
     if (fileGraph()) { S.setup = { engine: 'explicit_document_links' }; paint(); return Promise.resolve(); }
-    S.setupLoading = true; S.setupError = ''; paint();
-    return call('graph.setup').then(function (d) { S.setup = d; }, function (e) { S.setupError = e.message; })
+    S.setupLoading = true; S.setupError = ''; S.setupErrorCode = ''; paint();
+    return call('graph.setup').then(function (d) { S.setup = d; }, function (e) { S.setupError = e.message; S.setupErrorCode = e.code || ''; })
       .then(function () { S.setupLoading = false; paint(); });
   }
   function setupAction(name, op, args, onDone) {
@@ -1623,6 +1630,7 @@
   function setupHtml() {
     if (fileGraph()) return '<section class="cx-card mm-card"><h3 class="mm-card-title">Set up document links</h3><p>This setup indexes Markdown and text documents the owner grants on the Mac. Write links as [[Document title]] to connect ideas. Model extraction and embeddings are not set up here; keyword search and document links work.</p><div class="mm-actions">' + btn('steward', 'Current sources and rules') + '</div></section>';
     var s = S.setup;
+    if (S.setupError && optionalMissing(S.setupErrorCode)) return '<section class="cx-card mm-card"><h3 class="mm-card-title">Set up Knowledge</h3><p>' + esc(OPTIONAL_MISSING) + '</p></section>';
     if (S.setupError) return '<section class="cx-card mm-card"><h3 class="mm-card-title">Set up Knowledge</h3><p class="mm-bad">' + esc(S.setupError) + '</p><div class="mm-actions">' + btn('setup-refresh', 'Try again') + '</div></section>';
     if (!s) return '<section class="cx-card mm-card"><h3 class="mm-card-title">Set up Knowledge</h3><p class="cx-note">Checking this Mac…</p></section>';
     var checks = s.checks || [], checksOk = checks.length > 0 && checks.every(function (c) { return c.ok; });

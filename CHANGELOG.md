@@ -1,3 +1,9 @@
+## 7.0.131
+
+- Work on a Mac whose only Python is Apple's 3.9 (no Homebrew Python): COS Control 0.5.459 and later bundle Python 3.12 and pass it to the server as COS_BUNDLED_PYTHON. The server tries it after an explicit COS_TASK_PYTHON and before Homebrew, and only when no installed COS bridge answers. It still has to pass the same 3.10 probe, and runs under the same -I -S -B flags, manifest checksums and stripped environment. Nothing changes on a Mac with the COS bridge, an explicit COS_TASK_PYTHON or Homebrew Python and no bundled one.
+- A server that COS Control runs no longer tells anyone to use Terminal when Work has no usable Python. The glasses and Control Web now say: "Work needs Python 3.10 or later, and COS could not start one on this Mac. Update COS Control, which includes its own Python, then restart COS from the COS Control menu." The Homebrew sentence stays for servers started without Control.
+- Control Web Memories on a Mac without the COS pipeline: the review lists, Used in answers, the health line, and Knowledge's Sync and Set up cards say "Recent learning and Knowledge are optional parts of COS that this Mac does not have. Your saved memories still work." with no Try again, which could never help. A passing failure keeps its Try again in each of those places.
+
 ## 7.0.130
 
 - Work > Coordination on a Mac without a COORD file (every public install): the header says "No coordination log on this Mac." and the tab explains in one plain paragraph that there is nothing to show and notes are off. Add a note is not drawn, in the header or the bar, and a stray tap opens nothing. No reason code, file path or Swift slot line is shown. Refresh stays, so a log added later appears.

@@ -14,12 +14,18 @@ const commands = new Set(['task-rows','task-capture','task-set-text','task-set-r
 export function taskBridgeUnavailableMessage(): string {
   if (process.env.COS_SCRIPTS_DIR && !pythonBridgeAvailable()) return 'The configured COS bridge is unavailable. Repair COS_SCRIPTS_DIR so it contains cos_api_bridge.py and an executable venv/bin/python3. Work will not switch task storage automatically.'
   if (process.env.COS_PORTABLE_TASKS === '0') return 'Portable Work tasks are disabled. Enable COS_PORTABLE_TASKS or configure a compatible COS bridge.'
+  // 7.0.131: a server that COS Control runs is never sent to Terminal. Control 0.5.459 and later carry their own Python
+  // (COS_BUNDLED_PYTHON), so the fix a Control user can make is in COS Control itself.
+  if (process.env.COS_ENTRYPOINT === 'cos-control') return 'Work needs Python 3.10 or later, and COS could not start one on this Mac. Update COS Control, which includes its own Python, then restart COS from the COS Control menu.'
   return 'Work tasks require Python 3.10 or later on macOS/Linux, or a compatible COS bridge. On a Mac with Homebrew, run brew install python@3.12, then restart the server. You can also set COS_TASK_PYTHON to a compatible interpreter’s absolute path.'
 }
 const unavailable = (prerequisite = false) => ({ error: { code: 'task_runtime_unavailable', message: prerequisite ? taskBridgeUnavailableMessage() : 'The portable task source or runtime is unavailable. Check the configured operations folder and runtime installation before retrying.' } })
+/** The interpreters tried for portable Work, in order. An explicit COS_TASK_PYTHON is the only one tried. Otherwise the
+ *  Python that COS Control bundles (COS_BUNDLED_PYTHON, 7.0.131) comes first, then Homebrew, then Apple's /usr/bin/python3
+ *  (3.9 on current macOS, which the 3.10 probe refuses). Every candidate still has to pass the probe in python(). */
 export function portablePythonCandidates(env: NodeJS.ProcessEnv = process.env): string[] {
   if (env.COS_TASK_PYTHON) return [env.COS_TASK_PYTHON]
-  return ['/opt/homebrew/bin/python3', '/usr/local/bin/python3',
+  return [...(env.COS_BUNDLED_PYTHON ? [env.COS_BUNDLED_PYTHON] : []), '/opt/homebrew/bin/python3', '/usr/local/bin/python3',
     '/opt/homebrew/opt/python@3.12/bin/python3.12', '/opt/homebrew/opt/python@3.11/bin/python3.11',
     '/usr/local/opt/python@3.12/bin/python3.12', '/usr/local/opt/python@3.11/bin/python3.11',
     '/opt/homebrew/bin/python3.12', '/opt/homebrew/bin/python3.11',

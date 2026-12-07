@@ -8,12 +8,18 @@ probes the interpreter, uses `-I -S -B`, verifies packaged file hashes before ev
 invocation, bounds input/output/time, and passes a minimal child environment.
 Unsupported platforms/interpreters remain unavailable. Python is a prerequisite;
 this package does not silently install an interpreter. A stock Mac whose only
-interpreter is Apple's Python 3.9 does not meet this prerequisite. With Homebrew
-already installed, run `brew install python@3.12`, then restart the server. Discovery
-checks unversioned Homebrew Python and exact Apple Silicon/Intel Homebrew opt/bin
-paths for Python 3.12 and 3.11 before `/usr/bin/python3`; it does not assume the
-versioned formula creates an unversioned `python3` link. An explicit
-`COS_TASK_PYTHON` is exclusive and must point to a supported executable. If
+interpreter is Apple's Python 3.9 does not meet this prerequisite on its own.
+COS Control 0.5.459 and later carry their own Python 3.12 and pass it to the
+server they run as `COS_BUNDLED_PYTHON` (7.0.131 and later), so a Control user
+needs nothing else. Without Control, and with Homebrew already installed, run
+`brew install python@3.12`, then restart the server. Discovery tries
+`COS_BUNDLED_PYTHON` first, then unversioned Homebrew Python and exact Apple
+Silicon/Intel Homebrew opt/bin paths for Python 3.12 and 3.11, then
+`/usr/bin/python3`; it does not assume the versioned formula creates an
+unversioned `python3` link. Every candidate, the bundled one included, must pass
+the same 3.10 probe. An explicit `COS_TASK_PYTHON` is exclusive and must point to
+a supported executable. A server that COS Control runs (`COS_ENTRYPOINT=cos-control`)
+never tells its user to use Terminal; its unavailable message points to COS Control. If
 `COS_SCRIPTS_DIR` is set but broken, repair that bridge instead: Work deliberately
 does not use the portable fallback to hide a configured pipeline failure.
 

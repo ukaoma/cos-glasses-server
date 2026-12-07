@@ -16,6 +16,9 @@ const REVIEW_SOURCE = readFileSync(join(HERE, 'memory-review.js'), 'utf8')
 const APP_ESC_SRC = /\n  function esc\(s\) \{\n[\s\S]*?\n  \}\n/.exec(readFileSync(join(HERE, 'app.js'), 'utf8'))
 if (!APP_ESC_SRC) throw new Error('app.js esc() not found: the escaping tests need the real one')
 const APP_ESC = new Function(APP_ESC_SRC[0] + '; return esc;')() as (s: unknown) => string
+// The page's own plain words and not-set-up test (7.0.33 A8), cut from app.js like plain-words-web.test.ts does.
+const APP_SRC = readFileSync(join(HERE, 'app.js'), 'utf8')
+const APP_WORDS = new Function(APP_SRC.slice(APP_SRC.indexOf('  var NOT_SET_UP = '), APP_SRC.indexOf('  function api(path, opts) {')) + '\nreturn { plainMessage, notSetUp };')() as { plainMessage: (m: string) => string; notSetUp: (c: string) => boolean }
 const flush = async (n = 14) => { for (let i = 0; i < n; i++) await new Promise(r => setTimeout(r, 0)) }
 
 type Answer = unknown | ((args: any) => unknown)
@@ -122,6 +125,7 @@ function load(opts: { answers?: Record<string, Answer>; wide?: boolean; cues?: C
     toast: (t: string) => { toasts.push(t) }, readStore: () => ({}), writeStore: () => {},
     skeletonRows: () => '<div class="list"><div class="skel-row"></div></div>',
     copyText: () => Promise.resolve(),
+    plainMessage: APP_WORDS.plainMessage, notSetUp: APP_WORDS.notSetUp,
     parseRoute: () => route,
     go: (p: string, args: string[] = []) => { route = { pane: p, args }; def.load(args) },
     goBack: () => { route = { pane: 'memories', args: [] }; def.load([]) },
@@ -1002,5 +1006,46 @@ describe('Memories C: a card first drawn with a cue already rated (Q1 C9, 18:53)
     expect([...job.matchAll(/data-mm="cue-rate" data-id="([^"]+)" data-arg="useful"/g)].map(m => m[1])).toEqual(['cue-g-2', 'cue-g-3', 'cue-g-4', 'cue-g-5', 'cue-g-6'])
     expect(job).toMatch(/>2 more in this meeting</)
     expect(job).toMatch(/>Skip the rest \(7\)</)
+  })
+})
+
+// 7.0.131: a Mac without the COS pipeline (Chelsie, 2026-12-07). Every learning and graph read answers pipeline_missing,
+// which no second try can change: those places say the parts are optional and not on this Mac, with no Try again.
+// A real passing failure (bridge_error) still offers Try again in each of the same places.
+describe('Memories C: optional parts this Mac does not have', () => {
+  const OPTIONAL = 'Recent learning and Knowledge are optional parts of COS that this Mac does not have. Your saved memories still work.'
+  function missing(code: string) {
+    const fail = () => new Error(code)
+    return load({ answers: {
+      status: status({ contextScriptsDirectory: undefined, contextFilesDirectory: '/Users/c/.cos-glasses/memory', needsYou: undefined, needs_you: undefined, learningToReview: undefined }),
+      'ws:learning_page': fail, 'learning.list': fail, 'ws:review_page': fail, 'learning.review': fail, 'graph.status': fail, 'graph.setup': fail,
+    } })
+  }
+  const retries = (text: string) => [...text.matchAll(/data-mm="([^"]+)"[^>]*>Try again</g)].map(m => m[1])
+  it('says it once in plain words, with no dead Try again, on the index and every learning or knowledge page', async () => {
+    for (const code of ['pipeline_missing', 'cos_pipeline_not_configured']) {
+      const h = missing(code)
+      await h.open([]); h.tap('health'); await flush()
+      expect(h.html('mm-health')).toContain('mm-hl-items')                  // the details are open, so a reason would show
+      expect(retries(h.page())).toEqual([])
+      expect(h.html('mm-health')).not.toContain('Needs attention')
+      for (const job of ['quarantine', 'suggestions', 'used', 'sources']) {
+        await h.open(['i', job])
+        const page = h.page()
+        expect(retries(page), job).toEqual([]); expect(page, job).not.toContain('applied-retry')
+        expect(page, job).toContain(OPTIONAL); expect(page, job).not.toContain('pipeline')
+      }
+      h.tap('ktab', { 'data-arg': 'setup' }); await flush()
+      expect(h.page()).toContain('Set up Knowledge'); expect(retries(h.page())).toEqual([])
+    }
+  })
+  it('a passing failure still offers Try again in the same places', async () => {
+    const h = missing('bridge_error')
+    await h.open([]); h.tap('health'); await flush()
+    expect(retries(h.html('mm-health'))).toContain('refresh')
+    await h.open(['i', 'quarantine']); expect(retries(h.page())).toContain('refresh'); expect(h.page()).not.toContain(OPTIONAL)
+    await h.open(['i', 'used']); expect(h.page()).toContain('data-mm="applied-retry"')
+    await h.open(['i', 'sources']); expect(retries(h.page())).toContain('graph-status')
+    h.tap('ktab', { 'data-arg': 'setup' }); await flush(); expect(retries(h.page())).toContain('setup-refresh')
   })
 })
