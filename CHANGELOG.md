@@ -1,3 +1,9 @@
+## 7.0.129
+
+- One release for tonight's server work: everything in 7.0.126 to 7.0.128 (Work > Coordination, its fixes, and confirming a COORD note with the phone key), plus the two items below.
+- Speaker shadow: COS_SPEAKER_SHADOW_STEP_RATIO, opt-in, passes FluidAudio's --step-ratio. Unset, nothing changes.
+- Development only: the test runner moves from vitest 3 to vitest 4, which clears the critical tinypool advisories. Nothing that ships to a Mac changes.
+
 ## 7.0.128
 
 - In Work > Coordination, Add a note can be confirmed with your enrolled phone key. "Approve on this phone" opens the approval page, which shows the exact line it will add (with the "re <versions>:" part when the note is about a build), says the note is a record and not an approval, and adds exactly that line: "Miles via COS web (phone key, turn <id>): …". Each phone-key note is recorded in the phone-key audit log with its turn id, so the line can be checked against it.
