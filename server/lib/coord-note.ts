@@ -40,7 +40,7 @@ const LOCK_WAIT_MS = 3_000
 const LOCK_STALE_MS = 30_000
 
 export class CoordNoteError extends Error {
-  constructor(readonly code: 'coord_file_missing' | 'coord_not_a_file' | 'coord_lock_busy' | 'coord_append_short', message?: string) {
+  constructor(readonly code: 'coord_file_missing' | 'coord_file_unwritable' | 'coord_not_a_file' | 'coord_lock_busy' | 'coord_append_short', message?: string) {
     super(message ?? code)
   }
 }
@@ -130,7 +130,10 @@ export async function appendCoordNote(file: string, line: string, opts: { lockPa
     try {
       fh = await fsp.open(file, fsc.O_WRONLY | fsc.O_APPEND)
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw new CoordNoteError('coord_file_missing')
+      const code = (err as NodeJS.ErrnoException).code
+      if (code === 'ENOENT') throw new CoordNoteError('coord_file_missing')
+      // 7.0.130: a COORD file COS may not write (permissions, a read-only volume) is a state to report, not a crash.
+      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') throw new CoordNoteError('coord_file_unwritable')
       throw err
     }
     try {

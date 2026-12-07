@@ -585,9 +585,18 @@
     (S.tasks || []).forEach(function (t) { if (t.domain) names[t.domain] = 1; });
     return Object.keys(names).sort();
   }
+  // 7.0.130: most Macs, every public install among them, have no COORD file. Notes need a log to write to, so Add a
+  // note is drawn only while the server says the log is available; the words never show a reason code or a path.
+  function coUsable() { return !!(S.co.view && S.co.view.available === true); }
+  function coUnavailableWords(reason) {
+    if (reason === 'coord_file_not_found') return 'Coordination lists what your build sessions record in a shared COORD log. This Mac does not have one yet, so there is nothing to show and notes are off.';
+    if (reason === 'coord_unreadable') return 'COS can’t read the coordination log on this Mac. Notes are off until it can. Check that COS can open the folder the log is in, then refresh.';
+    return 'The coordination log is not available on this Mac right now. Notes are off until it is. Refresh to check again.';
+  }
   function coHeroLine() {
     var list = coList(), live = list.filter(coLive).length, held = S.co.view && (S.co.view.leases || []).some(function (l) { return l && l.held; });
     if (!S.co.view) return S.co.loading ? 'Reading COORD…' : 'The record your build sessions write.';
+    if (S.co.view.available === false) return S.co.view.reason === 'coord_unreadable' ? 'The coordination log can’t be read.' : 'No coordination log on this Mac.';
     return list.length + (list.length === 1 ? ' coordination' : ' coordinations') + ' in the last ' + CO_HOURS + ' hours, ' + live + ' working now. Swift slot ' + (held ? 'held.' : 'free.');
   }
   function hero() {
@@ -595,8 +604,8 @@
     var line = coord ? coHeroLine() : S.tasks && !S.complete && !S.loading ? 'Showing available work. Task inventory is not confirmed complete.' : 'Your decisions, connected to the work.';
     if (coord) return '<header class="cx-hero" data-tint="work"><span class="cx-glyph">' + icon('work') + '</span>' +
       '<div class="cx-hero-text"><h1 class="cx-title">Work</h1><p class="cx-detail-line">' + esc(line) + '</p></div>' +
-      '<div class="cx-actions"><button type="button" class="cx-btn quiet wk-add" data-wk="co-note-open" aria-expanded="' + (!!S.co.composer && S.co.composer.anchor === 'feed') + '">' +
-      icon('compose') + '<span>Add a note</span></button>' +
+      '<div class="cx-actions">' + (coUsable() ? '<button type="button" class="cx-btn quiet wk-add" data-wk="co-note-open" aria-expanded="' + (!!S.co.composer && S.co.composer.anchor === 'feed') + '">' +
+      icon('compose') + '<span>Add a note</span></button>' : '') +
       '<button type="button" class="cx-btn quiet wk-icon-btn pg-refresh" data-wk="refresh" aria-label="Refresh coordination" title="Refresh coordination"' + (S.co.loading ? ' disabled' : '') + '>' + icon('refresh') + '</button></div></header>';
     return '<header class="cx-hero" data-tint="work"><span class="cx-glyph">' + icon('work') + '</span>' +
       '<div class="cx-hero-text"><h1 class="cx-title">Work</h1><p class="cx-detail-line">' + esc(line) + '</p></div>' +
@@ -2770,7 +2779,7 @@
     if (co.error) html += '<div class="cx-notice warn wk-note"><span>' + esc(rwNow(co.error)) + '</span></div>';
     if (co.sent) html += '<div class="cx-notice wk-note" role="status"><span>' + esc(co.sent) + '</span><button type="button" class="wk-text-btn" data-wk="co-sent-dismiss">Dismiss</button></div>';
     if (!co.view) return html;
-    if (co.view.available === false) return html + '<p class="wk-muted wk-pad">No COORD file was found on your Mac.</p>';
+    if (co.view.available === false) return html + '<p class="wk-muted wk-pad">' + esc(coUnavailableWords(co.view.reason)) + '</p>';
     // Share of the build: which platform owns each coordination, and the lines each wrote in the window.
     var lines = { claude: 0, codex: 0, cursor: 0 }, owns = { claude: 0, codex: 0, cursor: 0 };
     list.forEach(function (c) {
@@ -2814,6 +2823,7 @@
     return html;
   }
   function coOpenComposer(id) {
+    if (!coUsable()) return;   // 7.0.130: no log to write to (the bar's Add a note or a stale tap)
     S.co.composer = { id: id || '', anchor: id || 'feed' }; S.co.sendError = ''; S.co.sent = '';
     if (id) S.co.open[id] = true;
     renderList();

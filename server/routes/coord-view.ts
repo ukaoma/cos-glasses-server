@@ -4,7 +4,8 @@
  *   GET  /api/coord/view[?hours=48&entries=8]
  *        Token or web-cookie authed by the /api gate, like /api/usage/*. Read-only. Answers
  *        { v: 1, updatedAt, available, coordinations: [...], leases: [...] } (lib/coord-view.ts).
- *        No COORD file: 200 with available:false and reason coord_file_not_found.
+ *        No COORD file: 200 with available:false and reason coord_file_not_found. 7.0.130: a file COS cannot read
+ *        is 200 with available:false and reason coord_unreadable (it was a 503), so no Mac gets a 5xx from this read.
  *
  *   POST /api/coord/note  { coordinationId?, text }
  *        v1 auth: the signed-in COS Control Web session, the same gate every Control Web write uses
@@ -24,7 +25,7 @@
 import { Router, type Request, type Response } from 'express'
 import {
   buildCoordView, COORD_DEFAULT_LAST_ENTRIES, COORD_DEFAULT_WINDOW_HOURS, COORD_MAX_LAST_ENTRIES, COORD_MAX_WINDOW_HOURS,
-  readCoordStateLeases, redactCoordText, resolveCoordFile, resolveCoordStateDir, COORD_VIEW_VERSION, type CoordView, type CoordViewEntry,
+  readCoordStateLeases, redactCoordText, resetCoordViewCache, resolveCoordFile, resolveCoordStateDir, COORD_VIEW_VERSION, type CoordView, type CoordViewEntry,
 } from '../lib/coord-view.js'
 import { appendCoordNote, chicagoStamp, CoordNoteError, coordNoteLine, coordNotePhoneKeyAuthor, COORD_NOTE_AUTHOR, validateCoordNoteText } from '../lib/coord-note.js'
 import { webKeyCandidateOf, type WebKeyAuthority, type WebKeyVerdict } from '../lib/web-key-authority.js'
@@ -92,17 +93,26 @@ export function createCoordViewRouter(deps: CoordViewRouterDeps = {}): Router {
     now: now(), windowHours: hours, lastEntries: entries, stateLeases: await readCoordStateLeases(stateDir()),
   })
 
+  const unavailable = (reason: 'coord_file_not_found' | 'coord_unreadable') =>
+    ({ v: COORD_VIEW_VERSION, updatedAt: new Date(now()).toISOString(), available: false, reason, coordinations: [], leases: [] })
+
   router.get('/coord/view', async (req: Request, res: Response) => {
     res.set('Cache-Control', 'private, no-store')
     const hours = intParam(req.query.hours, COORD_DEFAULT_WINDOW_HOURS, 1, COORD_MAX_WINDOW_HOURS)
     const entries = intParam(req.query.entries, COORD_DEFAULT_LAST_ENTRIES, 1, COORD_MAX_LAST_ENTRIES)
     try {
       const file = await resolveFile()
-      if (!file) return res.json({ v: COORD_VIEW_VERSION, updatedAt: new Date(now()).toISOString(), available: false, reason: 'coord_file_not_found', coordinations: [], leases: [] })
+      if (!file) return res.json(unavailable('coord_file_not_found'))
       return res.json(await viewFor(file, hours, entries))
     } catch (err) {
+      // 7.0.130: most Macs (every public install) have no COORD file, and a file COS cannot read is a state, not a
+      // server fault: answer 200 with available:false and a reason the page turns into plain words. The detail (which
+      // can name a path) stays in the server log. A file that vanished since discovery is "not found", and the
+      // cached discovery is dropped so a new file is found on the next read.
+      const code = (err as NodeJS.ErrnoException | null)?.code
       console.warn(`[coord-view] view failed: ${err instanceof Error ? err.message : String(err)}`)
-      return res.status(503).json({ error: 'coord_unreadable' })
+      if (code === 'ENOENT') { resetCoordViewCache(); return res.json(unavailable('coord_file_not_found')) }
+      return res.json(unavailable('coord_unreadable'))
     }
   })
 
@@ -118,7 +128,7 @@ export function createCoordViewRouter(deps: CoordViewRouterDeps = {}): Router {
     let about: string | null = null
     if (typeof coordinationId === 'string' && coordinationId !== 'coord-general') {
       let view: CoordView
-      try { view = await viewFor(file, COORD_DEFAULT_WINDOW_HOURS, 1) } catch { return { ok: false, status: 503, error: 'coord_unreadable' } }
+      try { view = await viewFor(file, COORD_DEFAULT_WINDOW_HOURS, 1) } catch { return { ok: false, status: 409, error: 'coord_unreadable' } }
       const found = view.coordinations.find(c => c.id === coordinationId)
       if (!found) return { ok: false, status: 409, error: 'coordination_unknown' }
       about = found.versions.length ? found.versions.map(v => v.token).join(' + ') : (found.lanes[0] ? `lane ${found.lanes[0].lane}` : null)
@@ -145,7 +155,7 @@ export function createCoordViewRouter(deps: CoordViewRouterDeps = {}): Router {
       return res.status(201).json({ ok: true, ...extra, coordinationId: typeof coordinationId === 'string' ? coordinationId : null, entry })
     } catch (err) {
       if (err instanceof CoordNoteError) {
-        const status = err.code === 'coord_file_missing' ? 404 : err.code === 'coord_lock_busy' ? 409 : 500
+        const status = err.code === 'coord_file_missing' ? 404 : err.code === 'coord_lock_busy' || err.code === 'coord_file_unwritable' ? 409 : 500
         return res.status(status).json({ error: err.code })
       }
       console.warn(`[coord-view] note append failed: ${err instanceof Error ? err.message : String(err)}`)

@@ -367,3 +367,53 @@ describe('Work > Coordination: Approve on this phone (7.0.128)', () => {
     expect(h.dom.html).toContain('No phone has a key yet. Set one up on the approval page first. Your note is still here.')
   })
 })
+
+// 7.0.130: public installs have no COORD file. The tab says so in plain words, offers no note it cannot write, and
+// shows no Swift slot, reason code or path. Refresh stays, so a file added later shows up.
+describe('Work > Coordination: a Mac without a COORD file (7.0.130)', () => {
+  const unavailable = (reason: string) => () => Promise.resolve({ v: 1, updatedAt: iso(0), available: false, reason, coordinations: [], leases: [] })
+  const calm = (html: string) => {
+    expect(html).not.toContain('data-wk="co-note-open"')          // no Add a note, in the header or anywhere else
+    expect(html).not.toContain('id="wk-co-text"')                 // and no composer
+    expect(html).not.toContain('Swift slot')
+    expect(html).not.toContain('cx-notice warn')                  // a calm state, not an error banner
+    expect(html).not.toMatch(/coord_|\/Users\/|\/home\/|COORD_[\w-]*\.md/)
+    expect(html).toContain('data-wk="refresh"')
+  }
+  it('no COORD file: one plain line in the header and a short explanation, with notes off', async () => {
+    const h = load({ api: unavailable('coord_file_not_found') })
+    const html = await onTab(h)
+    calm(html)
+    expect(html).toContain('No coordination log on this Mac.')
+    expect(html).toContain('Coordination lists what your build sessions record in a shared COORD log. This Mac does not have one yet, so there is nothing to show and notes are off.')
+  })
+  it('an unreadable COORD file: says COS cannot read it and what to check, with notes off', async () => {
+    const html = await onTab(load({ api: unavailable('coord_unreadable') }))
+    calm(html)
+    expect(html).toContain('COS can’t read the coordination log on this Mac.')
+    expect(html).toContain('Notes are off until it can. Check that COS can open the folder the log is in, then refresh.')
+  })
+  it('any other reason reads as unavailable, never as the code', async () => {
+    const html = await onTab(load({ api: unavailable('something_new') }))
+    calm(html)
+    expect(html).toContain('The coordination log is not available on this Mac right now.')
+  })
+  it('an older server’s 503 keeps its message but draws no Add a note it could not send', async () => {
+    const html = await onTab(load({ api: () => Promise.reject(Object.assign(new Error('nope'), { status: 503 })) }))
+    expect(html).toContain('COS on your Mac could not read the COORD file.')
+    expect(html).not.toContain('data-wk="co-note-open"')
+  })
+  it('a stray open-composer action (the bar, a stale tap) opens nothing while the log is unavailable', async () => {
+    const h = load({ api: unavailable('coord_file_not_found') })
+    await onTab(h)
+    h.dom.fire('click', { closest: (s: string) => (s === '[data-wk]' ? new El(h.dom, 'button', { 'data-wk': 'co-note-open' }) : null) })
+    await flush()
+    expect(h.S.co.composer).toBeFalsy()
+    expect(h.dom.html).not.toContain('id="wk-co-text"')
+  })
+  it('an empty COORD file is a real log: Add a note stays, and the empty line is plain', async () => {
+    const html = await onTab(load({ api: () => Promise.resolve({ v: 1, updatedAt: iso(0), available: true, source: { file: 'COORD_x.md' }, coordinations: [], leases: [] }) }))
+    expect(html).toContain('data-wk="co-note-open"')
+    expect(html).toContain('No coordinations in the last 48 hours.')
+  })
+})

@@ -472,7 +472,13 @@ describe('slide 7 review: Run it now waits a bounded time and says each refusal 
     })
   }
   it('paused after repeated failures: the time it may run again in local words, never the stamp', async () => {
-    const until = new Date(); until.setHours(15, 40, 0, 0); if (until.getTime() < Date.now()) until.setTime(Date.now() + 3600000)
+    // 7.0.130: a fixed morning. On the wall clock this read "an hour from now" after 15:40, which between 23:00 and
+    // midnight is tomorrow and drew a weekday, so the release gate failed for that hour every night. Only Date is faked.
+    vi.useFakeTimers({ now: new Date(2026, 11, 4, 9, 0), toFake: ['Date'] })
+    try { await pausedCase() } finally { vi.useRealTimers() }
+  })
+  async function pausedCase() {
+    const until = new Date(); until.setHours(15, 40, 0, 0)
     const clock = until.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
     const stamp = until.toISOString()
     // From the refusal's own words (an older routine list without breakerState)
@@ -487,7 +493,7 @@ describe('slide 7 review: Run it now waits a bounded time and says each refusal 
     // No time anywhere
     const h3 = await tapWith(refused('breaker_open', 'Paused.', 423))
     expect(h3.toasts).toEqual(['Paused after repeated failures. Try again later.'])
-  })
+  }
   it('no answer in time: the button comes back, it says so, and the runs are read again in case it started', async () => {
     const h = await tapWith(Object.assign(new Error('Your Mac did not answer in 30 seconds. Check that it is awake, then try again.'), { code: 'timeout' }))
     expect(h.toasts).toEqual(['Your Mac didn’t answer in time. Try again in a moment.'])
