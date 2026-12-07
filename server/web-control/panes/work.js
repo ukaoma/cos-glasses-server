@@ -2822,7 +2822,7 @@
   }
   // 7.0.128: the phone can confirm a note when the Mac's phone approval is on (the same capability as the session composer).
   function coPhoneCapable() { try { return !!(W.webKey && W.webKey.capable()); } catch (_e) { return false; } }
-  var CO_PHONE_ERRORS = { no_phone_key: 'No phone has a key yet. Set one up on the approval page first.', handoff_cap_reached: 'Too many notes are waiting for your phone. Finish one, or wait two minutes.',
+  var CO_PHONE_ERRORS = { no_phone_key: 'No phone has a key yet. Set one up on the approval page first.', handoff_cap_reached: 'Too many notes are waiting for your phone. Finish one, or wait a few minutes.',
     origin_unavailable: 'Your Mac does not know its Tailscale name yet, so the approval page cannot open.', phone_approval_unavailable: 'Phone approval is turned off on the Mac.' };
   function coPhone() {
     var text = coNoteText();

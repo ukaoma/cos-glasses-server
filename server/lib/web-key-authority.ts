@@ -311,6 +311,8 @@ export class WebKeyAuthority {
       if (wordsDigest(words).sha256 !== proof.wordsSha256) return 'words_changed'
       const parsed = parseEnvelopeHeader(proof.envelope)
       if (!parsed.ok) return parsed.reason
+      // 7.0.128: a COORD note is never a session's parked approval (review finding 4: two layers here too).
+      if (parsed.envelope.scope.kind === 'coord-note' || parsed.envelope.provider === COORD_NOTE_TARGET.provider) return 'coord_target_not_a_session'
       if (parsed.envelope.scope.kind === 'approve' && !WEB_KEY_ENABLED_APPROVE_ACTIONS.has(parsed.envelope.scope.action)) return 'approve_action_not_enabled'
       // Review note "drain checks words, not files": the signed manifest must equal the parked one.
       if (manifestDigest(parsed.envelope.attachments) !== attachmentsDigest) return 'attachments_changed'
@@ -332,6 +334,10 @@ export class WebKeyAuthority {
       const parsed = parseEnvelopeHeader(proof.envelope)
       if (!parsed.ok) return { reason: parsed.reason, entry: null, facts: null }
       const env = parsed.envelope
+      // 7.0.128: a COORD note is never a session turn's proof, whatever the ledger row says (review finding 4).
+      if (env.scope.kind === 'coord-note' || env.provider === COORD_NOTE_TARGET.provider || record.target.provider === COORD_NOTE_TARGET.provider) {
+        return { reason: 'coord_target_not_a_session', entry: null, facts: null }
+      }
       const registry = this.deps.registry
       const stored = registry.entry(env.kid)
       const entry = stored ? {

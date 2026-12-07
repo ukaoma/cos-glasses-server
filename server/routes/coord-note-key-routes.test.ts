@@ -27,6 +27,7 @@ let dir = '', file = '', base = '', port = 0, server: Server
 let enabled = true, keys = 1, origin: string | null = null
 let verdict: (ctx: WebKeyContext) => WebKeyVerdict = () => ({ ok: false, reason: 'not_set' })
 const accepts: WebKeyContext[] = []
+const audits: Array<{ event: string; fields: Record<string, unknown> }> = []
 let handoffs: WebKeySignHandoffs
 
 beforeAll(async () => {
@@ -45,6 +46,7 @@ beforeAll(async () => {
       expectedOrigin: () => origin,
       activeKeys: () => keys,
       isSignerRequest: req => req.headers['x-test-listener'] === 'signer',
+      audit: (event, fields) => { audits.push({ event, fields }) },
     },
   }))
   server = await new Promise<Server>(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
@@ -53,7 +55,7 @@ beforeAll(async () => {
   SIGNER = `http://127.0.0.1:${port}`
 })
 afterAll(async () => { await new Promise<void>(r => server.close(() => r())); setWebSessionEpochFile(null); rmSync(dir, { recursive: true, force: true }) })
-beforeEach(() => { resetCoordViewCache(); copyFileSync(FIXTURE, file); enabled = true; keys = 1; origin = SIGNER; accepts.length = 0; handoffs = new WebKeySignHandoffs(() => NOW); verdict = () => ({ ok: false, reason: 'not_set' }) })
+beforeEach(() => { resetCoordViewCache(); copyFileSync(FIXTURE, file); enabled = true; keys = 1; origin = SIGNER; accepts.length = 0; audits.length = 0; handoffs = new WebKeySignHandoffs(() => NOW); verdict = () => ({ ok: false, reason: 'not_set' }); signedCoordination = null })
 
 /** Minted per call: the session epoch file is set in beforeAll, after module load. */
 const cookieNow = () => mintWebSessionCookieValue(TOKEN).value
@@ -72,7 +74,8 @@ async function startNote(text = NOTE, coordinationId: string | null = null) {
   if (!claimed.ok) throw new Error('claim')
   return { handoffId: b.handoffId, turnId: (claimed.handoff.turn as { clientTurnId: string }).clientTurnId }
 }
-const okVerdict: (ctx: WebKeyContext) => WebKeyVerdict = ctx => ({ ok: true, proof: { scope: { kind: 'coord-note', coordinationId: null }, provider: ctx.provider, sessionId: ctx.sessionId } as never })
+let signedCoordination: string | null = null
+const okVerdict: (ctx: WebKeyContext) => WebKeyVerdict = ctx => ({ ok: true, proof: { scope: { kind: 'coord-note', coordinationId: signedCoordination }, provider: ctx.provider, sessionId: ctx.sessionId, authId: 'auth1', kid: 'kid1', wordsSha256: 'w'.repeat(64) } as never })
 
 describe('POST /api/coord/note/handoff (3143)', () => {
   it('answers 404 when phone approval is off', async () => {
@@ -147,12 +150,14 @@ describe('POST /api/coord/note/signed (3144): every refusal writes nothing', () 
     expect(r.status).toBe(403); expect((await r.json()).error).toBe('key_revoked')
     expect(accepts[0]).toMatchObject({ purpose: 'coord-note', provider: 'cos', sessionId: 'coord', bindingId: null, turnId, words: NOTE, attachments: [] })
     unchanged()
+    expect(audits).toEqual([])
     expect(handoffs.peekCoordNote(turnId).ok).toBe(true)
   })
   it('a vouched envelope that is not a coord note writes nothing', async () => {
     const { turnId } = await startNote()
     verdict = ctx => ({ ok: true, proof: { scope: { kind: 'message' }, provider: ctx.provider, sessionId: ctx.sessionId } as never })
-    expect((await post('/coord/note/signed', { turnId, text: NOTE }, signerHeaders())).status).toBe(403)
+    const r = await post('/coord/note/signed', { turnId, text: NOTE }, signerHeaders())
+    expect(r.status).toBe(403); expect((await r.json()).error).toBe('not_a_coord_note')
     unchanged()
   })
   it('writes one line, labelled phone key with the turn id, and a replay writes nothing', async () => {
@@ -166,6 +171,27 @@ describe('POST /api/coord/note/signed (3144): every refusal writes nothing', () 
     const again = await post('/coord/note/signed', { turnId, text: NOTE }, signerHeaders())
     expect(again.status).toBe(409)
     expect(coord().slice(readFileSync(FIXTURE, 'utf8').length)).toBe(added)
+  })
+  it('about a coordination: the phone signs "re <versions>: " with the words, and that exact text is written once', async () => {
+    const view = await (await fetch(`${base}/coord/view?hours=336`, { headers: { 'x-cos-token': TOKEN } })).json() as { coordinations: Array<{ id: string; versions: Array<{ token: string }> }> }
+    const c = view.coordinations.find(x => x.versions.length)!
+    const about = c.versions.map(v => v.token).join(' + ')
+    const r = await post('/coord/note/handoff', { text: NOTE, coordinationId: c.id }, browser())
+    expect(r.status).toBe(201)
+    const b = await r.json() as { handoffId: string; words: string }
+    expect(b.words).toBe(`re ${about}: ${NOTE}`)
+    const claimed = handoffs.claim(b.handoffId); if (!claimed.ok) throw new Error('claim')
+    const turnId = (claimed.handoff.turn as { clientTurnId: string }).clientTurnId
+    // Signed for another coordination (or none): refused, nothing written.
+    verdict = okVerdict; signedCoordination = null
+    expect((await post('/coord/note/signed', { turnId, text: b.words, coordinationId: c.id }, signerHeaders())).status).toBe(403)
+    expect(coord()).toBe(readFileSync(FIXTURE, 'utf8'))
+    signedCoordination = c.id
+    const ok = await post('/coord/note/signed', { turnId, text: b.words, coordinationId: c.id }, signerHeaders())
+    expect(ok.status).toBe(201)
+    const added = coord().slice(readFileSync(FIXTURE, 'utf8').length)
+    expect(added).toBe(`- 2026-12-06 10:00 CST Miles via COS web (phone key, turn ${turnId}): re ${about}: ${NOTE}\n`)
+    expect(audits).toEqual([{ event: 'coord_note', fields: { turnId, authId: 'auth1', kid: 'kid1', wordsSha256: 'w'.repeat(64), coordinationId: c.id } }])
   })
   it('two consumers racing for one note: the second finds it used and writes nothing', async () => {
     const { turnId } = await startNote()

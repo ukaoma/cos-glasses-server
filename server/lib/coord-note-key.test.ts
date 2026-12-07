@@ -7,9 +7,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { WebKeyAuthority, type WebKeyContext } from './web-key-authority.js'
+import { manifestDigest, WebKeyAuthority, type WebKeyContext } from './web-key-authority.js'
 import { WebKeyNonces, WebKeyPackets, WebKeyRegistry } from './web-key-registry.js'
-import { WebKeySignHandoffs, WEB_KEY_COORD_HANDOFF_MAX_PER_OWNER, WEB_KEY_HANDOFF_TTL_MS } from './web-key-handoff.js'
+import { WebKeySignHandoffs, WEB_KEY_COORD_HANDOFF_MAX_OPEN, WEB_KEY_COORD_HANDOFF_MAX_PER_OWNER, WEB_KEY_HANDOFF_MAX_OPEN, WEB_KEY_HANDOFF_TTL_MS } from './web-key-handoff.js'
 import { anchoredEntry, encodeEnvelope, envelopeFor, INTEGRITY_OK, ORIGIN, p256, passkeyHeaderFor, seedRegistry, SELF_DNS, signJcs, type TestKey } from './__fixtures__/web-key-kit.js'
 import { COORD_NOTE_TARGET, notAuthorizedFor, parseWebTurnEnvelope, parseWebTurnScope, type WebTurnEnvelope } from '../../shared/web-turn-envelope.js'
 import { coordNoteLine, coordNotePhoneKeyAuthor, validateCoordNoteText } from './coord-note.js'
@@ -97,6 +97,13 @@ describe('the authority: a COORD note never reaches a session, and a session tur
     expect(authority.accept(cand(env), coordCtx()).ok).toBe(true)
     expect(authority.accept(cand(env), coordCtx()).ok).toBe(false)
   })
+  it('a COORD note proof is never a session\'s parked approval or ledger proof (recheck and review refuse it)', () => {
+    const r = authority.accept(cand(coordEnv()), coordCtx())
+    if (!r.ok) throw new Error(r.reason)
+    expect(authority.recheck(r.proof, NOTE, manifestDigest([]))).toBe('coord_target_not_a_session')
+    expect(authority.review(r.proof, { turnId: TURN, target: { provider: 'cos', sessionId: 'coord' } }).reason).toBe('coord_target_not_a_session')
+    expect(authority.review(r.proof, { turnId: TURN, target: { provider: 'claude', sessionId: SID } }).reason).toBe('coord_target_not_a_session')
+  })
   it('key state is read at consumption: a key revoked after signing, or a moved epoch, is refused', () => {
     const env = coordEnv()
     registry.revoke(phone.kid, 'test', SELF_DNS)
@@ -137,6 +144,13 @@ describe('the handoff store: one door for COORD notes, a cap per browser, single
     expect(h.createCoordNote(NOTE, null, OWNER)).toEqual({ ok: false, reason: 'handoff_cap_reached' })
     expect(h.createCoordNote(NOTE, null, OTHER).ok).toBe(true)
   })
+  it('COORD notes have their own cap across browsers and never crowd out a session approval', () => {
+    const h = new WebKeySignHandoffs(() => clock)
+    for (let i = 0; i < WEB_KEY_COORD_HANDOFF_MAX_OPEN; i++) expect(h.createCoordNote(NOTE, null, (i.toString(16)).padStart(32, 'c')).ok).toBe(true)
+    expect(h.createCoordNote(NOTE, null, 'd'.repeat(32))).toEqual({ ok: false, reason: 'handoff_cap_reached' })
+    const turn = { bindingId: 'b-1', epoch: 1, targetKey: 'tk', clientTurnId: 'turn-web-key-0001' }
+    for (let i = 0; i < WEB_KEY_HANDOFF_MAX_OPEN; i++) expect(h.create({ words: 'hi', turn, packetSha256: null }, { provider: 'claude', sessionId: SID }).ok).toBe(true)
+  })
   it('refuses bad input: empty or long words, a bad coordination id, a bad owner', () => {
     const h = new WebKeySignHandoffs(() => clock)
     expect(h.createCoordNote('  ', null, OWNER)).toEqual({ ok: false, reason: 'invalid_request' })
@@ -171,6 +185,10 @@ describe('the note text: one line, no hidden characters, never shaped like anoth
     for (const t of ['- 2026-12-06 10:00 CST Claude lead START', '* 2026-12-06 x', '1. 2026-12-06 x', '### 2026-12-06 10:00 CST: coord.py', '#', '**2026-12-06 10:00', '[2026-12-06 10:00] x', '2026-12-06 10:00 CST Claude lead']) {
       expect(validateCoordNoteText(t), t).toEqual({ ok: false, reason: 'text_looks_like_entry' })
     }
+    // Review finding 6: no space after the dash, an en or em dash, a bullet, a full-width #, the month-name shape.
+    for (const t of ['-2026-12-06 20:10 CST Claude lead', '– 2026-12-06 x', '— x', '• x', '＃ x', 'Dec 6, 20:10 CST Codex lane']) {
+      expect(validateCoordNoteText(t), t).toEqual({ ok: false, reason: 'text_looks_like_entry' })
+    }
     for (const t of ['-5 degrees outside', 'Release at 2026-12-07 if green', 're 7.0.128: hold', '#5 is fine']) expect(validateCoordNoteText(t).ok, t).toBe(true)
   })
   it('keeps the one-line, control-character and length checks; refuses bidi controls and zero-width characters', () => {
@@ -178,6 +196,9 @@ describe('the note text: one line, no hidden characters, never shaped like anoth
     expect(validateCoordNoteText('x'.repeat(2001))).toEqual({ ok: false, reason: 'text_too_long' })
     for (const c of ['‮', '⁦', '​', '‏', '؜', '﻿']) expect(validateCoordNoteText('ok' + c + 'ok'), JSON.stringify(c)).toEqual({ ok: false, reason: 'text_control_chars' })
     expect(validateCoordNoteText('שלום, hold the install ✓').ok).toBe(true)
+    // ZWNJ and ZWJ stay allowed (Persian and Indic text, emoji sequences); review finding 5.
+    expect(validateCoordNoteText('می\u200cخواهم').ok).toBe(true)
+    expect(validateCoordNoteText('ship it 👨\u200d💻').ok).toBe(true)
   })
   it('a phone-key line names the turn for audit, and a bad turn id cannot be written into it', () => {
     expect(coordNoteLine('2026-12-06 20:30 CST', NOTE, '7.0.128', coordNotePhoneKeyAuthor(TURN))).toBe(`- 2026-12-06 20:30 CST Miles via COS web (phone key, turn ${TURN}): re 7.0.128: ${NOTE}`)

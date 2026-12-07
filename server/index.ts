@@ -1869,6 +1869,7 @@ if (webControlEnabled()) {
       expectedOrigin: () => webKeyAuthority.deps.expectedOrigin(),
       activeKeys: () => webKeyRegistry.activeCount(webKeySelfDnsName()),
       isSignerRequest: req => req.socket?.localPort === WEB_KEY_SIGNER_PORT,
+      audit: (event, fields) => webKeyRegistry.audit(event, fields),
     },
   }))
 }

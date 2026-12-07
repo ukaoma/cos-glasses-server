@@ -576,7 +576,16 @@ describe('COORD note: shown as plain text, signed for COORD only, returned to Co
     expect(r.el('sign-session').textContent).toBe('coord')
     expect(r.el('sign-scope').textContent).toContain('It is a record, not an approval')
     expect(r.el('sign-approve').textContent).toBe('Add to COORD with phone passkey')
-    expect(r.el('sign-packet').textContent).toBe('')
+  })
+  it('shows the exact line it adds and the coordination, and that box is part of what must not change before signing', async () => {
+    coordMode = 'coord'
+    const { r, turnId } = await coordRig('re 7.0.128: Hold the install')
+    expect(r.el('sign-packet').textContent).toBe(`Adds this line to COORD:\nMiles via COS web (phone key, turn ${turnId}): re 7.0.128: Hold the install\nAbout: coord-v-7.0.128`)
+    expect(r.el('sign-packet').hidden).toBe(false)
+    r.el('sign-packet').textContent = 'Adds this line to COORD:\nsomething else'
+    await r.el('sign-approve').tap(true)
+    expect(coordSeen).toHaveLength(0)
+    expect(r.visible()).toEqual(['problem'])
   })
   it('markup and script in the note stay text: shown and signed byte for byte, never parsed', async () => {
     coordMode = 'coord'

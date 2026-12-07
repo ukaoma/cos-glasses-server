@@ -46,14 +46,20 @@ export class CoordNoteError extends Error {
 }
 
 /** C0 and C1 controls (newline and tab included), DEL, line and paragraph separators, and bidi overrides. */
-// 7.0.128: also zero-width and directional marks, which can hide or reorder text on the phone's approval screen.
-const FORBIDDEN_CHARS = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/
+// 7.0.128: also the zero-width space, the directional marks and the BOM, which can hide or reorder text on the phone's
+// approval screen. ZWNJ and ZWJ (U+200C, U+200D) stay allowed: Persian and Indic text and emoji sequences need them.
+const FORBIDDEN_CHARS = /[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/
 
 /**
  * 7.0.128 (line forging): a note never begins like another COORD entry or a header, so it cannot pass as another
  * author's line when read out of context: "- 2026-…", "* 2026-…", "1. 2026-…", "### …", "**2026-…", "[2026-…".
  */
-const ENTRY_SHAPE = /^(?:[-*+]\s|\d+\.\s|#{1,6}(?:\s|$)|\*\*\s*\[?\d{4}-|\[\d{4}-\d{2}-\d{2}|\d{4}-\d{2}-\d{2}[ T]\d{1,2}:\d{2})/
+const ENTRY_SHAPE = new RegExp('^(?:' + [
+  '[-*+]\\s', '\\d+\\.\\s', '[#＃]{1,6}(?:\\s|$)', '\\*\\*\\s*\\[?\\d{4}-', '\\[\\d{4}-\\d{2}-\\d{2}', '\\d{4}-\\d{2}-\\d{2}[ T]\\d{1,2}:\\d{2}',
+  // Review finding 6: a dash, bullet or en or em dash run straight into a date, and the month-name time shape.
+  '[-*+•‣◦–—]\\s*\\d{4}-\\d{2}-\\d{2}', '[•‣◦–—]\\s',
+  '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?\\s+\\d{1,2},?\\s+\\d{1,2}:\\d{2}',
+].join('|') + ')')
 export function validateCoordNoteText(raw: unknown): { ok: true; text: string } | { ok: false; reason: 'text_required' | 'text_too_long' | 'text_control_chars' | 'text_looks_like_entry' } {
   if (typeof raw !== 'string') return { ok: false, reason: 'text_required' }
   if (FORBIDDEN_CHARS.test(raw)) return { ok: false, reason: 'text_control_chars' }

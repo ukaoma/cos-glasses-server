@@ -50,6 +50,9 @@ export interface CoordHandoffTurn {
 }
 /** Open coord-note handoffs one signed-in browser may hold at once (claimed or not, until consumed or expired). */
 export const WEB_KEY_COORD_HANDOFF_MAX_PER_OWNER = 5
+/** All browsers together: COORD notes have their own cap, so they never crowd out a session approval (review finding 7). */
+export const WEB_KEY_COORD_HANDOFF_MAX_OPEN = 8
+const isCoordHandoff = (h: { view: SignHandoffView }): boolean => h.view.scope.kind === 'coord-note'
 
 export interface SignHandoffRequest {
   words: string
@@ -127,7 +130,7 @@ export class WebKeySignHandoffs {
       packet = { ...parsed }
     } else if (packet !== null) return { ok: false, reason: 'packet_mismatch' }
     let live = 0
-    for (const h of this.open.values()) if (!h.claimed && at <= h.view.exp) live += 1
+    for (const h of this.open.values()) if (!isCoordHandoff(h) && !h.claimed && at <= h.view.exp) live += 1
     if (live >= WEB_KEY_HANDOFF_MAX_OPEN) return { ok: false, reason: 'handoff_cap_reached' }
     const handoffId = this.random(18).toString('base64url')
     // Correlates a navigation only. This tag cannot claim the handoff or read a turn.
@@ -156,10 +159,11 @@ export class WebKeySignHandoffs {
     if (typeof owner !== 'string' || !/^[0-9a-f]{16,64}$/.test(owner)) return { ok: false, reason: 'invalid_request' }
     let live = 0, mine = 0
     for (const h of this.open.values()) {
-      if (!h.claimed && at <= h.view.exp) live += 1
+      if (!isCoordHandoff(h)) continue
+      if (!h.consumed && at <= h.view.exp + WEB_KEY_HANDOFF_TTL_MS) live += 1
       if (h.owner === owner && !h.consumed && at <= h.view.exp + WEB_KEY_HANDOFF_TTL_MS) mine += 1
     }
-    if (live >= WEB_KEY_HANDOFF_MAX_OPEN || mine >= WEB_KEY_COORD_HANDOFF_MAX_PER_OWNER) return { ok: false, reason: 'handoff_cap_reached' }
+    if (live >= WEB_KEY_COORD_HANDOFF_MAX_OPEN || mine >= WEB_KEY_COORD_HANDOFF_MAX_PER_OWNER) return { ok: false, reason: 'handoff_cap_reached' }
     const handoffId = this.random(18).toString('base64url')
     const turnId = 'cn' + this.random(15).toString('base64url').replace(/[^A-Za-z0-9]/g, 'x')
     const returnTag = sha256Hex(Buffer.from(handoffId)).slice(0, 24)

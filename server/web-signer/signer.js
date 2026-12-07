@@ -191,6 +191,10 @@
     setText('sign-scope', scopeLine(h.scope) + (queued ? ' This message waits in this session’s queue and needs a current approval when it is delivered.' : ''))
     setText('sign-approve', isCoordNote(h) ? 'Add to COORD with phone passkey' : queued ? 'Queue with phone passkey' : 'Approve with phone passkey')
     state.shownPacket = h.packet ? P.canonicalJson(h.packet) + '\nPacket SHA-256: ' + h.scope.packetSha256 + '\nExpires: ' + new Date(h.packet.exp).toISOString() + deploymentMeaning(h.scope) : ''
+    // 7.0.128 (review finding 2): a COORD note shows the exact line it adds and the coordination it is about. The box is
+    // read back and compared before signing, like an approval packet. The words after the author are the signed words.
+    if (isCoordNote(h)) state.shownPacket = 'Adds this line to COORD:\nMiles via COS web (phone key, turn ' + h.turn.clientTurnId + '): ' + words +
+      '\nAbout: ' + (h.scope.coordinationId || 'everything')
     setText('sign-packet', state.shownPacket)
     var packetBox = $('sign-packet'); if (packetBox) packetBox.hidden = !state.shownPacket
     setText('sign-status', '')
