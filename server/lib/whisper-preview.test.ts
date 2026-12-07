@@ -8,6 +8,9 @@ describe('adaptive Whisper preview selection', () => {
     delete process.env.COS_WHISPER_TRANSCRIPTION_TIER
     delete process.env.COS_WHISPER_COMMIT_MODEL
     vi.unstubAllGlobals()
+    // vitest 4: a second vi.spyOn(process, 'kill') returns the SAME spy, so an unrestored spy
+    // carries one test's kill calls into the next (the busy-port test saw the stale-pid kill).
+    vi.restoreAllMocks()
     vi.doUnmock('node:fs')
     vi.doUnmock('node:child_process')
     vi.doUnmock('./whisper-local.js')
@@ -306,6 +309,9 @@ describe('the meeting preview recovers from a failed request (6.50.2)', () => {
     delete process.env.COS_WHISPER_TRANSCRIPTION_TIER
     vi.useRealTimers()
     vi.unstubAllGlobals()
+    // vitest 4: a second vi.spyOn(process, 'kill') returns the SAME spy, so an unrestored spy
+    // carries one test's kill calls into the next (the busy-port test saw the stale-pid kill).
+    vi.restoreAllMocks()
     vi.doUnmock('node:fs')
     vi.doUnmock('node:child_process')
     vi.doUnmock('./whisper-local.js')
