@@ -70,6 +70,7 @@ describe('npm tarball contents', () => {
       'server/lib/local-models-list.ts',
       'server/lib/local-models.ts',
       'server/lib/ollama-pull.ts',
+      'server/lib/ollama-stream-fetch.ts',
       'server/routes/ollama-library.ts',
     ]) {
       expect(files, `${file} must be in the tarball`).toContain(file)

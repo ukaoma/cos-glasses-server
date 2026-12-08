@@ -33,6 +33,8 @@ import {
 export * from './local-models-list.js'
 
 export const LOCAL_MODELS_TTL_MS = 6 * 60 * 60_000
+/** After a network failure (no answer, timeout, 5xx, 429) the list is asked again sooner than after a bad file. */
+export const LOCAL_MODELS_NETWORK_RETRY_MS = 15 * 60_000
 export const LOCAL_MODELS_TIMEOUT_MS = 3_000
 export const LOCAL_MODELS_MAX_BYTES = 64 * 1024
 const OLLAMA_PROBE_TIMEOUT_MS = 2_000
@@ -53,12 +55,18 @@ export function _setLocalModelsNowForTests(fn: (() => number) | null): void {
   nowMs = fn ?? (() => Date.now())
 }
 
-/** The last remote answer this process saw, per URL. A failed attempt counts too, so a dead site is asked at most every 6 h. */
-let remote: { url: string; attemptAt: number; manifest: LocalModelsManifest | null } | null = null
+/**
+ * The last remote answer this process saw, per URL, and how long it holds. A good list and a bad file (oversized, not
+ * JSON, invalid, a redirect, a 4xx) hold 6 h; a network failure holds 15 minutes, so a Mac that boots offline picks
+ * the list up soon after it is back online.
+ */
+let remote: { url: string; attemptAt: number; holdMs: number; manifest: LocalModelsManifest | null } | null = null
 let inflight: Promise<LocalModelsSnapshot> | null = null
 let warnedInvalidUrl = ''
 
-class ListRejected extends Error {}
+class ListRejected extends Error {
+  constructor(message: string, readonly network = false) { super(message) }
+}
 
 async function readCapped(response: Response, controller: AbortController): Promise<string> {
   const declared = Number(response.headers.get('content-length'))
@@ -84,10 +92,11 @@ async function fetchRemoteList(url: string): Promise<LocalModelsManifest> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), LOCAL_MODELS_TIMEOUT_MS)
   try {
-    // Nothing about the user: no token, no id, no version header. Only what any browser would send.
-    const response = await listFetch(url, { signal: controller.signal, redirect: 'follow', headers: { Accept: 'application/json' } })
-    if (response.url && !response.url.startsWith('https:')) throw new ListRejected('redirected off https')
-    if (!response.ok) throw new ListRejected(`HTTP ${response.status}`)
+    // Nothing about the user: no token, no id, no version header. Only what any browser would send. A redirect is
+    // refused, never followed: the list comes from the one URL configured.
+    const response = await listFetch(url, { signal: controller.signal, redirect: 'error', headers: { Accept: 'application/json' } })
+    if (response.status >= 300 && response.status < 400) throw new ListRejected('redirected')
+    if (!response.ok) throw new ListRejected(`HTTP ${response.status}`, response.status >= 500 || response.status === 429)
     const raw = await readCapped(response, controller)
     let parsed: unknown
     try {
@@ -100,7 +109,10 @@ async function fetchRemoteList(url: string): Promise<LocalModelsManifest> {
     return checked.manifest
   } catch (error: any) {
     if (error instanceof ListRejected) throw error
-    throw new ListRejected(error?.name === 'AbortError' ? 'timed out' : String(error?.message ?? 'unreachable').slice(0, 120))
+    if (error?.name === 'AbortError') throw new ListRejected('timed out', true)
+    // fetch with redirect 'error' throws TypeError('fetch failed') whose cause names the redirect: a file problem.
+    if (/redirect/i.test(String(error?.cause?.message ?? ''))) throw new ListRejected('redirected')
+    throw new ListRejected(String(error?.cause?.code ?? error?.message ?? 'unreachable').slice(0, 120), true)
   } finally {
     clearTimeout(timer)
   }
@@ -134,8 +146,8 @@ async function loadNow(): Promise<LocalModelsSnapshot> {
   }
   const url = target.url
   const now = nowMs()
-  const fresh = (at: number) => now - at >= 0 && now - at < LOCAL_MODELS_TTL_MS
-  if (remote && remote.url === url && fresh(remote.attemptAt)) {
+  const fresh = (at: number, holdMs = LOCAL_MODELS_TTL_MS) => now - at >= 0 && now - at < holdMs
+  if (remote && remote.url === url && fresh(remote.attemptAt, remote.holdMs)) {
     return remote.manifest ? { manifest: remote.manifest, source: 'remote' } : fallback(url)
   }
   // A copy fetched within 6 h (by an earlier run of the server) is used as it is, without asking again.
@@ -143,11 +155,12 @@ async function loadNow(): Promise<LocalModelsSnapshot> {
   if (cached && fresh(cached.fetchedAt)) return { manifest: cached.manifest, source: 'cache' }
   try {
     const manifest = await fetchRemoteList(url)
-    remote = { url, attemptAt: now, manifest }
+    remote = { url, attemptAt: now, holdMs: LOCAL_MODELS_TTL_MS, manifest }
     writeCache(url, manifest, now)
     return { manifest, source: 'remote' }
   } catch (error: any) {
-    remote = { url, attemptAt: now, manifest: null }
+    const network = error instanceof ListRejected && error.network
+    remote = { url, attemptAt: now, holdMs: network ? LOCAL_MODELS_NETWORK_RETRY_MS : LOCAL_MODELS_TTL_MS, manifest: null }
     const kept = fallback(url)
     console.warn(`[local-models] remote list rejected (${String(error?.message ?? error).slice(0, 160)}); using the ${kept.source} copy`)
     return kept
@@ -262,7 +275,7 @@ async function getJson(url: string): Promise<{ ok: true; body: unknown } | { ok:
   const timer = setTimeout(() => controller.abort(), OLLAMA_PROBE_TIMEOUT_MS)
   try {
     // ollamaFetch, never raw fetch: the test seam, and loopback only through resolveOllamaOrigin.
-    const response = await ollamaFetch(url, { signal: controller.signal })
+    const response = await ollamaFetch(url, { signal: controller.signal, redirect: 'error' })
     if (!response.ok) return { ok: false, error: `HTTP ${response.status}` }
     return { ok: true, body: await response.json() }
   } catch (error: any) {
@@ -309,18 +322,20 @@ export function diskBytesNeeded(entry: Pick<LocalModelEntry, 'diskBytes'>): numb
 }
 
 /**
- * Why this Mac cannot take this model now, checked in a fixed order: memory, disk, Ollama offline, Ollama version.
- * A model already installed skips memory and disk: re-pulling it is the update path and fetches only changed layers.
+ * Why this Mac cannot take this model now, in a fixed order: memory, disk, Ollama offline, Ollama version. This order
+ * is the library's (memory first, so `fits` false always comes with 'memory'); POST /api/ollama/pull checks Ollama
+ * offline itself, right after the name check and before the list, busy, memory and disk checks. A model already installed skips the memory check only: an update can fetch a
+ * whole new blob while the old one stays until Ollama prunes it, so it needs the same free space as a first download.
  * An unknown free space or Ollama version never blocks; Ollama's own error then fails the download instead.
  */
 export function blockedReasonFor(
-  entry: LocalModelEntry | null,
+  entry: LocalModelEntry,
   facts: { installed: boolean; host: HostFacts; ollama: Pick<OllamaFacts, 'ready' | 'version'> },
 ): BlockedReason | undefined {
-  if (entry && !facts.installed && facts.host.memoryGB < entry.minMemoryGB) return 'memory'
-  if (entry && !facts.installed && facts.host.freeDiskBytes !== null && facts.host.freeDiskBytes < diskBytesNeeded(entry)) return 'disk'
+  if (!facts.installed && facts.host.memoryGB < entry.minMemoryGB) return 'memory'
+  if (facts.host.freeDiskBytes !== null && facts.host.freeDiskBytes < diskBytesNeeded(entry)) return 'disk'
   if (!facts.ollama.ready) return 'ollama_offline'
-  if (entry && facts.ollama.version) {
+  if (facts.ollama.version) {
     const order = compareOllamaVersions(facts.ollama.version, entry.minOllama)
     if (order !== null && order < 0) return 'ollama_version'
   }
@@ -376,7 +391,8 @@ export function recommendFor(
 
 export async function buildOllamaLibrary<P>(pull: () => P | null): Promise<OllamaLibrary<P>> {
   const [list, ollama, host] = await Promise.all([loadLocalModels(), probeOllamaFacts(), readHostFacts()])
-  // After the list load, so a newly listed model is ranked when the catalog picks.
+  // The catalog answers from its own snapshot for up to 30 s, so `active` is what COS uses right now. A model the
+  // newly loaded list ranks higher is picked at the catalog's next refresh, not necessarily in this answer.
   const catalog = await getOllamaCatalog()
   const pinned = process.env.COS_OLLAMA_MODEL?.trim() || null
   return {

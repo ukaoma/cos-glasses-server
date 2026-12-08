@@ -3,6 +3,7 @@
 // is refused (SSRF).
 
 import { pickRankedInstalledModel } from './local-models-list.js'
+import { streamingFetch } from './ollama-stream-fetch.js'
 
 export const DEFAULT_OLLAMA_ORIGIN = 'http://127.0.0.1:11434'
 const PROBE_TIMEOUT_MS = 2_000
@@ -19,13 +20,23 @@ export interface OllamaCatalog {
 
 type FetchLike = typeof fetch
 let catalogFetch: FetchLike = globalThis.fetch.bind(globalThis)
+let catalogFetchReplaced = false
 
 export function ollamaFetch(...args: Parameters<FetchLike>): ReturnType<FetchLike> {
   return catalogFetch(...args)
 }
 
+/**
+ * For Ollama's long streams (POST /api/pull): node:http, which has no body timeout, instead of fetch's 300 s one
+ * (ollama-stream-fetch.ts). Under test it goes through the same seam as ollamaFetch, so no test reaches a live daemon.
+ */
+export function ollamaStreamFetch(url: string, init: RequestInit): Promise<Response> {
+  return catalogFetchReplaced ? catalogFetch(url, init) : streamingFetch(url, init)
+}
+
 export function _setOllamaCatalogFetchForTests(fn: FetchLike | null): void {
   catalogFetch = fn ?? globalThis.fetch.bind(globalThis)
+  catalogFetchReplaced = fn !== null
 }
 
 function unavailableCatalog(origin: string, error: string): OllamaCatalog {

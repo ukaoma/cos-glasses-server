@@ -1,16 +1,26 @@
 // One background Ollama download (server 7.0.132). Never reaches a live Ollama: every call goes through the
 // catalog's fetch seam, and /api/pull answers from a stream the test feeds by hand.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { _resetOllamaCatalogCache, _setOllamaCatalogFetchForTests, getOllamaCatalogSnapshot } from './ollama-catalog.js'
-import { _resetLocalModelsForTests, _resetLocalModelsListForTests, _setHostFactsForTests, type HostFacts } from './local-models.js'
+import {
+  _resetLocalModelsForTests, _resetLocalModelsListForTests, _setHostFactsForTests, _setLocalModelsFetchForTests, diskBytesNeeded,
+  loadBundledLocalModels, type HostFacts,
+} from './local-models.js'
 import {
   FINISHED_PULL_VISIBLE_MS,
+  PULL_CLOSED_MESSAGE,
+  PULL_IDLE_MESSAGE,
+  PULL_IDLE_MS,
+  PULL_INTERRUPTED_MESSAGE,
   _resetOllamaPullForTests,
+  _setOllamaPullIdleMsForTests,
+  _setOllamaPullLogLimitsForTests,
   _setOllamaPullNowForTests,
   _waitForOllamaPullForTests,
+  plainPullError,
   cancelOllamaPull,
   getOllamaPullJob,
   startOllamaPull,
@@ -33,6 +43,7 @@ function feed() {
     bytes(chunk: Uint8Array) { controller.enqueue(chunk) },
     line(row: unknown) { controller.enqueue(encoder.encode(JSON.stringify(row) + '\n')) },
     close() { controller.close() },
+    fail(error: Error) { controller.error(error) },
   }
 }
 
@@ -43,6 +54,10 @@ interface FakeOllama {
   pull: (init: RequestInit) => Response | Promise<Response>
   calls: string[]
   pullInits: RequestInit[]
+  /** Every probe and pull init, to check redirects are refused on all of them. */
+  inits: RequestInit[]
+  /** When set, /api/tags waits for this before answering (a slow catalog refresh). */
+  tagsGate: Promise<void> | null
 }
 
 let ollama: FakeOllama
@@ -53,9 +68,13 @@ function install(): void {
   _setOllamaCatalogFetchForTests((async (input: string | URL, init: RequestInit = {}) => {
     const url = new URL(String(input))
     ollama.calls.push(`${init.method ?? 'GET'} ${url.pathname}`)
+    ollama.inits.push(init)
     if (url.hostname !== '127.0.0.1') throw new Error(`not loopback: ${url.hostname}`)
     if (ollama.offline) throw new TypeError('fetch failed')
-    if (url.pathname === '/api/tags') return jsonResponse({ models: ollama.tags })
+    if (url.pathname === '/api/tags') {
+      if (ollama.tagsGate) await ollama.tagsGate
+      return jsonResponse({ models: ollama.tags })
+    }
     if (url.pathname === '/api/version') return ollama.version ? jsonResponse({ version: ollama.version }) : new Response('', { status: 404 })
     if (url.pathname === '/api/pull') {
       ollama.pullInits.push(init)
@@ -70,7 +89,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'cos-ollama-pull-'))
   process.env.COS_LOCAL_MODELS_URL = 'off'
   process.env.COS_OLLAMA_PULL_LOG_FILE = join(dir, 'ollama-pulls.jsonl')
-  ollama = { tags: [], version: '0.41.0', offline: false, pull: () => new Response(feed().stream), calls: [], pullInits: [] }
+  ollama = { tags: [], version: '0.41.0', offline: false, pull: () => new Response(feed().stream), calls: [], pullInits: [], inits: [], tagsGate: null }
   host = { memoryGB: 64, freeDiskBytes: 500e9 }
   install()
   vi.spyOn(console, 'log').mockImplementation(() => undefined)
@@ -83,8 +102,10 @@ afterEach(() => {
   _setHostFactsForTests(null)
   _resetLocalModelsForTests()
   _resetLocalModelsListForTests()
+  _setLocalModelsFetchForTests(null)
   vi.restoreAllMocks()
   delete process.env.COS_LOCAL_MODELS_URL
+  delete process.env.COS_LOCAL_MODELS_CACHE_FILE
   delete process.env.COS_OLLAMA_PULL_LOG_FILE
   rmSync(dir, { recursive: true, force: true })
 })
@@ -116,7 +137,11 @@ describe('what may be downloaded', () => {
     expect(ollama.pullInits[0].method).toBe('POST')
   })
 
-  it('re-pulls an installed quantization tag with capitals, named exactly as Ollama has it', async () => {
+  it('re-pulls a listed quantization tag with capitals, named exactly as the list has it', async () => {
+    process.env.COS_LOCAL_MODELS_URL = 'https://lists.example.com/local-models.json'
+    process.env.COS_LOCAL_MODELS_CACHE_FILE = join(dir, 'local-models-cache.json')
+    const bundled = loadBundledLocalModels()
+    _setLocalModelsFetchForTests(async () => jsonResponse({ ...bundled, models: [...bundled.models, { ...bundled.models[1], tag: 'qwen3.8:27b-q4_K_M', rank: 3 }] }))
     ollama.tags = [{ name: 'qwen3.8:27b-q4_K_M' }]
     const result = await startOllamaPull('qwen3.8:27b-q4_K_M')
     expect(result).toMatchObject({ ok: true, pull: { tag: 'qwen3.8:27b-q4_K_M' } })
@@ -132,11 +157,27 @@ describe('what may be downloaded', () => {
     expect(ollama.calls).toEqual([])
   })
 
-  it('re-pulls an installed tag that is not listed, even on a small, full Mac (the update path)', async () => {
-    ollama.tags = [{ name: 'llama3.2:latest' }]
-    host = { memoryGB: 8, freeDiskBytes: 1 }
-    const result = await startOllamaPull('llama3.2')
-    expect(result).toMatchObject({ ok: true, pull: { tag: 'llama3.2:latest' } })
+  it('refuses an installed model that is not listed: it may be the person\u2019s own, and a pull would replace it', async () => {
+    ollama.tags = [{ name: 'llama3.2:latest' }, { name: 'my-notes-bot:latest' }]
+    for (const tag of ['llama3.2', 'llama3.2:latest', 'my-notes-bot']) {
+      expect(await startOllamaPull(tag), tag).toMatchObject({ ok: false, status: 400, code: 'ollama.tag_not_allowed' })
+    }
+    expect(ollama.pullInits).toHaveLength(0)
+  })
+
+  it('updates an installed listed model on a Mac with too little memory, but still needs the disk', async () => {
+    ollama.tags = [{ name: 'qwen4:latest' }]
+    host = { memoryGB: 8, freeDiskBytes: diskBytesNeeded(loadBundledLocalModels().models[0]) - 1 }
+    expect(await startOllamaPull('qwen4')).toMatchObject({ ok: false, status: 507, code: 'ollama.disk_full' })
+    host = { memoryGB: 8, freeDiskBytes: 500e9 }
+    expect(await startOllamaPull('qwen4')).toMatchObject({ ok: true, pull: { tag: 'qwen4:latest' } })
+  })
+
+  it('refuses redirects on the probes and the pull', async () => {
+    await startOllamaPull('qwen4')
+    await waitFor(() => ollama.pullInits.length === 1)
+    expect(ollama.inits.length).toBeGreaterThanOrEqual(3)
+    expect(ollama.inits.map(init => init.redirect)).toEqual(ollama.inits.map(() => 'error'))
   })
 })
 
@@ -170,10 +211,15 @@ describe('refusals, each with its own code', () => {
     const results = await Promise.all([startOllamaPull('qwen4:latest'), startOllamaPull('qwen3.8:27b')])
     expect(results.map(r => r.ok ? 202 : r.status).sort()).toEqual([202, 409])
   })
-  it('in a fixed order: not allowed, busy, memory, disk, offline, version', async () => {
+  it('in a fixed order: bad name, offline, not listed, busy, memory, disk, version', async () => {
     await startOllamaPull('qwen3.8:27b')
     host = { memoryGB: 8, freeDiskBytes: 1 }
     ollama.version = '0.1.0'
+    ollama.offline = true
+    expect(await startOllamaPull('org/mistral')).toMatchObject({ code: 'ollama.tag_not_allowed' })
+    expect(await startOllamaPull('mistral')).toMatchObject({ code: 'ollama.offline' })
+    expect(await startOllamaPull('qwen4:latest')).toMatchObject({ code: 'ollama.offline' })
+    ollama.offline = false
     expect(await startOllamaPull('mistral')).toMatchObject({ code: 'ollama.tag_not_allowed' })
     expect(await startOllamaPull('qwen4:latest')).toMatchObject({ code: 'ollama.pull_busy' })
     cancelOllamaPull()
@@ -181,9 +227,6 @@ describe('refusals, each with its own code', () => {
     host = { memoryGB: 64, freeDiskBytes: 1 }
     expect(await startOllamaPull('qwen4:latest')).toMatchObject({ code: 'ollama.disk_full' })
     host = { memoryGB: 64, freeDiskBytes: 500e9 }
-    ollama.offline = true
-    expect(await startOllamaPull('qwen4:latest')).toMatchObject({ code: 'ollama.offline' })
-    ollama.offline = false
     expect(await startOllamaPull('qwen4:latest')).toMatchObject({ code: 'ollama.version_too_old' })
   })
 })
@@ -271,7 +314,7 @@ describe('progress', () => {
     expect(await startOllamaPull('qwen3.8:27b')).toMatchObject({ ok: true })
   })
 
-  it('success forces a catalog refresh before the job reads as done, so COS picks the new model', async () => {
+  it('reads succeeded the moment Ollama says success, then forces a catalog refresh so COS picks the new model', async () => {
     const body = feed()
     ollama.pull = () => new Response(body.stream)
     ollama.tags = [{ name: 'llama3.2:latest' }]
@@ -279,12 +322,68 @@ describe('progress', () => {
     await waitFor(() => ollama.pullInits.length === 1)
     const tagsBefore = ollama.calls.filter(c => c === 'GET /api/tags').length
     ollama.tags = [{ name: 'llama3.2:latest' }, { name: 'qwen4:latest' }]
+    let release!: () => void
+    ollama.tagsGate = new Promise<void>(resolve => { release = resolve })
     body.line({ status: 'success' })
-    body.close()
+    await waitFor(() => ollama.calls.filter(c => c === 'GET /api/tags').length === tagsBefore + 1)
+    // The refresh is still running: the job is already done, and a DELETE now cannot turn it into canceled.
+    expect(getOllamaPullJob()).toMatchObject({ state: 'succeeded', percent: 100 })
+    expect(cancelOllamaPull()).toMatchObject({ ok: true, pull: { state: 'succeeded' } })
+    release()
     await _waitForOllamaPullForTests()
-    expect(ollama.calls.filter(c => c === 'GET /api/tags').length).toBe(tagsBefore + 1)
     expect(getOllamaCatalogSnapshot()).toMatchObject({ ready: true, model: 'qwen4:latest' })
     expect(getOllamaPullJob()?.state).toBe('succeeded')
+    expect(body.state.canceled).toBe(true)
+  })
+
+  it('no line from Ollama for the idle limit fails the job and tears the request down', async () => {
+    _setOllamaPullIdleMsForTests(40)
+    const body = feed()
+    ollama.pull = () => new Response(body.stream)
+    await startOllamaPull('qwen4:latest')
+    await waitFor(() => ollama.pullInits.length === 1)
+    // Lines every 15 ms keep it alive well past one idle period.
+    for (let i = 0; i < 8; i++) {
+      body.line({ status: 'verifying sha256 digest' })
+      await new Promise(resolve => setTimeout(resolve, 15))
+    }
+    expect(getOllamaPullJob()?.state).toBe('running')
+    await _waitForOllamaPullForTests()
+    expect(getOllamaPullJob()).toMatchObject({ state: 'failed', error: PULL_IDLE_MESSAGE })
+    expect(ollama.pullInits[0].signal?.aborted).toBe(true)
+    expect(body.state.canceled).toBe(true)
+    expect(PULL_IDLE_MESSAGE).toBe('Ollama stopped sending progress for 15 minutes. Try again to resume it.')
+    expect(PULL_IDLE_MS).toBe(15 * 60_000)
+  })
+
+  it('the idle limit also covers an Ollama that never answers the request', async () => {
+    _setOllamaPullIdleMsForTests(30)
+    ollama.pull = init => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))
+    })
+    await startOllamaPull('qwen4:latest')
+    await _waitForOllamaPullForTests()
+    expect(getOllamaPullJob()).toMatchObject({ state: 'failed', error: PULL_IDLE_MESSAGE })
+  })
+
+  it('says a dropped connection in plain words, never "terminated" or "other side closed"', async () => {
+    ollama.pull = () => { throw new TypeError('terminated', { cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }) }) }
+    await startOllamaPull('qwen4:latest')
+    await _waitForOllamaPullForTests()
+    expect(getOllamaPullJob()).toMatchObject({ state: 'failed', error: PULL_CLOSED_MESSAGE })
+
+    const body = feed()
+    ollama.pull = () => new Response(body.stream)
+    await startOllamaPull('qwen4:latest')
+    await waitFor(() => ollama.pullInits.length === 2)
+    body.line({ status: 'pulling aaa', digest: 'sha256:aaa', total: 10, completed: 5 })
+    body.fail(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }))
+    await _waitForOllamaPullForTests()
+    expect(getOllamaPullJob()).toMatchObject({ state: 'failed', error: PULL_CLOSED_MESSAGE })
+    for (const raw of ['terminated', 'other side closed', 'socket hang up', 'premature close']) {
+      expect(plainPullError(new Error(raw)), raw).toBe(PULL_CLOSED_MESSAGE)
+    }
+    expect(plainPullError(new Error('something else'))).not.toMatch(/something else|terminated/)
   })
 
   it('a finished job stays visible for one hour', async () => {
@@ -296,6 +395,53 @@ describe('progress', () => {
     now += FINISHED_PULL_VISIBLE_MS - 1
     expect(getOllamaPullJob()?.state).toBe('failed')
     now += 1
+    expect(getOllamaPullJob()).toBeNull()
+  })
+
+  it('keeps the log to its last lines once it grows past the limit, written atomically', async () => {
+    _setOllamaPullLogLimitsForTests({ maxBytes: 600, keepLines: 3 })
+    for (let i = 0; i < 20; i++) await startOllamaPull(`missing${i}`)
+    const path = process.env.COS_OLLAMA_PULL_LOG_FILE!
+    const rows = readFileSync(path, 'utf-8').trim().split('\n').map(line => JSON.parse(line))
+    expect(rows.length).toBeGreaterThanOrEqual(3)
+    expect(rows.length).toBeLessThan(10)
+    // The newest lines survive, in order: what is left is the tail of what was written.
+    const all = Array.from({ length: 20 }, (_, i) => `missing${i}`)
+    expect(rows.map(r => r.tag)).toEqual(all.slice(-rows.length))
+    expect(readdirSync(dir).filter(name => name.endsWith('.tmp'))).toEqual([])
+  })
+
+  it('after a restart, a download the log shows started and never ended reads interrupted, once', async () => {
+    const path = process.env.COS_OLLAMA_PULL_LOG_FILE!
+    writeFileSync(path, [
+      { at: '2026-12-08T11:00:00.000Z', event: 'started', id: 'pull_old', tag: 'qwen3.8:27b' },
+      { at: '2026-12-08T11:30:00.000Z', event: 'succeeded', id: 'pull_old', tag: 'qwen3.8:27b' },
+      { at: '2026-12-08T12:00:00.000Z', event: 'started', id: 'pull_cut', tag: 'qwen4:latest' },
+      { at: '2026-12-08T12:01:00.000Z', event: 'refused', code: 'ollama.pull_busy', tag: 'qwen3.8:27b' },
+    ].map(row => JSON.stringify(row)).join('\n') + '\n')
+    const job = getOllamaPullJob()
+    expect(job).toMatchObject({ id: 'pull_cut', tag: 'qwen4:latest', state: 'interrupted', startedAt: '2026-12-08T12:00:00.000Z', error: PULL_INTERRUPTED_MESSAGE })
+    expect(PULL_INTERRUPTED_MESSAGE).toBe('The download stopped when COS restarted. Download again to resume.')
+    expect(readFileSync(path, 'utf-8').trim().split('\n').map(line => JSON.parse(line)).at(-1)).toMatchObject({ event: 'interrupted', id: 'pull_cut' })
+    // Another restart: already recorded as ended, so it is not shown again.
+    _resetOllamaPullForTests()
+    expect(getOllamaPullJob()).toBeNull()
+    // A download started after an interruption replaces it.
+    _resetOllamaPullForTests()
+    writeFileSync(path, JSON.stringify({ at: '2026-12-08T12:00:00.000Z', event: 'started', id: 'pull_cut2', tag: 'qwen4:latest' }) + '\n')
+    expect((await startOllamaPull('qwen3.8:27b'))).toMatchObject({ ok: true, pull: { tag: 'qwen3.8:27b', state: 'running' } })
+    const events = readFileSync(path, 'utf-8').trim().split('\n').map(line => JSON.parse(line).event)
+    expect(events).toEqual(['started', 'interrupted', 'started'])
+  })
+
+  it('a clean log, or none, shows no job after a restart', () => {
+    expect(existsSync(process.env.COS_OLLAMA_PULL_LOG_FILE!)).toBe(false)
+    expect(getOllamaPullJob()).toBeNull()
+    _resetOllamaPullForTests()
+    writeFileSync(process.env.COS_OLLAMA_PULL_LOG_FILE!, [
+      { event: 'started', id: 'pull_a', tag: 'qwen4:latest', at: '2026-12-08T12:00:00.000Z' },
+      { event: 'canceled', id: 'pull_a', tag: 'qwen4:latest', at: '2026-12-08T12:05:00.000Z' },
+    ].map(row => JSON.stringify(row)).join('\n') + '\n')
     expect(getOllamaPullJob()).toBeNull()
   })
 

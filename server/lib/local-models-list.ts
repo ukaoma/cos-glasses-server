@@ -225,8 +225,16 @@ export function setLocalModelsSnapshot(next: LocalModelsSnapshot): void {
   snapshot = next
 }
 
+/** Capabilities that mean a model answers chat. An entry with none of them (embedding-only, say) is never the chat model. */
+export const CHAT_CAPABILITIES: readonly string[] = ['completion', 'tools', 'thinking', 'insert']
+
+export function isChatModelEntry(entry: Pick<LocalModelEntry, 'capabilities'>): boolean {
+  return entry.capabilities.some(capability => CHAT_CAPABILITIES.includes(capability))
+}
+
 /**
- * The highest-ranked listed model among `installed`, as the installed name. Empty when none is listed.
+ * The highest-ranked listed chat model among `installed`, as the installed name. Empty when none is listed.
+ * Entries without a chat capability are skipped, so a hosted list can never make an embedding model the chat model.
  * Ties on rank keep list order.
  */
 export function pickRankedInstalledModel(installed: string[], manifest: LocalModelsManifest = getLocalModelsSnapshot().manifest): string {
@@ -237,6 +245,7 @@ export function pickRankedInstalledModel(installed: string[], manifest: LocalMod
   }
   let best: { name: string; rank: number } | null = null
   for (const entry of manifest.models) {
+    if (!isChatModelEntry(entry)) continue
     const name = byKey.get(normalizeOllamaTag(entry.tag))
     if (name && (!best || entry.rank < best.rank)) best = { name, rank: entry.rank }
   }

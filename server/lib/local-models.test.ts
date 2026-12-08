@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import {
   DEFAULT_LOCAL_MODELS_URL,
   LOCAL_MODELS_MAX_BYTES,
+  LOCAL_MODELS_NETWORK_RETRY_MS,
   LOCAL_MODELS_TTL_MS,
   OLLAMA_LIBRARY_TAG_RE,
   _resetLocalModelsForTests,
@@ -175,6 +176,7 @@ describe('list sources: remote, then cache, then bundled', () => {
     const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe(DEFAULT_LOCAL_MODELS_URL)
     expect(init.headers).toEqual({ Accept: 'application/json' })
+    expect(init.redirect).toBe('error')
     expect(JSON.stringify(init)).not.toMatch(/token|cookie|authorization/i)
     const cache = JSON.parse(readFileSync(process.env.COS_LOCAL_MODELS_CACHE_FILE!, 'utf-8'))
     expect(cache).toMatchObject({ schema: 1, url: DEFAULT_LOCAL_MODELS_URL })
@@ -240,17 +242,20 @@ describe('list sources: remote, then cache, then bundled', () => {
     expect(warn.mock.calls.map(c => String(c[0])).join('\n')).toContain('over 64 KB')
   })
 
-  it('rejects a redirect off https and a non-JSON body', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    _setLocalModelsFetchForTests(async () => {
-      const response = jsonResponse(manifest([REMOTE_ONLY]))
-      Object.defineProperty(response, 'url', { value: 'http://www.gotcos.com/control/local-models.json' })
-      return response
-    })
+  it('refuses a redirect, never following it, and a non-JSON body', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    // What Node's fetch does with redirect 'error' (probed 2026-12-08): TypeError('fetch failed'), cause 'unexpected redirect'.
+    _setLocalModelsFetchForTests(async () => { throw new TypeError('fetch failed', { cause: new Error('unexpected redirect') }) })
+    expect((await loadLocalModels()).source).toBe('bundled')
+    _resetLocalModelsForTests()
+    _setLocalModelsFetchForTests(async () => new Response(null, { status: 302, headers: { Location: 'http://evil.example/list.json' } }))
     expect((await loadLocalModels()).source).toBe('bundled')
     _resetLocalModelsForTests()
     _setLocalModelsFetchForTests(async () => new Response('<html>', { status: 200 }))
     expect((await loadLocalModels()).source).toBe('bundled')
+    const lines = warn.mock.calls.map(c => String(c[0]))
+    expect(lines.filter(l => l.includes('(redirected)'))).toHaveLength(2)
+    expect(lines.some(l => l.includes('(not JSON)'))).toBe(true)
   })
 
   it('gives up after 3 seconds', async () => {
@@ -270,11 +275,11 @@ describe('list sources: remote, then cache, then bundled', () => {
     expect(warn.mock.calls.map(c => String(c[0])).join('\n')).toContain('timed out')
   })
 
-  it('asks the remote at most every 6 hours, a failed attempt included', async () => {
+  it('asks the remote at most every 6 hours, a bad answer included', async () => {
     let now = Date.parse('2026-12-08T12:00:00Z')
     _setLocalModelsNowForTests(() => now)
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    const fetchSpy = vi.fn(async () => new Response('down', { status: 503 }))
+    const fetchSpy = vi.fn(async () => new Response('missing', { status: 404 }))
     _setLocalModelsFetchForTests(fetchSpy as unknown as typeof fetch)
     await loadLocalModels()
     now += LOCAL_MODELS_TTL_MS - 1
@@ -287,6 +292,53 @@ describe('list sources: remote, then cache, then bundled', () => {
     now += 60_000
     expect((await loadLocalModels()).source).toBe('remote')
     expect(fetchSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it('after a network failure, asks again in 15 minutes rather than 6 hours', async () => {
+    for (const failure of [
+      async () => { throw new TypeError('fetch failed', { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) }) },
+      async () => new Response('down', { status: 503 }),
+      async () => new Response('slow down', { status: 429 }),
+      // The 3 s timeout surfaces as the fetch rejecting with an AbortError.
+      async () => { throw Object.assign(new Error('This operation was aborted'), { name: 'AbortError' }) },
+    ]) {
+      _resetLocalModelsForTests()
+      rmSync(process.env.COS_LOCAL_MODELS_CACHE_FILE!, { force: true })
+      let now = Date.parse('2026-12-08T12:00:00Z')
+      _setLocalModelsNowForTests(() => now)
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      const fetchSpy = vi.fn(failure)
+      _setLocalModelsFetchForTests(fetchSpy as unknown as typeof fetch)
+      expect((await loadLocalModels()).source).toBe('bundled')
+      now += LOCAL_MODELS_NETWORK_RETRY_MS - 1
+      await loadLocalModels()
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+      now += 1
+      fetchSpy.mockImplementation((async () => jsonResponse(manifest([REMOTE_ONLY]))) as typeof failure)
+      expect((await loadLocalModels()).source).toBe('remote')
+      expect(fetchSpy).toHaveBeenCalledTimes(2)
+    }
+    expect(LOCAL_MODELS_NETWORK_RETRY_MS).toBe(15 * 60_000)
+  })
+
+  it('a bad file waits the full 6 hours, a redirect and an oversized list included', async () => {
+    for (const bad of [
+      async () => jsonResponse(manifest([{ ...QWEN4, rank: 0 }])),
+      async () => { throw new TypeError('fetch failed', { cause: new Error('unexpected redirect') }) },
+      async () => new Response('x', { status: 200, headers: { 'Content-Length': String(LOCAL_MODELS_MAX_BYTES + 1) } }),
+    ]) {
+      _resetLocalModelsForTests()
+      rmSync(process.env.COS_LOCAL_MODELS_CACHE_FILE!, { force: true })
+      let now = Date.parse('2026-12-08T12:00:00Z')
+      _setLocalModelsNowForTests(() => now)
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      const fetchSpy = vi.fn(bad)
+      _setLocalModelsFetchForTests(fetchSpy as unknown as typeof fetch)
+      await loadLocalModels()
+      now += LOCAL_MODELS_TTL_MS - 1
+      await loadLocalModels()
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+    }
   })
 
   it('uses a cache fetched under 6 hours ago without asking, and ignores a cache from another URL', async () => {
@@ -393,11 +445,11 @@ describe('blocked reasons', () => {
     expect(blockedReasonFor(QWEN4, { installed: false, host: { memoryGB: 64, freeDiskBytes: need }, ollama })).toBeUndefined()
     expect(blockedReasonFor(QWEN4, { installed: false, host: { memoryGB: 64, freeDiskBytes: need - 1 }, ollama })).toBe('disk')
   })
-  it('an installed model skips memory and disk; unknown disk or version never blocks', () => {
-    expect(blockedReasonFor(QWEN4, { installed: true, host: { memoryGB: 8, freeDiskBytes: 1 }, ollama })).toBeUndefined()
+  it('an installed model skips memory but not disk (an update can fetch a whole new blob); unknown disk or version never blocks', () => {
+    expect(blockedReasonFor(QWEN4, { installed: true, host: { memoryGB: 8, freeDiskBytes: 500e9 }, ollama })).toBeUndefined()
+    expect(blockedReasonFor(QWEN4, { installed: true, host: { memoryGB: 8, freeDiskBytes: diskBytesNeeded(QWEN4) - 1 }, ollama })).toBe('disk')
     expect(blockedReasonFor(QWEN4, { installed: false, host: { memoryGB: 64, freeDiskBytes: null }, ollama: { ready: true, version: null } })).toBeUndefined()
     expect(blockedReasonFor(QWEN4, { installed: false, host, ollama: { ready: true, version: 'dev-build' } })).toBeUndefined()
-    expect(blockedReasonFor(null, { installed: true, host, ollama: { ready: false, version: null } })).toBe('ollama_offline')
   })
   it('fits is false only for memory; installed and active are matched the way Ollama names tags', () => {
     const list: LocalModelsManifest = { schema: 1, updatedAt: '2026-12-08', models: [QWEN38, { ...QWEN4, tag: 'qwen4' }] }
@@ -408,7 +460,8 @@ describe('blocked reasons', () => {
     })
     expect(rows.map(r => [r.tag, r.installed, r.fits, r.blockedReason, r.isActive])).toEqual([
       ['qwen4', false, false, 'memory', false],
-      ['qwen3.8:27b', true, true, undefined, true],
+      // Installed still needs the disk: an update can fetch a whole new blob.
+      ['qwen3.8:27b', true, true, 'disk', true],
     ])
     const diskOnly = recommendFor(list, { host: { memoryGB: 64, freeDiskBytes: 1 }, ollama: { ready: true, origin: '', version: '0.41.0', installed: [] }, active: '' })
     expect(diskOnly.map(r => [r.fits, r.blockedReason])).toEqual([[true, 'disk'], [true, 'disk']])
@@ -431,6 +484,24 @@ describe('selection', () => {
     process.env.COS_OLLAMA_MODEL = 'missing'
     expect(selectOllamaModel(['qwen4:latest'])).toBe('')
   })
+  it('never picks a listed model that cannot chat, such as an embedding-only one', () => {
+    setLocalModelsSnapshot({ source: 'remote', manifest: { schema: 1, updatedAt: '2026-12-09', models: [
+      { ...QWEN38, tag: 'embedder:latest', capabilities: ['embedding'], rank: 1 },
+      { ...QWEN38, tag: 'bare:latest', capabilities: [], rank: 2 },
+      { ...QWEN38, rank: 3 },
+    ] } })
+    expect(selectOllamaModel(['embedder:latest', 'bare:latest', 'qwen3.8:27b'])).toBe('qwen3.8:27b')
+    expect(selectOllamaModel(['embedder:latest', 'llama3.2:latest'])).toBe('embedder:latest')
+    for (const capabilities of [['completion'], ['tools'], ['thinking'], ['insert'], ['embedding', 'completion']]) {
+      setLocalModelsSnapshot({ source: 'remote', manifest: { schema: 1, updatedAt: '2026-12-09', models: [{ ...QWEN38, capabilities, rank: 1 }] } })
+      expect(pickRankedInstalledModel(['llama3.2:latest', 'qwen3.8:27b']), capabilities.join(',')).toBe('qwen3.8:27b')
+    }
+    for (const capabilities of [['vision'], ['embedding']]) {
+      setLocalModelsSnapshot({ source: 'remote', manifest: { schema: 1, updatedAt: '2026-12-09', models: [{ ...QWEN38, capabilities, rank: 1 }] } })
+      expect(pickRankedInstalledModel(['qwen3.8:27b']), capabilities.join(',')).toBe('')
+    }
+  })
+
   it('follows the rank of the list in use, not list order', () => {
     setLocalModelsSnapshot({ source: 'remote', manifest: { schema: 1, updatedAt: '2026-12-09', models: [
       { ...QWEN4, rank: 5 }, { ...QWEN38, rank: 2 },

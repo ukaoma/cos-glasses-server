@@ -1,7 +1,10 @@
 // GET /api/ollama/library and /api/ollama/pull (server 7.0.132), behind the same token gate as the rest of /api.
 // No live Ollama and no network: the catalog fetch seam answers, the list is bundled only, host facts are fixed.
 import express from 'express'
+import { mkdtempSync, rmSync } from 'node:fs'
 import type { Server } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { requireApiToken } from '../lib/api-auth.js'
 import { _resetOllamaCatalogCache, _setOllamaCatalogFetchForTests } from '../lib/ollama-catalog.js'
@@ -14,12 +17,16 @@ const servers: Server[] = []
 let base = ''
 let tags: Array<Record<string, unknown>> = []
 let pullStream: ReadableStreamDefaultController<Uint8Array> | null = null
+let logDir = ''
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
 beforeEach(async () => {
+  // Each test has its own download log, so a job one test leaves running never reads as interrupted in the next.
+  logDir = mkdtempSync(join(tmpdir(), 'cos-ollama-route-'))
+  process.env.COS_OLLAMA_PULL_LOG_FILE = join(logDir, 'ollama-pulls.jsonl')
   process.env.COS_LOCAL_MODELS_URL = 'off'
   delete process.env.COS_OLLAMA_MODEL
   tags = [
@@ -54,6 +61,8 @@ afterEach(async () => {
   vi.restoreAllMocks()
   delete process.env.COS_LOCAL_MODELS_URL
   delete process.env.COS_OLLAMA_MODEL
+  delete process.env.COS_OLLAMA_PULL_LOG_FILE
+  rmSync(logDir, { recursive: true, force: true })
   pullStream = null
   await Promise.all(servers.splice(0).map(s => new Promise<void>(resolve => s.close(() => resolve()))))
 })
