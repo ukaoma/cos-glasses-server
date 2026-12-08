@@ -1,10 +1,15 @@
 // What actually ships, asked of npm rather than of the config files.
 //
-// Model exclusion is expressed in TWO places — `.npmignore` and package.json
-// `files[]` — and either one alone is sufficient to exclude a file. So editing
-// one and believing the job is done is a silent no-op: the file keeps being
-// excluded (or included) by the other mechanism. `npm pack --dry-run` is the only
-// authority that resolves both, and it runs in under half a second.
+// What decides the tarball, measured with npm 11.3.0 on 2026-12-08 (7.0.132):
+//   - package.json `files[]` decides. A `!path` entry there drops a file.
+//   - The ROOT `.npmignore` does not drop anything `files[]` includes: a root line
+//     for README.md, server/lib/atomic-fs.ts or server/lib/local-models.json left
+//     each one in the tarball. Its lines today repeat `files[]` and change nothing.
+//   - A `.npmignore` INSIDE an included folder does apply: server/lib/.npmignore
+//     naming local-models.json dropped it.
+// So an exclusion added only to the root `.npmignore` is a silent no-op, and a
+// nested `.npmignore` can drop a file nobody meant to drop. `npm pack --dry-run`
+// is the only authority, and it runs in under half a second.
 //
 // This is the check that would have caught 6.16.0 shipping without silero_vad.onnx
 // ("audio passes through untrimmed") and without the cursor files.

@@ -15,8 +15,12 @@ import { dataPath } from './data-dir.js'
 
 export const LOCAL_MODELS_SCHEMA = 1
 export const DEFAULT_LOCAL_MODELS_URL = 'https://www.gotcos.com/control/local-models.json'
-/** Official Ollama library tags only. No `/`, so a namespaced or registry model can never be named. */
-export const OLLAMA_LIBRARY_TAG_RE = /^[a-z0-9][a-z0-9._-]{0,63}(:[a-z0-9][a-z0-9._-]{0,63})?$/
+/**
+ * Official Ollama library tags only. No `/` anywhere, so a namespaced or registry model can never be named. The name
+ * is lowercase; the tag after the colon may carry capitals, as quantization tags do (qwen3.8:27b-q4_K_M), so an
+ * installed one can be re-pulled.
+ */
+export const OLLAMA_LIBRARY_TAG_RE = /^[a-z0-9][a-z0-9._-]{0,63}(:[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/
 /** Ollama's own capability names (`/api/show` capabilities). Anything else rejects the file. */
 export const LOCAL_MODEL_CAPABILITIES: readonly string[] = ['completion', 'tools', 'insert', 'vision', 'embedding', 'thinking']
 const MAX_MODELS = 50

@@ -84,6 +84,16 @@ describe('tag rule', () => {
     for (const ok of ['qwen4', 'qwen4:latest', 'qwen3.8:27b', 'llama3.2:3b-instruct-q4_0', 'a', 'x_y.z-1:t']) {
       expect(isOllamaLibraryTag(ok), ok).toBe(true)
     }
+  })
+
+  it('allows capitals in the tag after the colon only, and still no slash anywhere', () => {
+    for (const ok of ['qwen3.8:27b-q4_K_M', 'llama3.1:8B', 'qwen4:Q4_K_M', 'qwen4:latest-FP16']) {
+      expect(isOllamaLibraryTag(ok), ok).toBe(true)
+    }
+    for (const bad of ['Qwen3.8:27b-q4_K_M', 'qWen4:latest', 'QWEN4', 'qwen3.8:27b/q4_K_M', 'qwen3.8/27b:q4_K_M', 'library/qwen4:Q4_K_M',
+      'qwen4:-Q4', 'qwen4:_Q4', 'qwen4:Q4/K', `qwen4:Q${'4'.repeat(64)}`]) {
+      expect(isOllamaLibraryTag(bad), bad).toBe(false)
+    }
     for (const bad of ['library/qwen4', 'hf.co/org/model:q4', 'user/model:tag', 'qwen4/latest', 'Qwen4', ':latest', '-qwen',
       'qwen4:', 'qwen4:a:b', '', ' qwen4', 'qwen4 ', 'a'.repeat(65), `qwen4:${'b'.repeat(65)}`, 'qwen4:../x', 'q\nw']) {
       expect(isOllamaLibraryTag(bad), JSON.stringify(bad)).toBe(false)

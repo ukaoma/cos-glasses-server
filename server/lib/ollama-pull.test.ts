@@ -116,6 +116,22 @@ describe('what may be downloaded', () => {
     expect(ollama.pullInits[0].method).toBe('POST')
   })
 
+  it('re-pulls an installed quantization tag with capitals, named exactly as Ollama has it', async () => {
+    ollama.tags = [{ name: 'qwen3.8:27b-q4_K_M' }]
+    const result = await startOllamaPull('qwen3.8:27b-q4_K_M')
+    expect(result).toMatchObject({ ok: true, pull: { tag: 'qwen3.8:27b-q4_K_M' } })
+    await waitFor(() => ollama.pullInits.length === 1)
+    expect(JSON.parse(String(ollama.pullInits[0].body))).toEqual({ model: 'qwen3.8:27b-q4_K_M', stream: true })
+  })
+
+  it('refuses a capital in the name, or a slash in the tag, before asking Ollama anything', async () => {
+    ollama.tags = [{ name: 'qwen3.8:27b-q4_K_M' }]
+    for (const tag of ['Qwen3.8:27b-q4_K_M', 'QWEN3.8:27b-q4_K_M', 'qwen3.8:27b/q4_K_M', 'org/qwen3.8:27b-q4_K_M']) {
+      expect(await startOllamaPull(tag), tag).toMatchObject({ ok: false, status: 400, code: 'ollama.tag_not_allowed' })
+    }
+    expect(ollama.calls).toEqual([])
+  })
+
   it('re-pulls an installed tag that is not listed, even on a small, full Mac (the update path)', async () => {
     ollama.tags = [{ name: 'llama3.2:latest' }]
     host = { memoryGB: 8, freeDiskBytes: 1 }
