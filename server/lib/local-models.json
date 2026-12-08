@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "updatedAt": "2026-12-08",
+  "models": [
+    {
+      "tag": "qwen4:latest",
+      "family": "qwen4",
+      "name": "Qwen4 35B",
+      "summary": "Newest Qwen. Best local pick for coding agents and tool use. Vision, thinking, 1M context.",
+      "diskBytes": 35891786705,
+      "minMemoryGB": 48,
+      "capabilities": ["tools", "vision", "thinking"],
+      "released": "2026-12-03",
+      "minOllama": "0.40.21",
+      "rank": 1
+    },
+    {
+      "tag": "qwen3.8:27b",
+      "family": "qwen3.8",
+      "name": "Qwen3.8 27B",
+      "summary": "Stronger than Qwen4 at UI design, science questions and long documents.",
+      "diskBytes": 17741872154,
+      "minMemoryGB": 32,
+      "capabilities": ["tools", "vision", "thinking"],
+      "released": "2026-09-01",
+      "minOllama": "0.30.0",
+      "rank": 2
+    }
+  ]
+}

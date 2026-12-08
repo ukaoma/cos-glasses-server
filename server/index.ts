@@ -192,6 +192,7 @@ import { createWorkIntakeRouter } from './routes/work-intake.js'
 import { createWorkHandoffRequestsRouter } from './routes/work-handoff-requests.js'
 import { createSubqKeyRouter } from './routes/subq-key.js'
 import { createDecisionProviderRouter } from './routes/decision-provider.js'
+import { createOllamaLibraryRouter } from './routes/ollama-library.js'
 import { createJevRouter } from './routes/jev.js'
 import { createSessionFindRouter } from './routes/session-find.js'
 import { isSessionFindPost } from './lib/session-find.js'
@@ -1139,6 +1140,8 @@ app.use('/api', createJevRouter(workReviewRuntime ? { review: async id => workRe
 // Work search by meaning (6.65.0, Control 0.5.259): one Jev Choice over the board's cards, with its own cap, switch and breaker.
 app.use('/api', createDecisionProviderRouter())
 app.use('/api', createSubqKeyRouter())
+// 7.0.132 local model updates: recommended Ollama models for this Mac and one background download (routes/ollama-library.ts).
+app.use('/api', createOllamaLibraryRouter())
 app.use('/api', createWorkSearchRouter())
 // Drop it P1 (6.100 candidate): the pinned COS chat's drops, receipts and History. Off by default (COS_DROP_IT or
 // PUT /api/drops/settings); its stores open on first use, so an install with it off writes nothing. The router is one

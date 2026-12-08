@@ -2,6 +2,8 @@
 // Host is loopback-only — COS_OLLAMA_HOST that is not 127.0.0.1 / localhost / ::1
 // is refused (SSRF).
 
+import { pickRankedInstalledModel } from './local-models-list.js'
+
 export const DEFAULT_OLLAMA_ORIGIN = 'http://127.0.0.1:11434'
 const PROBE_TIMEOUT_MS = 2_000
 const CACHE_TTL_MS = 30_000
@@ -65,11 +67,16 @@ export function resolveOllamaOrigin(
   }
 }
 
+/**
+ * Which pulled tag COS uses. An explicit pin (argument, else COS_OLLAMA_MODEL) always wins. Without one, 7.0.132 picks
+ * the highest-ranked installed model from the recommended list (local-models-list.ts), read from the in-memory
+ * snapshot so this stays synchronous; with none of those installed it keeps the old rule, the first tag.
+ */
 export function selectOllamaModel(names: string[], preferred?: string): string {
   const cleaned = names.map(name => name.trim()).filter(Boolean)
   if (cleaned.length === 0) return ''
   const pin = (preferred ?? process.env.COS_OLLAMA_MODEL ?? '').trim()
-  if (!pin) return cleaned[0] ?? ''
+  if (!pin) return pickRankedInstalledModel(cleaned) || cleaned[0] || ''
   if (cleaned.includes(pin)) return pin
   const tagged = cleaned.find(name => name.startsWith(`${pin}:`))
   return tagged ?? ''

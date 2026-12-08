@@ -57,6 +57,20 @@ describe('npm tarball contents', () => {
     }
   })
 
+  it('ships the bundled recommended-model list and the modules that read it', () => {
+    // 7.0.132: the floor of the local model list (remote, then cache, then bundled). Kept outside server/data/,
+    // which is runtime state and never ships, so an ignore rule there cannot drop it; this pins that it ships.
+    for (const file of [
+      'server/lib/local-models.json',
+      'server/lib/local-models-list.ts',
+      'server/lib/local-models.ts',
+      'server/lib/ollama-pull.ts',
+      'server/routes/ollama-library.ts',
+    ]) {
+      expect(files, `${file} must be in the tarball`).toContain(file)
+    }
+  })
+
   it('ships no test files and no private data', () => {
     expect(files.filter(f => f.endsWith('.test.ts'))).toEqual([])
     expect(files.filter(f => f.startsWith('server/data/'))).toEqual([])
